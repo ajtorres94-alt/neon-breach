@@ -102,10 +102,11 @@ export class Outbreak {
     if (L < 0.3) return true;
     return !raycast(this.map.boxes, o, [d[0] / L, d[1] / L, d[2] / L], L - 0.25);
   }
-  /** Nearest nav node that can actually be walked to in a straight line (not the one on the other side of a wall). */
+  /** Nearest nav node that can actually be walked to in a straight line (not the one on the other side of a wall).
+   *  Nodes off the route (table tops, car roofs: standable, but linked to nothing) are skipped, so anyone standing on one still maps to the ground beside it. */
   node(x, y, z) {
     const nav = this.map.nav, ix = Math.floor((x + nav.half) / nav.cell), iz = Math.floor((z + nav.half) / nav.cell), c = [];
-    for (let dx = -2; dx <= 2; dx++) for (let dz = -2; dz <= 2; dz++) { const l = nav.grid.get((ix + dx) + ',' + (iz + dz)); if (l) for (const n of l) c.push([(n.x - x) ** 2 + (n.z - z) ** 2 + 12 * (n.y - y) ** 2, n]); }
+    for (let dx = -2; dx <= 2; dx++) for (let dz = -2; dz <= 2; dz++) { const l = nav.grid.get((ix + dx) + ',' + (iz + dz)); if (l) for (const n of l) if (this.base.flow[n.i] < Infinity) c.push([(n.x - x) ** 2 + (n.z - z) ** 2 + 12 * (n.y - y) ** 2, n]); }
     c.sort((a, b) => a[0] - b[0]);
     for (let k = 0; k < c.length && k < 8; k++) {
       const n = c[k][1], dx = n.x - x, dz = n.z - z, L = Math.hypot(dx, dz);
@@ -349,6 +350,26 @@ export class Outbreak {
     }
   }
 
+  /** A survivor on a car, table or container: infected below haul themselves up instead of milling around. A climb, once
+   *  started, is finished (up the face, then over the edge), so nobody slides back off the ledge. True while climbing. */
+  climb(e, tgt, dt) {
+    const I = INF[e.k], b = this.map.boxes, dx = tgt.x - e.x, dz = tgt.z - e.z, d = Math.hypot(dx, dz) || 1, ux = dx / d, uz = dz / d;
+    if (!e.cl) {
+      if (tgt.y - e.y < 0.3 || d > 5) return false;
+      const wall = hitBox(b, e.x + ux * 0.25, e.y + 0.56, e.z + uz * 0.25, I.r, Math.max(0.4, I.h - 0.6));
+      if (!wall || wall.y1 > tgt.y + 0.3 || wall.y1 - e.y > 4) return false;                                       // open ground, or a real wall in between
+      e.cl = { top: wall.y1, ux, uz, until: this.now + 3 };
+    }
+    const c = e.cl;
+    if (this.now > c.until) { e.cl = null; return false; }
+    const o = hitBox(b, e.x, e.y + 0.56, e.z, I.r * 0.6, Math.max(0.4, I.h - 0.6));
+    if (o) { if (o.y1 > c.top + 0.01 && o.y1 <= tgt.y + 0.3) c.top = o.y1; else { e.cl = null; return false; } }        // a higher step (a car's roof): keep climbing; a ceiling: give up
+    e.vy = 0; e.stuckT = 0; e.yaw = Math.atan2(-c.ux, -c.uz);
+    if (e.y < c.top) { e.y = Math.min(c.top, e.y + 2.8 * dt); return true; }
+    e.x += c.ux * 2.5 * dt; e.z += c.uz * 2.5 * dt;
+    if (floorAt(b, e.x, e.z, e.y + 0.1) > c.top - 0.1) e.cl = null;
+    return true;
+  }
   clawAt(e, tgt, t) {
     const I = INF[e.k];
     if (t < e.atkAt) return;
@@ -387,6 +408,7 @@ export class Outbreak {
       return;
     }
     e.st = 'chase';
+    if (this.climb(e, tgt, dt)) return;
     const field = this.field;
     const [ux, uz] = this.steer(e, tgt, field, dt);
     const sp = I.speed * (e.rush ? 1.05 : 1) * (0.92 + e.seed * 0.16);
@@ -406,6 +428,7 @@ export class Outbreak {
     const dx = tgt.x - e.x, dz = tgt.z - e.z, dist = Math.hypot(dx, dz);
     if (dist < I.reach && Math.abs(tgt.y - e.y) < 1.5) { e.yaw = Math.atan2(-dx, -dz); this.clawAt(e, tgt, t); e.st = 'attack'; return { tgt, dist }; }
     e.st = 'chase';
+    if (this.climb(e, tgt, dt)) return { tgt, dist };
     const [ux, uz] = this.steer(e, tgt, this.field, dt);
     if (keep && dist < keep && e.los) { e.yaw = Math.atan2(-dx, -dz); return { tgt, dist }; }
     this.moveEnt(e, ux * I.speed, uz * I.speed, dt, I.r);
@@ -482,7 +505,7 @@ export class Outbreak {
     const I = INF.spitter;
     if (e.st === 'flee') {
       if (t > e.fleeUntil) e.st = 'chase';
-      else { const nav = this.map.nav, f = this.field, cur = nearestNode(nav, e.x, e.y, e.z); if (cur && f) { let best = null, bv = f[cur.i]; for (const j of cur.links) if (f[j] > bv && isFinite(f[j])) { bv = f[j]; best = nav.nodes[j]; } if (best) { const dx = best.x - e.x, dz = best.z - e.z, d = Math.hypot(dx, dz) || 1; this.moveEnt(e, dx / d * I.speed, dz / d * I.speed, dt, I.r); } } return; }
+      else { const nav = this.map.nav, f = this.field, cur = this.node(e.x, e.y, e.z); if (cur && f) { let best = null, bv = f[cur.i]; for (const j of cur.links) if (f[j] > bv && isFinite(f[j])) { bv = f[j]; best = nav.nodes[j]; } if (best) { const dx = best.x - e.x, dz = best.z - e.z, d = Math.hypot(dx, dz) || 1; this.moveEnt(e, dx / d * I.speed, dz / d * I.speed, dt, I.r); } } return; }
     }
     const r = this.specialChase(e, dt, t, t >= e.abAt ? 18 : 0);
     if (!r) return;
@@ -507,12 +530,13 @@ export class Outbreak {
     const tgt = this.room.players.get(e.tgt);
     if (!tgt || !tgt.alive || tgt.dead) { e.tgt = null; e.retarget = 0; return; }
     const dx = tgt.x - e.x, dz = tgt.z - e.z, dist = Math.hypot(dx, dz);
-    if (dist < I.reach && Math.abs(tgt.y - e.y) < 1.8) {
+    if (dist < I.reach && Math.abs(tgt.y - e.y) < 3) {
       e.yaw = Math.atan2(-dx, -dz); e.st = 'attack';
       if (t >= e.atkAt) { e.atkAt = t + I.hitEvery; this.punch(e, tgt); }
       return;
     }
     e.st = 'chase';
+    if (this.climb(e, tgt, dt)) return;
     const [ux, uz] = this.steer(e, tgt, this.field, dt);
     if (t >= e.abAt && dist > 9 && dist < I.range && e.los && Math.random() < 0.02) { e.st = 'throw'; e.throwAt = t + 1.1; e.abAt = t + I.cd; e.yaw = Math.atan2(-dx, -dz); this.room.emit({ e: 'windup', i: e.id }); return; }
     this.moveEnt(e, ux * I.speed, uz * I.speed, dt, I.r);
@@ -562,7 +586,8 @@ export class Outbreak {
       }
       return;
     }
-    if (t >= (e.pathAt || 0)) { e.pathAt = t + 0.5; const a = nearestNode(this.map.nav, e.x, e.y, e.z), b = nearestNode(this.map.nav, tgt.x, tgt.y, tgt.z); e.path = a && b ? findPath(this.map.nav, a.i, b.i, this.closed) : null; e.pi = 1; }
+    if (t >= (e.pathAt || 0)) { e.pathAt = t + 0.5; const a = this.node(e.x, e.y, e.z), b = this.node(tgt.x, tgt.y, tgt.z); e.path = a && b ? findPath(this.map.nav, a.i, b.i, this.closed) : null; e.pi = 1; }
+    if (this.climb(e, tgt, dt)) return;
     let ux = dx / (dist || 1), uz = dz / (dist || 1);
     if (e.path && e.path.length > 2 && !(dist < 8 && this.los(e, 1, tgt, 1))) {
       while (e.pi < e.path.length - 1 && Math.hypot(this.map.nav.nodes[e.path[e.pi]].x - e.x, this.map.nav.nodes[e.path[e.pi]].z - e.z) < 0.8) e.pi++;
@@ -905,7 +930,7 @@ export class Outbreak {
       for (const p of this.survivorsUp()) { const n = this.node(p.x, p.y, p.z); if (n) src.push([n.i, 0]); }
       this.field = buildField(nav, src, this.closed, 200);
       const lures = this.areas.filter(a => a.kind === 'lure');
-      if (lures.length) { this.lureField = buildField(nav, lures.map(a => { const n = nearestNode(nav, a.x, a.y, a.z); return [n ? n.i : null, 0]; }), this.closed, 120); } else this.lureField = null;
+      if (lures.length) { this.lureField = buildField(nav, lures.map(a => { const n = this.node(a.x, a.y, a.z); return [n ? n.i : null, 0]; }), this.closed, 120); } else this.lureField = null;
       // team flow (how far along the route the team is)
       let mn = Infinity, mx = -Infinity, sum = 0, k = 0;
       for (const p of this.survivorsUp()) { const f = this.flowOf(p.x, p.y, p.z); if (isFinite(f)) { mn = Math.min(mn, f); mx = Math.max(mx, f); sum += f; k++; p.maxFlow = Math.max(p.maxFlow || 0, f); } }

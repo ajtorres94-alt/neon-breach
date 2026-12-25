@@ -1,7 +1,10 @@
 // Versus on simulated time: one human on the infected side against four survivor bots. The harness plays the infected:
 // waits for the ghost, picks a hidden spot near the team, materialises and uses the class ability (pounce, tongue,
 // vomit, spit, rock). Then the squads swap, and the match must end with both halves scored.
-const realNow = Date.now; let fake = realNow(); Date.now = () => fake;
+// Fully seeded, so a failure can be replayed: node test/versus.js <seed>
+const seed = +(process.argv[2] || 1);
+{ let a = seed * 7919 + 13; Math.random = () => { a = (a + 0x6D2B79F5) | 0; let t = Math.imul(a ^ (a >>> 15), 1 | a); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) / 4294967296; }; }
+let fake = 1.8e12; Date.now = () => fake;
 const { Room } = await import('../server/room.js');
 const { INF } = await import('../shared/outbreak.js');
 let fails = 0; const ok = (c, m) => { console.log(`  ${c ? '✓' : '✗'} ${m}`); if (!c) fails++; };
@@ -17,12 +20,22 @@ ok(room.ob.survivors().length === 4 && room.ob.survivors().every(p => p.bot), 'f
 const step = (secs) => { for (let i = 0; i < secs * 30; i++) { fake += 1000 / 30; room.update(); } };
 const used = new Set(), events = new Map();
 const count = (e) => sent.filter(m => m.t === 'ev' && m.e === e).length;
-let halfOneDone = false, spawns = 0;
-for (let s = 0; s < 1000 && room.ob && room.vsHalf === 1; s++) {
+let spawns = 0;
+/** What everyone was doing when a half failed to finish. */
+function dump(label) {
+  const ob = room.ob;
+  console.log(`    stalled in ${label}: state ${ob.state}, closed ${[...ob.closed].join(',')}, crescendo ${JSON.stringify(ob.cresc)}`);
+  for (const p of ob.survivors()) {
+    const n = ob.node(p.x, p.y, p.z), b = p.sb || {};
+    console.log(`      ${p.name}${p.bot ? '' : ' (human)'} ${p.dead ? 'dead' : p.down ? 'down' : p.pinBy ? 'pinned' : Math.round(p.hp)} at ${p.x.toFixed(1)},${p.y.toFixed(2)},${p.z.toFixed(1)} · node ${n && n.i} y ${n && n.y.toFixed(2)} links ${n && n.links.length} flow ${n && ob.base.flow[n.i].toFixed(0)} · goal ${b.goalKey} path ${b.path ? b.path.length : 'none'}`);
+  }
+}
+for (let s = 0; s < 600 && room.ob && room.vsHalf === 1; s++) {
   step(1);
-  const ob = room.ob; if (!ob) break;
+  const ob = room.ob; if (!ob || room.vsHalf !== 1) break;              // swapped sides during this second
   if (me.ghost) {
     // a hidden spot 12-25 m from the nearest survivor
+    if (!count('pin')) me.cls = spawns % 2 ? 'tether' : 'lurker';          // make sure a pinning class gets played
     const n = ob.director.pickSpawn('any', { min: 12, max: 25 });
     if (n) { me.x = n.x; me.y = n.y; me.z = n.z; ob.materialize(me); if (me.alive) { spawns++; used.add(me.cls); } }
   } else if (me.alive && !me.pinV) {
@@ -35,13 +48,12 @@ for (let s = 0; s < 1000 && room.ob && room.vsHalf === 1; s++) {
     me.yaw = Math.atan2(-dir[0], -dir[2]);
     ob.ability(me, dir);
     if (me.cls === 'lurker' && me.pounceUntil > ob.now) { me.x = tgt.x + 0.3; me.z = tgt.z; me.y = tgt.y + 0.5; }
-    if (!me.cls) { console.log("DBG", me.alive, me.ghost, me.cls, me.team, me.hp); break; }
     ob.claw(me);
   }
 }
-if (room.vsHalf === 1 && room.ob) { const ob = room.ob; console.log('    DBG half1', ob.state, ob.director.started, JSON.stringify(ob.teamFlow), ob.survivors().map(p => `${p.name} ${p.dead ? 'dead' : p.down ? 'down' : p.pinBy ? 'pinned' : Math.round(p.hp)} @${p.x.toFixed(1)},${p.z.toFixed(1)}${p.use ? ' use:' + p.use.kind : ''}`).join(' | '), 'cresc', JSON.stringify(ob.cresc), 'me', me.cls, me.alive, me.ghost, me.x.toFixed(1), me.z.toFixed(1), me.pinV ? 'pinning' : ''); }
+if (room.vsHalf === 1 && room.ob) dump('half 1');
 ok(spawns >= 1, `the infected player spawned ${spawns} times as ${[...used].join(', ')}`);
-ok(count('pin') > 0, `pins happened (${count('pin')}), and were broken (${count('unpin')})`);
+console.log(`    pins during the half: ${count('pin')}, broken: ${count('unpin')}`);
 ok(count('chapter') >= 1 || room.vsHalf === 2, 'the first half ended');
 ok(room.vsHalf === 2 && me.team === 0, 'squads swapped: the human now plays a survivor');
 ok(room.vsScore[0] > 0, `squad A (bot survivors) scored ${room.vsScore[0]} in the first half`);
@@ -49,9 +61,22 @@ ok(room.vsScore[0] > 0, `squad A (bot survivors) scored ${room.vsScore[0]} in th
 if (room.ob) { step(4); room.ob.die(me, null, 'test'); }
 let ended = null;
 for (let s = 0; s < 900 && !ended; s++) { step(1); ended = sent.find(m => m.t === 'end'); }
-if (!ended && room.ob) { const ob = room.ob; console.log('    DBG half2', ob.state, ob.director.started, ob.teamFlow, ob.survivors().map(p => `${p.name}${p.bot ? '' : '(H)'} ${p.dead ? 'dead' : p.down ? 'down' : Math.round(p.hp)} @${p.x.toFixed(1)},${p.z.toFixed(1)} cl:${p.closet ? 1 : 0}`).join(' | '), 'cresc', ob.cresc); }
+if (!ended && room.ob) dump('half 2');
 ok(!!ended, 'the match ended after the second half');
 if (ended) { ok(ended.winner.type === 'draw' || ended.winner.squads, `winner: ${ended.winner.type === 'draw' ? 'draw' : 'squad ' + 'AB'[ended.winner.id]}`); console.log(`    final score A ${room.vsScore[0]} · B ${room.vsScore[1]}`); }
 room.destroy();
+{ // pins, directly: the Lurker's leap pins whoever it lands on, the pin hurts, and a teammate's shove breaks it
+  const r = new Room('VS2', { settings: { map: 'blackout', mode: 'versus' } }); clearInterval(r.interval);
+  const L = r.join({ readyState: 1, send() {} }, 'Lurk', 0); r.handleTeam(L, 1); r.startMatch();
+  for (let i = 0; i < 120; i++) { fake += 1000 / 30; r.update(); }
+  const ob = r.ob, [v, mate] = ob.survivors(); for (const p of ob.survivors()) p.bot = null; ob.ents.length = 0; ob.director.tick = () => {};
+  const tick = (n) => { for (let i = 0; i < n; i++) { fake += 1000 / 30; ob.tick(1 / 30, fake / 1000); } };
+  Object.assign(L, { ghost: false, alive: true, cls: 'lurker', hp: 250, x: v.x + 0.5, y: v.y, z: v.z, abAt: 0 });
+  ob.ability(L, [-1, 0, 0]); tick(2);
+  ok(v.pinBy === L && L.pinV === v, 'a pouncing Lurker pins the survivor it lands on');
+  const hp = v.hp; tick(30); ok(v.hp < hp, `the pin hurts (${hp} -> ${Math.round(v.hp)})`);
+  Object.assign(mate, { x: v.x + 1, y: v.y, z: v.z, yaw: Math.PI / 2 }); ob.shove(mate);
+  ok(!v.pinBy && !L.pinV, 'a shove from a teammate breaks the pin'); r.destroy();
+}
 console.log(fails ? `\n${fails} failure(s)` : '\nVersus tests OK');
 process.exit(fails ? 1 : 0);

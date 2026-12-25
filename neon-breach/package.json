@@ -6,7 +6,7 @@
   "main": "server/index.js",
   "scripts": {
     "start": "node server/index.js",
-    "test": "node test/validate-campaign.js && node test/sim-outbreak.js all 12 normal && node test/versus.js && node test/validate-maps.js && node test/physics-walk.js && node test/sim-bots.js && node test/vote-call.js && node test/combat.js && node test/streaks.js && node test/visuals.js && node test/cameras.js",
+    "test": "node test/validate-campaign.js && node test/standing-on-props.js && node test/sim-outbreak.js all 15 normal && for s in 1 2 3 4 5; do node test/versus.js $s || exit 1; done && node test/validate-maps.js && node test/physics-walk.js && node test/sim-bots.js && node test/vote-call.js && node test/combat.js && node test/streaks.js && node test/visuals.js && node test/cameras.js",
     "dev": "node --watch server/index.js"
   },
   "engines": {
