@@ -1,6 +1,6 @@
 // Blender model files are intact, and the skeleton pose never breaks (no NaN, no stretched bones, no feet through the floor) in any state.
 import fs from 'node:fs';
-import { pose, skinFS } from '../client/models.js';
+import { pose, poseSoldier, skinFS } from '../client/models.js';
 import { buildMapMesh, setCar } from '../client/mapmesh.js';
 import { CAMPAIGN, CAMPAIGN_IDS } from '../shared/campaign.js';
 let bad = 0; const no = (m) => { if (bad++ < 25) console.log('✗ ' + m); };
@@ -28,6 +28,19 @@ for (const [name, k] of Object.entries(KIND)) {
   }
 }
 { const src = fs.readFileSync(new URL('../client/gl.js', import.meta.url), 'utf8'), a = src.indexOf('const FS = `') + 12; try { const f = skinFS(src.slice(a, src.indexOf('`;', a))); if (/vNor/.test(f)) no('character shader still uses vNor'); } catch (e) { no(e.message); } }
+const opsrc = fs.readFileSync(new URL('../client/settings.js', import.meta.url), 'utf8'), ops = [...opsrc.matchAll(/\{ name: '(\w+)', camo:/g)].map(m => 'op_' + m[1].toLowerCase()); if (ops.length !== 6) no('expected 6 operators, found ' + ops.length);
+for (const name of ops) {
+  const m = idx[name]; if (!m) { no(name + ' missing from models.json'); continue; }
+  const b = fs.readFileSync(new URL(name + '.bin', dir)), J = m.j; bytes += b.length; for (const e of ['c', 'n', 'm']) bytes += fs.statSync(new URL(`${name}.${e}.webp`, dir)).size;
+  for (const l of m.lods) { if (l.i + l.ni * 2 > b.length) no(name + ': file too short'); for (let i = 0; i < l.ni; i++) if (b.readUInt16LE(l.i + i * 2) >= l.nv) no(name + ': index out of range'); }
+  if (J.headTop[1] > 1.95 || J.uaL[1] < 1.25) no(name + ' no longer fits the player hitbox');
+  for (let s = 0; s < 300; s++) for (const lying of [false, true]) {
+    const y = s, c = Math.cos(y), n = Math.sin(y), W = (x, h, z) => [3 + c * x + n * z, 2 + h, 4 - n * x + c * z], r = (k) => (Math.sin(s * 12.9 + k * 78.2) * 43758.5) % 1; poses++;
+    const w = [W(-0.05 + r(1) * 0.2, 1.3 + r(2) * 0.4, -0.55), W(0.12, 1.25 + r(3) * 0.4, -0.2)], p = poseSoldier(J, { lying, hip: W(0, lying ? 0.26 : 0.7 + Math.abs(r(4)) * 0.26, 0), yaw: y, pit: lying ? (s % 2 ? 1.5 : -1.5) : r(5) * 0.4, roll: r(6) * 0.2, twist: -0.5, headPitch: r(7), ankles: [W(-0.1, 0.1, r(8) * 0.4), W(0.1, 0.1, r(9) * 0.4)], kneeHint: [-n, 0, -c], wrists: w, elbowHint: () => [0, -1, 0] });
+    if (p.B.some(v => !Number.isFinite(v))) { no(name + ': NaN'); continue; }
+    if (!lying) for (const [i, k] of [[0, 7], [1, 10]]) { const arm = (a, b) => Math.hypot(...J[a].map((v, q) => v - J[b][q])), S_ = i ? 'R' : 'L'; if (Math.hypot(...p.T[k - 2].map((v, a) => v - w[i][a])) > 1.27 * (arm('ua' + S_, 'la' + S_) + arm('la' + S_, 'ha' + S_))) continue; /* no gun is held that far out */ const g = Math.hypot(...p.T[k].map((v, a) => v - w[i][a])); if (g > 0.04) no(`${name} seed ${s}: hand ${i ? 'R' : 'L'} misses the gun by ${g.toFixed(2)}`); }
+  }
+}
 const car = fs.readFileSync(new URL('car.bin', dir)); bytes += car.length; if (car.length % 60) no('car.bin is not whole triangles');
 let y1 = 0, hx = 0, hz = 0; for (let o = 0; o < car.length; o += 20) { hx = Math.max(hx, Math.abs(car.readFloatLE(o))); y1 = Math.max(y1, car.readFloatLE(o + 4)); hz = Math.max(hz, Math.abs(car.readFloatLE(o + 8))); }
 if (hx > 1.12 || hz > 2.25 || y1 > 1.68 || y1 < 1.5) no(`car no longer matches its collision box: ${hx.toFixed(2)} ${y1.toFixed(2)} ${hz.toFixed(2)}`);

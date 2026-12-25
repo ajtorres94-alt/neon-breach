@@ -109,6 +109,39 @@ export function pose(J, e, t, o = {}) {
   return { B, head: eye, hands: [T[7], T[10]], S };
 }
 
+/**
+ * Bones for a survivor. q: { hip:[x,y,z], yaw, pit (torso pitch, any angle), roll, headPitch, headYaw, ankles:[L,R], toes:[pitch L,R], footYaw, kneeHint, wrists:[L,R], elbowHint(side), twist }.
+ * Arms stretch by up to a few percent when a gun is held far out, so the sleeve always meets the hand.
+ */
+export function poseSoldier(J, q) {
+  const S = q.S || 1, R = new Array(BONES), T = new Array(BONES), st = new Array(BONES).fill(null), tw = q.twist || 0, L = (n, m) => len(sub(J[n], J[m])) * S;
+  const child = (b, p, jb, jp) => { T[b] = add(T[p], app(R[p], sub(J[jb], J[jp])), S); };
+  R[PEL] = ypr(q.yaw, q.pit * (q.lying ? 1 : 0.6), q.roll); T[PEL] = q.hip;
+  R[SPI] = ypr(q.yaw + tw * 0.4, q.pit, q.roll); child(SPI, PEL, 'spine', 'pelvis');
+  R[CHE] = ypr(q.yaw + tw, q.pit * (q.lying ? 1 : 1.25) - (q.lying ? 0 : 0.05), q.roll); child(CHE, SPI, 'chest', 'spine');
+  R[NEC] = ypr(q.yaw + tw * 0.4, (q.pit + q.headPitch) / 2, q.roll); child(NEC, CHE, 'neck', 'chest');
+  R[HEA] = ypr(q.yaw + (q.headYaw || 0), q.headPitch, q.headRoll || 0); child(HEA, NEC, 'head', 'neck');
+  const limb = (ids, root, [ja, jb, jc], target, hint, restHint, endR, maxStretch) => {
+    let l1 = L(ja, jb), l2 = L(jb, jc); const need = len(sub(target, root)) / ((l1 + l2) * 0.995), k = Math.max(1, Math.min(maxStretch, need)); l1 *= k; l2 *= k;
+    const g = ik(root, target, l1, l2, hint), d1 = sub(J[jb], J[ja]), d2 = sub(J[jc], J[jb]);
+    T[ids[0]] = root; T[ids[1]] = g.mid; T[ids[2]] = g.end; R[ids[0]] = mulT(frame(sub(g.mid, root), g.bend), frame(d1, restHint)); R[ids[1]] = mulT(frame(sub(g.end, g.mid), g.bend), frame(d2, restHint)); R[ids[2]] = endR || R[ids[1]];
+    if (k > 1) { st[ids[0]] = [unit(d1), k - 1]; st[ids[1]] = [unit(d2), k - 1]; }
+  };
+  const right = [Math.cos(q.yaw), 0, -Math.sin(q.yaw)];
+  for (let i = 0; i < 2; i++) {
+    const s = i ? 1 : -1, sd = i ? 'R' : 'L', hip = add(T[PEL], app(R[PEL], sub(J['th' + sd], J.pelvis)), S);
+    limb(LEG[i], hip, ['th' + sd, 'ca' + sd, 'ft' + sd], q.ankles[i], add(q.kneeHint, right, s * 0.12), [0, 0, -1], q.footR ? q.footR[i] : ypr(q.yaw - s * 0.14, q.toes ? q.toes[i] : 0), 1);
+    const sh = add(T[CHE], app(R[CHE], sub(J['ua' + sd], J.chest)), S); limb(ARM[i], sh, ['ua' + sd, 'la' + sd, 'ha' + sd], q.wrists[i], q.elbowHint(s), [0, 0, 1], null, 1.3);
+  }
+  const NAMES = ['pelvis', 'spine', 'chest', 'neck', 'head', 'uaL', 'laL', 'haL', 'uaR', 'laR', 'haR', 'thL', 'caL', 'ftL', 'thR', 'caR', 'ftR'], B = new Float32Array(BONES * 12);
+  for (let b = 0; b < BONES; b++) {
+    let M = R[b]; if (st[b]) { const [u, e] = st[b], K = new Array(9); for (let c = 0; c < 3; c++) for (let r = 0; r < 3; r++) K[c * 3 + r] = (c === r ? 1 : 0) + e * u[c] * u[r]; M = mul(M, K); }
+    const off = sub(T[b], app(M, J[NAMES[b]]).map(v => v * S));
+    for (let r = 0; r < 3; r++) { B[b * 12 + r * 4] = M[r] * S; B[b * 12 + r * 4 + 1] = M[3 + r] * S; B[b * 12 + r * 4 + 2] = M[6 + r] * S; B[b * 12 + r * 4 + 3] = off[r]; }
+  }
+  return { B, T, R, head: add(T[HEA], app(R[HEA], sub(J.headTop, J.head)), S * 0.5) };
+}
+
 // ---------------------------------------------------------------- shaders: the world's fragment shader with baked maps swapped in
 const VS = `
 attribute vec4 aP; attribute vec2 aT; attribute vec4 aJ; attribute vec4 aW;
@@ -139,6 +172,8 @@ const Z = {
 };
 const DRESS = { lurker: { pants: [0.16, 0.16, 0.19] }, tether: { shirt: [0.34, 0.36, 0.3], pants: [0.2, 0.22, 0.2] }, bloater: { shirt: [0.72, 0.68, 0.56], pants: [0.2, 0.23, 0.3] }, spitter: { hair: [0.09, 0.09, 0.07], shirt: [0.27, 0.24, 0.3], pants: [0.14, 0.14, 0.13] }, brute: { pants: [0.2, 0.19, 0.18] }, weeper: { shirt: [0.8, 0.78, 0.74], hair: [0.86, 0.85, 0.8] } };
 
+const ONE = [1, 1, 1];
+
 /** r: { gl, program, FS, state, uniforms... } supplied by gl.js. */
 export function createModels(r) {
   const { gl } = r, set = {}; let prog = null, dead = false, index = null, tint = new Float32Array(15);
@@ -164,23 +199,31 @@ export function createModels(r) {
     if (index) return; index = {};
     fetch('/models/car.bin').then(q => q.ok && q.arrayBuffer()).then(b => b && r.setCar(b)).catch(e => console.warn('car model: ' + e.message));       // maps keep the simple car then
     if (dead) return;
-    try { const q = await fetch('/models/models.json'); if (!q.ok) throw new Error('no models.json'); index = await q.json(); } catch (e) { return fail(e); } for (const n of Object.keys(index)) await load(n); }
+    try { const q = await fetch('/models/models.json'); if (!q.ok) throw new Error('no models.json'); index = await q.json(); } catch (e) { return fail(e); } 
+    for (const op of [true, false]) { for (const n of Object.keys(index)) if (n.startsWith('op_') === op) await load(n); if (op && r.ready) r.ready(); }       // survivors first (the menu shows them), then the infected
+  }
 
   function draw(e, t, o = {}) {
     if (dead || !index) return null;
     const idx = Math.floor((e.seed || 0.5) * 9973), list = KINDS[e.k] || KINDS.common, m = set[list[(idx >> 2) % list.length]];
     if (!m || !m.ready) return null;
-    const p = pose(m.J, e, t, o), cam = r.state.cam, dist = Math.hypot(e.rx - cam[0], e.ry - cam[1], e.rz - cam[2]), l = m.lods[dist > (r.state.fov < 0.7 ? 34 : 17) ? 1 : 0], U = prog.u;
-    const D = DRESS[e.k] || {}, pick = (a, k) => a[k % a.length], T = [D.skin || (e.k === 'common' ? pick(Z.skin, idx) : [1, 1, 1]), D.shirt || pick(Z.shirt, idx >> 3), D.pants || pick(Z.pants, idx >> 5), D.hair || pick(Z.hair, idx >> 4), [1, 1, 1]];
+    const p = pose(m.J, e, t, o), D = DRESS[e.k] || {}, pick = (a, k) => a[k % a.length];
+    submit(m, p.B, [e.rx, e.ry, e.rz], [D.skin || (e.k === 'common' ? pick(Z.skin, idx) : [1, 1, 1]), D.shirt || pick(Z.shirt, idx >> 3), D.pants || pick(Z.pants, idx >> 5), D.hair || pick(Z.hair, idx >> 4), [1, 1, 1]],
+      o.corpse && o.corpse.fire ? 0.2 : 0.8, o.corpse ? 0.15 : e.k === 'weeper' && e.st === 6 ? 0.2 : 1, o.ghost ? 0.35 : 1);
+    return p;
+  }
+  /** Rest joints of a survivor model, or null while it is loading. */
+  const survivor = (name) => { const m = !dead && index && set['op_' + name.toLowerCase()]; return m && m.ready ? m.J : null; };
+  function soldier(name, q, tc) { const m = set['op_' + name.toLowerCase()], p = poseSoldier(m.J, q); submit(m, p.B, q.hip, [ONE, ONE, ONE, ONE, tc], 0.95, 1, 1); return p; }
+  function submit(m, B, at, T, burn, glow, alpha) {
+    const cam = r.state.cam, dist = Math.hypot(at[0] - cam[0], at[1] - cam[1], at[2] - cam[2]), l = m.lods[dist > (r.state.fov < 0.7 ? 34 : 17) ? 1 : 0], U = prog.u;
     T.forEach((c, i) => tint.set(c, i * 3));
     gl.useProgram(prog.p); r.common(U);                                                       // camera, sun, fog and dynamic lights, same as the world
-    gl.uniform4fv(U['uB[0]'], p.B); gl.uniform4fv(U.uQ, m.q); gl.uniform3fv(U['uTints[0]'], tint); gl.uniform1i(U.uNrm, 2); gl.uniform1i(U.uMsk, 3);
-    gl.uniform3f(U.uBurn, o.corpse && o.corpse.fire ? 0.2 : 0.8, o.corpse ? 0.15 : e.k === 'weeper' && e.st === 6 ? 0.2 : 1, 0); gl.uniform1f(U.uAlpha, o.ghost ? 0.35 : 1);
+    gl.uniform4fv(U['uB[0]'], B); gl.uniform4fv(U.uQ, m.q); gl.uniform3fv(U['uTints[0]'], tint); gl.uniform1i(U.uNrm, 2); gl.uniform1i(U.uMsk, 3); gl.uniform3f(U.uBurn, burn, glow, 0); gl.uniform1f(U.uAlpha, alpha);
     gl.activeTexture(gl.TEXTURE2); gl.bindTexture(gl.TEXTURE_2D, m.n); gl.activeTexture(gl.TEXTURE3); gl.bindTexture(gl.TEXTURE_2D, m.k); gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, m.c);
     gl.bindBuffer(gl.ARRAY_BUFFER, l.vb); for (let i = 0; i < 4; i++) gl.enableVertexAttribArray(i);
     gl.vertexAttribPointer(0, 4, gl.UNSIGNED_SHORT, true, 20, 0); gl.vertexAttribPointer(1, 2, gl.UNSIGNED_SHORT, true, 20, 8); gl.vertexAttribPointer(2, 4, gl.UNSIGNED_BYTE, false, 20, 12); gl.vertexAttribPointer(3, 4, gl.UNSIGNED_BYTE, true, 20, 16);
     gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, l.ib); gl.drawElements(gl.TRIANGLES, l.n, gl.UNSIGNED_SHORT, 0); r.state.tris += l.n / 3; r.dirty();
-    return p;
   }
-  return { draw, preload, get info() { return { off: dead, ready: Object.keys(set).filter(n => set[n].ready), failed: Object.keys(set).filter(n => set[n].failed) }; } };
+  return { draw, survivor, soldier, preload, get info() { return { off: dead, ready: Object.keys(set).filter(n => set[n].ready), failed: Object.keys(set).filter(n => set[n].failed) }; } };
 }

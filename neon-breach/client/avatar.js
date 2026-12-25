@@ -77,6 +77,8 @@ function drawSoldierRaw(R, pl, t, o) {
   const wp = (lx, ly, lz) => [pl.rx + cy * lx + sy * lz, pl.ry + ly, pl.rz - sy * lx + cy * lz];
   const lod = o.lod || 0, skin = skinTone(op), white = agent ? op.suit.map(c => c * 0.55) : [1, 1, 1];
   if (!pl.al) { drawDead(R, pl, t, o, wp, skin, camo); return; }
+  const J = R.survivorModel && R.survivorModel(op.name);
+  if (J) { drawModelled(R, pl, t, o, wp, skin, J); return; }                                  // the Blender model, once it has loaded
   const ch = pl.crouch ? 0.72 : 1, lean = (pl.lean || 0) * 0.3 * (pl.crouch ? 0.8 : 1);
   const amp = Math.min(1, pl.speed / 4), ph = pl.walk * 3;
   // ---- legs (2-bone IK with a walk cycle)
@@ -276,6 +278,37 @@ const ease = (v) => { v = clamp01(v); return v * v * (3 - 2 * v); };
 const easeOut = (v) => 1 - Math.pow(1 - clamp01(v), 3);
 const easeIn = (v) => clamp01(v) * clamp01(v);
 const lerp1 = (a, b, k) => a + (b - a) * k;
+/** A living survivor with its Blender model: the walk cycle and aim of drawSoldierRaw, posed on the model's own skeleton. */
+function drawModelled(R, pl, t, o, wp, skin, J) {
+  const { op, tc, gun } = o, agent = op.hat === 'agent', ch = pl.crouch ? 0.72 : 1, lean = (pl.lean || 0) * 0.3 * (pl.crouch ? 0.8 : 1), cy = Math.cos(pl.ra), sy = Math.sin(pl.ra), fwd = [-sy, 0, -cy];
+  const amp = Math.min(1, pl.speed / 4), ph = pl.walk * 3, hipY = 0.93 * ch - (pl.crouch ? 0.04 : 0), run = Math.max(0, Math.min(1, (pl.speed - 8.3) / 2));
+  const pit = pl.crouch ? -0.3 : -0.05 - amp * 0.07 - run * 0.14, ank = J.ftL[1], ankles = [], toes = [];
+  for (let i = 0; i < 2; i++) {
+    const f = ph + i * Math.PI, st = Math.sin(f), lift = Math.max(0, Math.cos(f)) * 0.17 * amp, stride = pl.crouch ? 0.16 : 0.38, stance = (1 - amp) * (i ? 0.1 : -0.12);   // at rest: a shooter's stance, left foot forward
+    ankles.push(wp(i ? 0.11 : -0.11, ank + lift + Math.max(0, st) * 0 + Math.max(0, -st) * 0.05 * amp, -st * stride * amp + stance - (pl.crouch ? 0.1 : 0) + (pl.crouch && i ? 0.3 : 0)));
+    if (pl.crouch && i) ankles[i][1] += 0.05;
+    toes.push(-Math.max(0, -st) * 0.6 * amp + Math.max(0, st) * 0.22 * amp - (pl.crouch && i ? 0.7 : 0));
+  }
+  // weapon and the hands gripping it come first; the arms then reach for those wrists
+  const cpp = Math.cos(pl.rp), spp = Math.sin(pl.rp), A = (lx, ly, lz) => { const dy = ly - (hipY + 0.5); return wp(lean + lx, hipY + 0.5 + dy * cpp - lz * spp, dy * spp + lz * cpp); }, og = A(0.13, hipY + 0.44, -0.27), g0 = R.state.tris;
+  drawGun(R, gun, { origin: og, yaw: pl.ra, pitch: pl.rp, accent: o.accent, gold: o.gold, far: !!o.far, mid: !o.hi });
+  R.state.gunTris = R.state.tris - g0;
+  const M = Array.from(R.rotate(pl.ra, pl.rp)), P = (lx, ly, lz) => [og[0] + lx * M[0] + ly * M[3] + lz * M[6], og[1] + lx * M[1] + ly * M[4] + lz * M[7], og[2] + lx * M[2] + ly * M[5] + lz * M[8]];
+  pl.mz = P(0, 0.02, gun.muzzle - 0.01);
+  const glove = agent ? [0.05, 0.045, 0.045] : [0.15, 0.145, 0.13], { w1, w2, c1, c2 } = drawGunHands(R, gun, { M, P, skin, glove, lod: o.far ? 1 : 0 });
+  const bob = Math.abs(Math.sin(ph)) * 0.02 * amp, breath = Math.sin(t * 1.6 + (pl.id || 0)) * 0.004;
+  const p = R.survivor(op.name, {
+    hip: wp(lean * 0.7, (J.pelvis[1] - 0.02) * ch - (pl.crouch ? 0.05 : 0) + bob + breath, 0), yaw: pl.ra, pit: pit + pl.rp * 0.3, roll: -(pl.lean || 0) * 0.22 + Math.sin(ph) * 0.03 * amp, twist: -0.5,
+    headPitch: pl.rp * 0.85, headYaw: 0, headRoll: (pl.lean || 0) * -0.1, ankles, toes, kneeHint: fwd, wrists: [w2, w1], elbowHint: (s) => [cy * (s > 0 ? 0.6 : -0.25), -1, -sy * (s > 0 ? 0.6 : -0.25)],
+  }, tc);
+  R.texture('plain');
+  if (!o.far) for (const [w, c, el] of [[w1, c1, p.T[9]], [w2, c2, p.T[6]]]) {                  // gloved wrist: fills the cuff and runs into the palm
+    const k = 0.09 / (Math.hypot(el[0] - w[0], el[1] - w[1], el[2] - w[2]) || 1), b = w.map((v, i) => v + (el[i] - v) * k), m = w.map((v, i) => v + (c[i] - v) * 0.6);
+    R.sphere(w[0], w[1], w[2], 0.034, 0.034, 0.034, glove, 0, 1, 0.1); R.tube(b[0], b[1], b[2], w[0], w[1], w[2], 0.037, 0.034, glove, 0.1); R.tube(w[0], w[1], w[2], m[0], m[1], m[2], 0.034, 0.03, glove, 0.1);
+  }
+  if (pl.helm) { const h = p.head, st = [0.55, 0.58, 0.62]; R.rbox(h[0], h[1] + 0.05, h[2], 0.26, 0.16, 0.29, pl.ra, pl.rp, st, 0.07, 0, 1, 0.9); R.rbox(h[0], h[1] - 0.02, h[2], 0.29, 0.026, 0.32, pl.ra, pl.rp, [0.4, 0.42, 0.46], 0.012, 0, 1, 0.8); }
+}
+
 const DEATH_LIFE = 5;
 function drawDead(R, pl, t, o, wp, skin, camo) {
   const d = pl.death || { type: 'fwd', push: null, t0: pl.deadAt, hs: false };
@@ -310,6 +343,9 @@ function drawDead(R, pl, t, o, wp, skin, camo) {
   const M = Array.from(R.rotate(yaw, pitch));
   const TP = (lx, ly, lz) => [hp0[0] + lx * M[0] + ly * M[3] + lz * M[6], hp0[1] + lx * M[1] + ly * M[4] + lz * M[7], hp0[2] + lx * M[2] + ly * M[5] + lz * M[8]];
   const floorY = pl.ry - sink;
+  const J = R.survivorModel && R.survivorModel(op.name), hands = [];
+  if (J) deadModel(); else deadSimple();
+  function deadSimple() {
   const hipC = TP(0, -0.04, 0);
   R.texture(camo, 2);
   R.drawMesh(mesh(R, 'torso'), hipC[0], hipC[1], hipC[2], R.rotate(yaw, pitch), 1, 1, 1, white, 0, 1, 0.05);
@@ -344,7 +380,7 @@ function drawDead(R, pl, t, o, wp, skin, camo) {
   R.texture('plain');
   for (const a of feet) { R.rbox(a[0] + fX * 0.07, a[1] - 0.03, a[2] + fZ * 0.07, 0.115, 0.13, 0.31, yaw, -s * th * 0.6 * 0 + 0.1, BOOT, 0.04, 0, 1, 0.25); R.rbox(a[0] + fX * 0.07, a[1] - 0.085, a[2] + fZ * 0.07, 0.12, 0.035, 0.32, yaw, 0.1, SOLE, 0.012); }
   // ---- arms flail out and up, then flop
-  const shR = TP(0.215, 0.5, 0), shL = TP(-0.215, 0.5, 0), hands = [], els = [];
+  const shR = TP(0.215, 0.5, 0), shL = TP(-0.215, 0.5, 0), els = [];
   R.texture(camo, 2);
   for (const [sh, sg] of [[shR, 1], [shL, -1]]) {
     const hand = TP(sg * (0.36 + 0.12 * flail), lerp1(0.28, 0.82, flail * 0.8), (type === 'back' ? -0.2 : -0.28) * (1 - 0.5 * ease(u / 1)) - 0.1 * flail * sg);
@@ -372,6 +408,18 @@ function drawDead(R, pl, t, o, wp, skin, camo) {
   else if (op.hat === 'cap' || op.hat === 'beanie') { hatMesh('hair', hairC, 1.02); hatMesh('helmet', hatC, 1.0); }
   else hatMesh('hair', hairC, 1.03);
   if (pl.helm) { const q = hp; R.sphere(q[0], q[1] + 0.07 * Math.cos(hpit), q[2], 0.125, 0.085, 0.135, [0.55, 0.58, 0.62], 0, 1, 0.9, yaw, hpit); }
+  }
+  function deadModel() {
+    const w = ease(th / rest), blast = type === 'blast', ankles = [], wrists = [], fallK = blast ? 1 : w;
+    for (let i = 0; i < 2; i++) {
+      const sd = i ? 0.11 : -0.11, kn = type === 'knee' ? 0.28 * ease(u / 0.4) : 0, stand = [pl.rx + Math.cos(yaw) * sd - fX * kn, floorY + 0.1, pl.rz - Math.sin(yaw) * sd - fZ * kn], trail = TP(sd * 1.5, -0.86 + (i ? 0.1 : 0) * w, (i ? 1 : -1) * 0.05 * kick);
+      const a = [0, 1, 2].map(k => lerp1(stand[k], trail[k], fallK)); a[1] = Math.max(a[1] + (blast ? 0 : kick * 0.3 * (i ? 1 : 0.6)), floorY + 0.09); ankles.push(a);
+    }
+    for (const sg of [-1, 1]) { const h = TP(sg * (0.42 + 0.12 * flail), lerp1(0.2, 0.82, flail * 0.8) + (sg > 0 ? 0.12 : 0), (fwd ? -0.12 : 0.05) * w - 0.2 * (1 - w) - 0.1 * flail * sg); h[1] = Math.max(h[1], floorY + 0.05); wrists.push(h); }
+    const foot = R.rotate(yaw, pitch * fallK - 0.45 * fallK), footM = Array.from(foot);
+    const p = R.survivor(op.name, { lying: true, hip: hp0, yaw, pit: pitch, roll: 0, twist: 0, headPitch: pitch + (s > 0 ? -0.3 * ease(u / 0.8) : 0.12 + snap), headYaw: 0.35 * w, ankles, footR: [footM, footM], kneeHint: [fX, 0.5, fZ], wrists, elbowHint: (q) => { const e = TP(q, 0.1, 0.3), z = TP(0, 0, 0); return [e[0] - z[0], e[1] - z[1], e[2] - z[2]]; } }, tc);
+    [[1, 9, 10], [-1, 6, 7]].forEach(([side, el, ha]) => { const a = p.T[el], b = p.T[ha], d = [b[0] - a[0], b[1] - a[1], b[2] - a[2]], l = Math.hypot(...d) || 1; drawLooseHand(R, side, skin, [0.15, 0.145, 0.13], b, d.map(v => v / l), 0); hands.push(b); });
+  }
   // ---- dropped weapon: tossed from the hands at the start of the fall, bounces and settles on its side
   if (gun) {
     const g0 = hands[0], tg = Math.max(0, u - 0.12), gy = Math.max(floorY + 0.045, g0[1] + 1.6 * tg - 4.9 * tg * tg * 0.9), gk = easeOut(tg / 0.7);

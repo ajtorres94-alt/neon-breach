@@ -5,6 +5,7 @@ import numpy as np
 import bpy
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import human
+import gear
 from specs import SPECS
 
 OUT = os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', 'client', 'models')
@@ -153,7 +154,7 @@ def build(name, S):
     hs = np.linalg.norm(J['eyeL'] - J['eyeR']) / 0.064
     crotch = J['thL'][1] - 0.09 * S.get('scale', 1); waist = J['pelvis'][1] + S.get('waist', 0.04)
     faces = lambda grp, keep: [f for f in G[grp] if keep[f].all()]
-    parts = {}
+    parts = {}; GEAR = {}; clean = bool(S.get('kit'))
     body = mesh_obj('body', v, G['body'], W, SKIN); parts['body'] = body
     collider = mesh_obj('collider', v, G['body'])
     # how far down each arm (0 shoulder .. 1 wrist) and leg (0 hip .. 1 ankle)
@@ -190,7 +191,7 @@ def build(name, S):
             for k in np.nonzero(nw[:, bi] > 0.004)[0]: g.add([int(k)], float(nw[k, bi]), 'REPLACE')
         parts['dress'] = o; cover |= (v[:, 1] < J['pelvis'][1] + 0.02) & (v[:, 1] > J['caL'][1] - 0.02) & (arm < 0.3)
     if S.get('boots', True):
-        keep = (v[:, 1] < J['ftL'][1] + 0.075) & (arm < 0.3); o = mesh_obj('boots', v, faces('helper-tights', keep), W, OTHER)
+        keep = (v[:, 1] < J['ftL'][1] + S.get('boot', 0.075)) & (arm < 0.3); o = mesh_obj('boots', v, faces('helper-tights', keep), W, OTHER)
         mod(o, 'SUBSURF', levels=2, render_levels=2); mod(o, 'SMOOTH', factor=0.5, iterations=6)
         p = co(o); n = nor(o); sole = 1 - sst(0.012, 0.034, p[:, 1]); p = p + n * (0.009 + 0.006 * sole)[:, None]; p[:, 1] = np.where(p[:, 1] < 0.012, np.minimum(p[:, 1], 0.0), p[:, 1]); setco(o, p); parts['boots'] = o
         cover |= (v[:, 1] < J['ftL'][1] + 0.04) & (arm < 0.3)
@@ -217,6 +218,13 @@ def build(name, S):
         z = v[:, 2] - eye[2]; line = eye[1] + (0.062 - 0.75 * np.clip(z - 0.03, 0, 0.13) - 0.25 * np.clip(np.abs(v[:, 0]) - 0.05, 0, 1)) * hs
         ear = (np.abs(v[:, 0]) > 0.071 * hs) & (v[:, 1] < eye[1] + 0.03 * hs) & (z < 0.115 * hs)
         o = mesh_obj('hair', v, faces('body', headW & (v[:, 1] > line) & ~ear & (z > -0.02)), W, HAIR); mod(o, 'SUBSURF', levels=3, render_levels=3); parts['hair'] = o
+    if clean:
+        fn = dict(mesh_obj=mesh_obj, mod=mod, co=co, nor=nor, setco=setco, drop=drop, boundary=boundary, noise=noise, faces=faces, along=along, BONES=BONES, OTHER=OTHER, G=G)
+        gear.build_kit(S, parts, GEAR, v, W, J, eye, hs, fn); gear.headgear(S, parts, GEAR, v, W, J, eye, hs, fn)
+        cover |= (W[:, 7] + W[:, 10] > 0.35) | ((arm > 0.5) & (armT > 0.95))                                                      # the game draws the hands, wrapped round whichever gun is held
+        if S['kit'].get('hat') and 'hair' in parts and S['hair'] != 'long': P = co(parts['hair']); drop(parts['hair'], P[:, 1] > eye[1] + 0.075 * hs)
+        if S['kit'].get('hat') and S.get('hair') == 'long': P = co(parts['hair']); drop(parts['hair'], P[:, 1] > eye[1] + 0.045 * hs)
+    if clean: bpy.data.objects.remove(parts.pop('mouth'))
     drop(body, cover[np.unique(np.concatenate([np.array(f) for f in G['body']]))])
     bpy.data.objects.remove(collider)
 
@@ -279,6 +287,7 @@ def build(name, S):
                 jag = r * (0.75 + 0.7 * fbm(p, 55, 3, 71)); d = np.linalg.norm(p - q, axis=1) / jag; k = 1 - sst(0.55, 0.95, d); rim = np.exp(-((d - 1.0) / 0.16) ** 2)
                 meat = lerp(np.tile(C(0.2, 0.02, 0.02), (N, 1)), C(0.4, 0.11, 0.08), sst(0.4, 0.7, noise(p * C(1, 0.3, 1), 160, 72)))
                 c = lerp(c, meat * (0.45 + 0.55 * np.clip(d, 0, 1))[:, None], k); c = lerp(c, C(0.12, 0.03, 0.04), 0.7 * rim); disp += -0.16 * r * k + 0.0025 * rim + 0.002 * k * noise(p, 220, 73); spec += 0.7 * k; tint *= 1 - k
+            if clean: c, spec, disp = gear.clean_skin(p, w, J, eye, mouth, hs, TONE, S['haircol'], S, fbm, noise, sst, lerp); tint *= 0
             if 'paint_skin' in S: c, emit = S['paint_skin'](p, c, emit, J, mouth, hs, sst, fbm, lerp)
         elif key in ('shirt', 'pants', 'dress'):
             weave = 0.5 + 0.5 * np.sin(p[:, 1] * 2600) * np.sin((p[:, 0] + p[:, 2]) * 2600); base = 0.8 + 0.12 * (weave - 0.5) + 0.3 * (fbm(p, 9, 4, 81) - 0.5)
@@ -286,7 +295,13 @@ def build(name, S):
             if key == 'pants': fade = sst(0.45, 0.75, fbm(p, 6, 2, 83)); c = c * (0.85 + 0.35 * fade)[:, None]; seam = np.exp(-((p[:, 2] - np.where(p[:, 1] > J['caL'][1], J['thL'][2], J['caL'][2])) / 0.0035) ** 2); c *= (1 - 0.4 * seam)[:, None]; disp += 0.0015 * seam
             if key == 'shirt' and S['shirt'].get('placket'): f = (p[:, 2] < J['chest'][2]) ; pl = f * np.exp(-((np.abs(p[:, 0]) - 0.016) / 0.0022) ** 2); c *= (1 - 0.45 * pl)[:, None]; disp += 0.002 * f * (np.abs(p[:, 0]) < 0.016); bt = f * (np.hypot(p[:, 0], (p[:, 1] % 0.085) - 0.04) < 0.006); c = np.where(bt[:, None], 0.9, c); disp += 0.0025 * bt
             if key == 'shirt' and S['shirt'].get('stripes'): c *= np.where(((p[:, 1] / 0.034) % 1 < 0.5)[:, None], 1.0, 0.62)
-            c = lerp(c, C(0.17, 0.13, 0.1), 0.62 * dirt); tint *= 1 - 0.55 * dirt; spec += 0.03
+            if clean:
+                tint *= 0; tie = 0
+                if S.get('camo'): c = c * gear.camo(p, S['camo'], fbm, sst, lerp) * 1.15
+                else:
+                    c = c * np.array(S['cloth']) * (0.85 if key == 'pants' else 1.15)
+                    if key == 'shirt' and S['kit'].get('suit'): c, tint, disp, tie = gear.suit_paint(p, c, tint, emit, disp, J, sst); tint = tint + tie
+            c = lerp(c, C(0.17, 0.13, 0.1), (0.3 if clean else 0.62) * dirt); tint *= 1 - 0.55 * dirt; spec += 0.03
             slash = np.zeros(N)
             for k in range(S.get('slashes', 3)):
                 i = rnd.integers(N); a = rnd.uniform(-0.9, 0.9); d = p - p[i]; u = d[:, 0] * math.cos(a) + d[:, 1] * math.sin(a); q = -d[:, 0] * math.sin(a) + d[:, 1] * math.cos(a) + 0.008 * (noise(p, 60, 91) - 0.5)
@@ -295,6 +310,14 @@ def build(name, S):
         elif key == 'boots':
             c = np.tile(C(0.16, 0.12, 0.09), (N, 1)) * (0.7 + 0.6 * fbm(p, 18, 3, 95))[:, None]; sole = 1 - sst(0.022, 0.028, p[:, 1]); c = lerp(c, C(0.06, 0.06, 0.06), sole); f = p[:, 2] - np.where(p[:, 0] > 0, J['ftR'][2], J['ftL'][2])
             x = p[:, 0] - np.where(p[:, 0] > 0, 1, -1) * abs(J['ftL'][0]) + 0 * f; lace = (n[:, 1] > 0.35) * (f < -0.015) * (f > -0.1) * (np.abs(np.sin(f * 330)) > 0.72); c = lerp(c, C(0.5, 0.46, 0.38), 0.8 * lace); disp += 0.0022 * lace + 0.002 * (fbm(p, 50, 3, 96) - 0.5); c = lerp(c, C(0.2, 0.15, 0.11), 0.6 * dirt); spec += 0.25; tint *= 0
+        elif key in GEAR:
+            g = GEAR[key]; soft = g.get('cloth') or g.get('molle'); base = 0.82 + 0.36 * (fbm(p, 16, 4, 171) - 0.5) + (0.1 * (np.sin(p[:, 1] * 2200) * np.sin((p[:, 0] + p[:, 2]) * 2200)) if soft else 0)
+            c = np.array(g['col']) * base[:, None]; disp += (0.0016 if soft else 0.0004) * (fbm(p, 45, 3, 172) - 0.5)
+            if g.get('camo'): c = gear.camo(p, g['camo'], fbm, sst, lerp) * base[:, None] * 1.15
+            if g.get('molle'): m = (np.sin(p[:, 1] / 0.034 * math.tau) > 0.15); c = c * np.where(m, 1.12, 0.72)[:, None]; stitch = np.abs(((np.arctan2(p[:, 0], -(p[:, 2] - J['chest'][2])) * 0.16) % 0.036) - 0.018) < 0.0016; c = np.where((m & stitch)[:, None], c * 0.55, c); disp += 0.0016 * m
+            if g.get('knit'): r = np.sin(np.arctan2(p[:, 0], p[:, 2] - J['head'][2]) * 60); c = c * (0.85 + 0.2 * r)[:, None]; disp += 0.0008 * r
+            if g.get('strands'): st_ = noise(p * C(1, 0.06, 1), 420, 173); c = np.array(g['col']) * (0.6 + 1.0 * st_)[:, None]; disp += 0.002 * st_
+            t = g.get('tint', 0); tint = tint * t * (1 - 0.3 * dirt); emit += g.get('emit', 0); spec += g.get('spec', 0.05); c = lerp(c, C(0.17, 0.14, 0.11), (0.12 if t else 0.35) * dirt)
         elif key == 'hair':
             st = p.copy(); ang = np.arctan2(p[:, 0], p[:, 2] - J['head'][2]) if S['hair'] != 'long' else None
             q = np.stack([ang * 0.09 if ang is not None else p[:, 0], p[:, 1] * 0.07, np.linalg.norm(p[:, [0, 2]] - J['head'][[0, 2]], axis=1) if ang is not None else p[:, 2]], 1)
@@ -308,7 +331,10 @@ def build(name, S):
         elif key == 'mouth':
             teeth = np.linalg.norm(p - mouth, axis=1) < 1; tongue = np.abs(p[:, 0]) < 0; c = np.tile(C(0.95, 0.84, 0.58), (N, 1)) * (0.6 + 0.6 * noise(p * C(1, 0.2, 1), 230, 121))[:, None]; gum = sst(0.006, 0.013, np.abs(p[:, 1] - mouth[1]) / hs); c = lerp(c, C(0.25, 0.05, 0.05), 0.8 * gum); spec += 0.6; tint *= 0
             if G0 is not None: c = lerp(c, np.array(G0), 0.75); emit += 0.8
-        if key != 'eyes':
+        if clean and key == 'eyes': c = lerp(np.tile(C(0.86, 0.84, 0.8), (N, 1)), np.array(S['iris']), iris); c = lerp(c, C(0.02, 0.02, 0.02), front * (1 - sst(0.0021, 0.0027, f)))
+        if key == 'boots' and S.get('bootcol'): c = c * np.array(S['bootcol'])
+        if key == 'hair' and clean: c = c * np.array(S['haircol']) * 1.25; tint *= 0
+        if key != 'eyes' and not clean:
             b = blood(p) * {'hair': 0.5, 'mouth': 0.3}.get(key, 1); fresh = sst(0.4, 0.8, fbm(p, 20, 3, 131)); bc = lerp(np.tile(C(0.07, 0.016, 0.013), (N, 1)), C(0.135, 0.01, 0.01), fresh)
             c = lerp(c, bc, 0.93 * b); tint *= 1 - b; spec += b * (0.15 + 0.45 * fresh)
         if lumps and key in S.get('lump_on', ('body', 'shirt')):
@@ -326,7 +352,7 @@ def build(name, S):
             for i in range(len(keep)): g.add([i], float(keep[i]), 'REPLACE')
             tris = sum(len(p.vertices) - 2 for p in l.data.polygons); mod(l, 'DECIMATE', ratio=min(1, B[key] / tris), vertex_group='dens', vertex_group_factor=1.0); l.vertex_groups.remove(l.vertex_groups['dens']); n = len(l.data.polygons); (mod(l, 'DECIMATE', ratio=B[key] / n) if n > B[key] * 1.15 else None)
         else:
-            tris = sum(len(p.vertices) - 2 for p in l.data.polygons); mod(l, 'DECIMATE', ratio=min(1, B[key] / tris))
+            tris = sum(len(p.vertices) - 2 for p in l.data.polygons); mod(l, 'DECIMATE', ratio=min(1, (B.get(key) or GEAR[key].get('tris') or {'vest': 900, 'cuffs': 260, 'band': 160, 'pads': 260, 'belt': 260}.get(key) or (220 if key.startswith('strap') else 140)) / tris))
         mod(l, 'TRIANGULATE'); print('  ', key, len(o.data.polygons), '->', len(l.data.polygons)); l.data.shade_smooth(); active(l); l.data.uv_layers.new(name='uv')
         bpy.ops.object.mode_set(mode='EDIT'); bpy.ops.mesh.select_all(action='SELECT'); bpy.ops.uv.smart_project(angle_limit=math.radians(72), island_margin=0.004); bpy.ops.uv.average_islands_scale(); bpy.ops.object.mode_set(mode='OBJECT')
         uv = np.empty(len(l.data.loops) * 2, np.float32); l.data.uv_layers[0].data.foreach_get('uv', uv); uv = uv.reshape(-1, 2)
@@ -334,7 +360,7 @@ def build(name, S):
         a3 = np.linalg.norm(np.cross(P[ti[:, 1]] - P[ti[:, 0]], P[ti[:, 2]] - P[ti[:, 0]]), axis=1).sum(); e1, e2 = uv[lt[:, 1]] - uv[lt[:, 0]], uv[lt[:, 2]] - uv[lt[:, 0]]; a2 = np.abs(e1[:, 0] * e2[:, 1] - e1[:, 1] * e2[:, 0]).sum()
         k = math.sqrt(a3 / max(a2, 1e-9)); scale = np.full(len(uv), k)
         if key == 'body': hw = wts(l)[:, 4]; hl = np.array([x.vertex_index for x in l.data.loops]); isl = hw[ti].mean(1) > 0.5; scale[lt[isl].ravel()] *= 1.0
-        uv *= (scale * {'body': 1.0, 'eyes': 2.2, 'mouth': 1.3, 'hair': 0.95, 'boots': 0.7, 'pants': 0.8, 'shirt': 0.95, 'dress': 0.8}[key])[:, None]; l.data.uv_layers[0].data.foreach_set('uv', uv.ravel())
+        uv *= (scale * {'body': 1.0, 'eyes': 2.2, 'mouth': 1.3, 'hair': 0.95, 'boots': 0.7, 'pants': 0.8, 'shirt': 0.95, 'dress': 0.8, 'vest': 0.95}.get(key, 0.8))[:, None]; l.data.uv_layers[0].data.foreach_set('uv', uv.ravel())
         a = l.data.attributes.new('region', 'INT', 'POINT'); a.data.foreach_set('value', np.full(len(l.data.vertices), o['region'], np.int32)); lows.append(l)
     active(lows[0], *lows); bpy.ops.object.join(); low = bpy.context.view_layer.objects.active
     # islands on the face get extra texels, then everything is packed together
@@ -413,4 +439,6 @@ def preview(name, low, col, nrm):
         sc.render.filepath = f'{TMP}/{name}_{tag}.png'; bpy.ops.render.render(write_still=True)
 
 if __name__ == '__main__':
-    for n in (sys.argv[1:] or SPECS): build(n, SPECS[n])
+    from specs import SURVIVORS
+    ALL = SPECS | SURVIVORS
+    for n in (sys.argv[1:] or ALL): build(n, ALL[n])

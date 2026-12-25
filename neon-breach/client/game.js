@@ -88,6 +88,7 @@ function resizeAll() {
 
 export function initGame() {
   try { R = createRenderer(canvas); } catch (e) { game.emit('fatal', e.message); return false; }
+  R.onModels(() => { portraitCache = null; game.emit('portraits'); });
   R.models.preload();                                                         // Blender characters stream in while the menu is up
   bindCanvas(canvas); buildWheel(); S.models = () => R.models.info; S.rinfo = () => R.post;
   OB.init({ R, S, game, send, spark: (...a) => spark(...a), toast: (...a) => toast(...a), banner: (...a) => banner(...a), spatial: (...a) => spatial(...a),
@@ -927,6 +928,7 @@ function drawWorldObjects(t, cam) {
   }
   if (S.lights) drawFixtures(R, S.lights, cam, t);
   if (S.cams && S.cams.length) drawCameras(R, S.cams, t + S.camOff, t, S.camAlert);
+  if (window.__units) for (const u of window.__units) drawPlayer({ ...u, death: u.death && { ...u.death, t0: t - (u.age || 0) }, deadAt: t - (u.age || 0) }, t, cam);      // test hook: any survivors in any pose
   if (window.__showUnit) {                                          // test hook: one unit / soldier posed in front of the camera
     const k = window.__showUnit, D = window.__showDist || 2.4, f = [-Math.sin(cam.yaw), -Math.cos(cam.yaw)], x = cam.x + f[0] * D, z = cam.z + f[1] * D, y = cam.y - 1.62, a = cam.yaw + Math.PI + (window.__showTurn || 0);
     const sm = { rx: x, ry: y, rz: z, ra: a, rp: 0, speed: 4, phase: t * 8, walk: t * 5, h: 80, m: 100, am: 70, tm: 0, o: 1, bx: [x - 2, x + 2, z - 0.25, z + 0.25, y, y + 3.2] };
@@ -1115,7 +1117,7 @@ export function getPortraits() {
     OPERATORS.forEach((op, i) => {
       const pl = { id: -1, rx: 0, ry: 100, rz: 0, ra: 0.5, rp: 0, al: true, crouch: false, lean: 0, speed: 0, walk: 0.3, wpn: 'm4', op: i, team: 0, carry: -1, gd: false, deadAt: 0, meleeAt: -9 };
       const cam = { x: -0.45, y: 100.9, z: -3.05, yaw: Math.PI + 0.12, pitch: 0.02, roll: 0, fov: 0.62 };
-      R.begin(cam, { brightness: 1.5, weather: 'clear', fogScale: 1, time: 0, shadowQuality: 1 });
+      R.begin(cam, { brightness: 3.4, weather: 'clear', fogScale: 1, time: 0, shadowQuality: 1 });
       R.style({ outline: 0, rim: 0.3 });
       drawSoldier(R, pl, 0, { op, tc: op.trim, tm: false, gun: GUNS.m4, accent: [0.5, 0.5, 0.5], gold: false, flash: false });
       R.style(); R.end();

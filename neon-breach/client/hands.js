@@ -171,17 +171,17 @@ export function drawGunHands(R, gun, o) {
   const Ms = rotXAfter(M, -rake), c1 = P(d1[0], -0.062 + d1[1], gun.grip + 0.012 + d1[2]);
   drawHand(R, 'grip', 1, skin, glove, Ms, c1, lod);
   const w1 = xf(Ms, c1, WRIST.grip);
-  let w2;
+  let w2, cw;                                                                                                 // cw: palm centre of the off hand
   if (gun.grip - gun.fore < 0.1) {                                                                           // pistols: the off hand wraps the grip from the left
     const c2 = P(d2[0], -0.05 + d2[1], gun.grip + 0.012 + d2[2]), k = 1.12, m = handMesh(R, 'grip', -1, skin, glove, lod);
     R.texture('plain'); R.drawBaked(m, c2[0], c2[1], c2[2], Ms, 0.12, 0, k);
-    w2 = xf(Ms, c2, [-WRIST.grip[0] * k, WRIST.grip[1] * k, WRIST.grip[2] * k]);
+    cw = c2; w2 = xf(Ms, c2, [-WRIST.grip[0] * k, WRIST.grip[1] * k, WRIST.grip[2] * k]);
   } else {                                                                                                  // long guns: cupped under the handguard
     const c2 = P(d2[0], foreBottom(gun) + 0.0315 + d2[1], gun.fore + d2[2]);
     drawHand(R, 'cup', 1, skin, glove, M, c2, lod);
-    w2 = xf(M, c2, WRIST.cup);
+    cw = c2; w2 = xf(M, c2, WRIST.cup);
   }
-  return { w1, w2 };
+  return { w1, w2, c1, c2: cw };
 }
 
 /** A relaxed, half-curled hand at `wrist` pointing along `dir` (unit vector from elbow to wrist): used for ragdoll arms. side +1 right / -1 left. */

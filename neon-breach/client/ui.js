@@ -149,6 +149,9 @@ function buildOpGrid(el, onPick) {
   el.onclick = (e) => { const b = e.target.closest('[data-op]'); if (!b) return; settings.op = +b.dataset.op; saveSettings(); onPick(settings.op); buildOpGrid(el, onPick); };
 }
 
+// the detailed models arrive a moment after the menu: swap the operator pictures when they do
+game.on('portraits', () => { if (game.view === 'match') return; const pics = game.getPortraits && game.getPortraits(); if (pics) document.querySelectorAll('.op[data-op]').forEach(b => { const f = b.querySelector('.portrait, .fig'); if (f) f.outerHTML = `<img class="portrait" alt="" src="${pics[+b.dataset.op]}">`; }); });
+
 function renderLobby(m) {
   const host = m.host === game.myId, s = m.settings, mode = MODES[s.mode];
   $('lb-code').textContent = m.code;

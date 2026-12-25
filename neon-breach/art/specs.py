@@ -45,3 +45,21 @@ SPECS = {
                    part=0.036, curl=(0.25, 0.4, 0.35), eyeglow=(1.0, 0.5, 0.35), gore=0.25),
 }
 for s in SPECS.values(): s['morphs'].pop('measure-none', None)
+
+# ---- the six playable survivors (names match OPERATORS in client/settings.js); hands are left off, the game draws them on the gun
+def stern(k=1.0): return {U + 'eyebrows-left-down': 0.35 * k, U + 'eyebrows-right-down': 0.35 * k}
+def survivor(**k): return dict(wounds=0, bite=False, rag=0.004, slashes=0, veins=0, gore=0, boot=0.15, pants=dict(hem=0.09, grow=0.06), shirt=dict(sleeve=0.97, hem=0.0, grow=0.05), budget=dict(body=3600, shirt=1300, pants=1300, boots=520)) | k
+SURVIVORS = {
+    'op_viper': survivor(seed=61, height=1.80, morphs={**macro('male', 0.5, -0.1), **stern(1.4)}, skin=(0.78, 0.6, 0.48), hair=None, haircol=(0.1, 0.07, 0.05), iris=(0.3, 0.42, 0.5), mask=True, camo='urban', bootcol=(0.45, 0.5, 0.6),
+                         kit=dict(col=(0.13, 0.135, 0.15), web=(0.1, 0.1, 0.115), packh=0.3, headset=True)),
+    'op_halo': survivor(seed=62, height=1.82, morphs={**macro('male', 0.6, 0.1, race='african'), **stern()}, skin=(0.5, 0.35, 0.26), hair='short', haircol=(0.06, 0.05, 0.045), iris=(0.16, 0.09, 0.05), stubble=0.45, strap=True, camo='desert', bootcol=(2.3, 2.2, 1.9),
+                        kit=dict(col=(0.47, 0.39, 0.27), web=(0.36, 0.3, 0.21), hat='helmet', camo='desert', roll=(0.3, 0.27, 0.2))),
+    'op_moss': survivor(seed=63, height=1.78, morphs={**macro('male', 0.2, -0.3, age='old', race='asian'), **stern(0.6)}, skin=(0.62, 0.45, 0.33), hair='short', haircol=(0.3, 0.29, 0.27), iris=(0.14, 0.09, 0.05), stubble=0.6, camo='wood',
+                        kit=dict(col=(0.24, 0.23, 0.14), web=(0.17, 0.17, 0.11), hat='boonie', camo='wood', packh=0.42, roll=(0.15, 0.18, 0.1))),
+    'op_saffron': survivor(seed=64, height=1.72, morphs={**macro('female', 0.3, -0.25), **stern(0.7)}, skin=(0.82, 0.62, 0.49), hair='short', haircol=(0.42, 0.25, 0.11), iris=(0.26, 0.4, 0.28), cloth=(0.42, 0.36, 0.25), bootcol=(1.8, 1.6, 1.3),
+                           kit=dict(col=(0.34, 0.27, 0.17), web=(0.25, 0.2, 0.13), tail=True, hat='cap', hatcol=(0.3, 0.25, 0.16), headset=True, packh=0.32)),
+    'op_orchid': survivor(seed=65, height=1.70, morphs={**macro('female', 0.35, -0.2, race='asian'), **stern(0.8)}, skin=(0.76, 0.58, 0.45), hair='short', haircol=(0.09, 0.06, 0.05), iris=(0.17, 0.1, 0.06), camo='multi',
+                          kit=dict(col=(0.22, 0.23, 0.18), web=(0.16, 0.17, 0.14), tail=True, hat='beanie', hatcol=(0.13, 0.15, 0.18))),
+    'op_slate': survivor(seed=66, height=1.83, morphs={**macro('male', 0.3, -0.2, race='african'), **stern()}, skin=(0.4, 0.28, 0.21), hair='short', haircol=(0.05, 0.045, 0.045), iris=(0.14, 0.09, 0.05), cloth=(0.085, 0.09, 0.115), boot=0.05, bootcol=(0.3, 0.32, 0.4), pants=dict(hem=0.0, grow=0.04),
+                         shirt=dict(sleeve=0.93, hem=-0.05, grow=0.03, ease=0.026), kit=dict(suit=True, shades=True)),
+}
