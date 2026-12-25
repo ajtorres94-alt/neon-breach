@@ -1,0 +1,101 @@
+// Blender-built guns and hands (art/guns.py, art/hands.py): loading, and unpacking into the renderer's vertex format.
+// File: shared 20-byte vertices (position 3f, normal 3b, class b, colour 4b) of every part, then 16-bit indices. The json says where each part starts.
+// Until a file has arrived (or if it never does) the callers draw the older procedural shapes from guns.js / hands.js.
+import * as G from './geom.js';
+import { GUNS } from './guns.js';
+
+const get = (u, bin) => fetch(u).then(q => { if (!q.ok) throw new Error('missing ' + u); return bin ? q.arrayBuffer() : q.json(); });
+let index = null, handIndex = null, hands = null, started = null;
+const files = new Map();                                             // gun id -> { buf } once loaded, null while loading or failed
+
+/** Unpack one part. `keep(cls)` picks classes, `col(rgb, cls)` maps the baked colour. */
+function unpack(buf, nv, [v0, , i0, ni], keep, col) {
+  const d = new DataView(buf), at = nv * 20 + i0 * 2; let n = 0;
+  for (let t = 0; t < ni; t += 3) if (keep(d.getUint8((v0 + d.getUint16(at + t * 2, true)) * 20 + 15))) n += 3;
+  const out = new Float32Array(n * G.STRIDE); let k = 0;
+  for (let t = 0; t < ni; t += 3) {
+    if (!keep(d.getUint8((v0 + d.getUint16(at + t * 2, true)) * 20 + 15))) continue;
+    for (let q = 0; q < 3; q++, k += G.STRIDE) {
+      const o = (v0 + d.getUint16(at + (t + q) * 2, true)) * 20, c = col([d.getUint8(o + 16) / 255, d.getUint8(o + 17) / 255, d.getUint8(o + 18) / 255], d.getUint8(o + 15));
+      for (let a = 0; a < 3; a++) { out[k + a] = d.getFloat32(o + a * 4, true); out[k + 3 + a] = d.getInt8(o + 12 + a) / 127; out[k + 6 + a] = c[a]; }
+      out[k + 9] = out[k + 2] * 6; out[k + 10] = out[k + 1] * 6;
+    }
+  }
+  return out;
+}
+
+async function loadGun(id) {
+  if (files.has(id) || !index || !index[id]) return; files.set(id, null);
+  try {
+    const buf = await get(`/models/guns/${id}.bin`, true), want = index[id]; let nv = 0, ni = 0; for (const p of Object.values(want.parts)) { nv += p[1]; ni += p[3]; }
+    if (nv !== want.nv || buf.byteLength !== nv * 20 + ni * 2) throw new Error('file and index are out of step');
+    const g = GUNS[id], m = want.meta; g.ads = { y: m.ads[0], z: m.ads[1] }; g.foreY = m.foreY; g.foreV = !!m.foreV; g.meta = m; files.set(id, { buf });
+  } catch (e) { console.warn(`gun ${id}: ${e.message}`); }
+}
+const FIRST = ['pistol', 'smg', 'mp5', 'mossberg', 'shotgun', 'rifle', 'm4', 'aug', 'spas', 'sniper'];      // what the campaign uses, in the order it turns up
+/** Start downloading: hands and the campaign's guns now, the others the first time they are drawn. */
+export function preloadGuns() {
+  return started ||= (async () => {
+    try { const [j, b] = await Promise.all([get('/models/hands.json'), get('/models/hands.bin', true)]); handIndex = j; hands = b; } catch (e) { console.warn('hands: ' + e.message); }
+    try { index = await get('/models/guns.json'); } catch (e) { return console.warn('guns: ' + e.message); }
+    for (const id of FIRST) await loadGun(id);
+  })();
+}
+export const gunReady = (id) => { const f = files.get(id); if (!f && index && !files.has(id)) loadGun(id); return !!f; };
+
+// ---- guns. Class: 0 blued steel, 1 polymer, 2 wood, 3 olive polymer, 4 bare steel, 5 brass, 6 lens, 7 lit dot, 8 accent
+const GROUPS = [['gunmetalS', [0, 4], 0.5, 0], ['polymerS', [1, 3, 8], 0.22, 0], ['gunwoodS', [2], 0.3, 0], ['plain', [5, 6], 0.7, 0], ['plain', [7], 0, 1]];
+/** Draw one part of a gun (body | mov | mag | pump | lod1 | lod2) with its origin at `at` and orientation `rot`. `about` re-centres the part (loose magazines turn about their middle). */
+export function drawGunPart(R, id, part, at, rot, { gold = false, scale = 1, about = null } = {}) {
+  const f = files.get(id), p = f && index[id].parts[part]; if (!p) return false;
+  GROUPS.forEach(([tex, cls, spec, emit], gi) => {
+    const make = (keep, col) => () => { const m = unpack(f.buf, index[id].nv, p, keep, col); if (about) for (let i = 0; i < m.length; i += G.STRIDE) for (let a = 0; a < 3; a++) m[i + a] -= about[a]; return m; };
+    const key = `gunB:${id}:${part}:${gi}${about ? 'c' : ''}`, plate = gold && gi === 0;
+    const mesh = R.loftMesh(key + (plate ? 'x' : ''), make(c => cls.includes(c) && !(plate && c === 4), c => c));
+    if (mesh && mesh.count) { R.texture(tex, 1); R.drawBaked(mesh, at[0], at[1], at[2], rot, spec, emit, scale); }
+    if (plate) { const g = R.loftMesh(key + 'g', make(c => c === 4, c => { const v = Math.min(1, c[1] / 0.5); return [v, v * 0.76, v * 0.2]; })); if (g && g.count) { R.texture('plain', 1); R.drawBaked(g, at[0], at[1], at[2], rot, 1.1, 0.2, scale); } }
+  });
+  R.texture('plain'); return true;
+}
+/** Whole gun. kick 0..1 slides the action back, pump = metres the forend is pulled, noMag hides the magazine. */
+export function drawGunModel(R, id, at, rot, { lod = 0, gold = false, scale = 1, kick = 0, pump = 0, noMag = false } = {}) {
+  if (!gunReady(id)) return false;
+  if (lod) return drawGunPart(R, id, 'lod' + lod, at, rot, { gold, scale });
+  const ps = index[id].parts, m = index[id].meta, back = (d) => [at[0] + rot[6] * d * scale, at[1] + rot[7] * d * scale, at[2] + rot[8] * d * scale];
+  drawGunPart(R, id, 'body', at, rot, { gold, scale });
+  if (ps.mov) drawGunPart(R, id, 'mov', back(kick * (m.travel || 0)), rot, { gold, scale });
+  if (ps.pump) drawGunPart(R, id, 'pump', back(Math.min(pump, m.pump || 0)), rot, { gold, scale });
+  if (ps.mag && !noMag) drawGunPart(R, id, 'mag', at, rot, { gold, scale });
+  return true;
+}
+export const magCentre = (id) => index && index[id] && index[id].meta.mag;
+
+// ---- hands. Class: 0 glove, 1 skin, 2 dark trim
+export const handsReady = () => !!hands;
+export const handMeta = (pose) => handIndex.meta[pose];
+/** Draw a hand: pose grip | cup | support as modelled; mirror = the other hand. */
+export function drawHandModel(R, pose, mirror, skin, glove, M, pos, lod = 0) {
+  const q = (c) => c.map(v => Math.round(v * 30)).join('.');
+  for (const [tex, cls, tint, spec] of [['gloveS', [0, 2], glove, 0.1], ['skinS', [1], skin, 0.3]]) {
+    const mesh = R.loftMesh(`handB:${pose}${lod}${mirror ? 'm' : ''}:${tex}:${q(tint)}`, () => {
+      const m = unpack(hands, handIndex.nv, handIndex.parts[pose + (lod ? 1 : 0)], c => cls.includes(c), (c, k) => c.map((v, a) => v * 1.6 * tint[a] * (k === 2 ? 0.55 : 1)));
+      if (mirror) for (let i = 0; i < m.length; i += G.STRIDE * 3) { for (let v = 0; v < 3; v++) { m[i + v * G.STRIDE] *= -1; m[i + v * G.STRIDE + 3] *= -1; } for (let a = 0; a < G.STRIDE; a++) { const x = m[i + G.STRIDE + a]; m[i + G.STRIDE + a] = m[i + 2 * G.STRIDE + a]; m[i + 2 * G.STRIDE + a] = x; } }
+      return m;
+    });
+    R.texture(tex); R.drawBaked(mesh, pos[0], pos[1], pos[2], M, spec, 0, 1);
+  }
+  R.texture('plain');
+}
+/** Sleeve with soft folds: SLEEVE metres along y, the cuff at the negative end. */
+export const SLEEVE = 0.6;
+export function sleeveMesh(R, tint) {
+  return R.loftMesh('sleeve:' + tint.map(v => Math.round(v * 30)).join('.'), () => {
+    const NU = 40, NV = 46, P = [], out = []; const r = (t, a) => { const cuff = t < 0.055 ? 0.0022 : t < 0.075 ? -0.0012 : 0, fold = (G.fbm3(Math.cos(a) * 1.3 + 3, t * 9 + Math.sin(a * 1.0) * 0.8, Math.sin(a) * 1.3, 4) - 0.5) * 0.017 * Math.min(1, t * 6); return 0.0355 + 0.019 * t + cuff + fold; };
+    const pt = (t, a) => { const q = r(t, a); return [q * Math.cos(a), (t - 0.5) * SLEEVE, q * Math.sin(a)]; };
+    for (let j = 0; j <= NV; j++) for (let i = 0; i <= NU; i++) { const t = j / NV, a = i / NU * 2 * Math.PI, p = pt(t, a), u = pt(t, a + 0.02), v = pt(Math.min(1, t + 0.006), a), w = pt(Math.max(0, t - 0.006), a), e1 = [u[0] - p[0], 0, u[2] - p[2]], e2 = [v[0] - w[0], v[1] - w[1], v[2] - w[2]];
+      let n = [e2[1] * e1[2] - e2[2] * e1[1], e2[2] * e1[0] - e2[0] * e1[2], e2[0] * e1[1] - e2[1] * e1[0]]; if (n[0] * p[0] + n[2] * p[2] < 0) n = n.map(x => -x); const l = Math.hypot(...n) || 1, sh = 0.72 + Math.max(-0.25, Math.min(0.35, (r(t, a) - 0.0355 - 0.019 * t) * 40));
+      P.push([...p, n[0] / l, n[1] / l, n[2] / l, tint[0] * sh, tint[1] * sh, tint[2] * sh, i / NU * 2, t * 3]); }
+    for (let j = 0; j < NV; j++) for (let i = 0; i < NU; i++) { const a = j * (NU + 1) + i, b = a + NU + 1; for (const k of [a, b, a + 1, a + 1, b, b + 1]) out.push(...P[k]); }
+    return new Float32Array(out);
+  });
+}

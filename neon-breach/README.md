@@ -2,7 +2,7 @@
 
 A co-op zombie shooter in the browser, built as a spiritual successor to Left 4 Dead. Four survivors fight from one safe room to the next through linear, choke-pointed chapters while an **AI Director** reads how the team is doing and decides what comes at them, and when. In **Versus**, one squad plays the survivors while the other plays the special infected, then they swap.
 
-Node server (`ws`) + a dependency-free WebGL client. No build step and no CDN: sounds and guns are generated in code, characters, props and surfaces are made by the scripts in `art/`.
+Node server (`ws`) + a dependency-free WebGL client. No build step and no CDN: sounds are generated in code; characters, guns, hands, props and surfaces are made by the scripts in `art/`.
 
 ## Run it
 
@@ -80,11 +80,13 @@ The original arena modes and maps (deathmatch, CTF, …) are still in the code (
 
 ## 3D models (Blender)
 
-The characters, vehicles, street props and world surfaces are built by scripts in `art/` that run Blender's Python module, and shipped in `client/models/` and `client/textures/` (about 41 MB on disk, streamed in while the menu is up; the game itself never needs Blender).
+The characters, vehicles, street props and world surfaces are built by scripts in `art/` that run Blender's Python module, and shipped in `client/models/` and `client/textures/` (about 51 MB on disk, streamed in while the menu is up; the game itself never needs Blender).
 
 Close-up triangle counts, against roughly 5,000 for a Left 4 Dead 2 common infected and 13,800 for its average player model: common infected 10.5-12.2k, specials and bosses 13.9k and up, survivors 18.9-22.9k. `test/models.js` fails if a model drops below the Left 4 Dead 2 figure.
 
 - `art/infected.py` + `art/specs.py`: body and face morphs -> claw hands -> cloth-simulated clothes -> a high-detail sculpt with wounds, veins, dirt and blood -> three levels of detail (switching at 11 m and 24 m), weighted to 17 bones, with 2048 px colour, normal and mask maps baked from the sculpt. `common_*` cloth, hair and skin are tinted per zombie in the game.
+- `art/guns.py`: all 15 guns (about 24k triangles held, 5k and 1.3k further away), with the slide or bolt, forend and magazine as separate parts. `client/gunmodels.js` loads one file per gun when it is first needed; reloads carry the gun's real magazine, and aiming lines up the modelled sights.
+- `art/hands.py`: the MakeHuman hand with its finger joints solved (least squares) so the fingers rest on whatever is held, under a sculpted half-finger glove. Poses: pistol grip, handguard, and the supporting hand on a pistol. Rebuilding needs `scipy`.
 - `art/bigprops.py`: containers, bus, box truck, subway car, dumpster, generator, boat. `block(..., model)` in `shared/campaign.js` picks one; it is scaled onto the collision box and repeated or stacked when the box is longer or taller (`SET_PIECES` holds the natural sizes).
 - `art/props.py`: barrels, lamps, bags, cones, tyres, pallets, cartons and other clutter.
 - `art/materials.py`: 13 tiling surfaces with relief and wetness (`.c` colour, `.d` slope + gloss). High uses 2048 px, Medium 1024 px, Low keeps the light procedural ones.
@@ -92,7 +94,7 @@ Close-up triangle counts, against roughly 5,000 for a Left 4 Dead 2 common infec
 - `art/car.py`: the sedan, vertex-coloured, sized to the existing collision boxes.
 - `client/models.js`: loads them, works out the skeleton from the server state (run, claw, stagger, pounce, pin, weep, wind-up, dead) and draws each infected in one call with the world's lighting. If a file is missing the old procedural bodies are used.
 
-Rebuild: `pip install bpy numpy pillow` (Python 3.13), clone `makehumancommunity/mpfb2`, then `MPFB_DATA=<clone>/src/mpfb/data ART_TMP=/tmp python3 art/infected.py [name ...]` `python3 art/car.py`, `art/props.py`, `art/bigprops.py` and `art/materials.py [name ...]`. `node test/models.js` checks the results.
+Rebuild: `pip install bpy numpy pillow` (Python 3.13), clone `makehumancommunity/mpfb2`, then `MPFB_DATA=<clone>/src/mpfb/data ART_TMP=/tmp python3 art/infected.py [name ...]` `python3 art/car.py`, `art/props.py`, `art/bigprops.py`, `art/guns.py [name ...]`, `art/hands.py` and `art/materials.py [name ...]`. `node test/models.js` checks the results.
 
 Credits: the base body and morphs are MakeHuman / MPFB assets, released under CC0 (public domain).
 

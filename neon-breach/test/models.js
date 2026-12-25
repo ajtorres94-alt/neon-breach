@@ -2,6 +2,7 @@
 import fs from 'node:fs';
 import { pose, poseSoldier, skinFS } from '../client/models.js';
 import { buildMapMesh, setCar, setProps } from '../client/mapmesh.js';
+import { GUNS } from '../client/guns.js';
 import { CAMPAIGN, CAMPAIGN_IDS, SET_PIECES } from '../shared/campaign.js';
 let bad = 0; const no = (m) => { if (bad++ < 25) console.log('✗ ' + m); };
 const dir = new URL('../client/models/', import.meta.url), idx = JSON.parse(fs.readFileSync(new URL('models.json', dir)));
@@ -58,6 +59,13 @@ for (const f of ['props', 'big']) {
   }
   if (end * 20 !== b.length) no(f + '.bin has the wrong length'); setProps(buf(b), ix);
 }
+// ---- guns and hands: files match their index, enough detail close up, every part inside the gun, all three levels there
+{ const G = JSON.parse(read('guns.json')), ids = Object.keys(GUNS);
+  const check = (what, b, nv, parts) => { let v = 0, i = 0; for (const [k, [v0, n, i0, ni]] of Object.entries(parts)) { if (v0 !== v || i0 !== i || ni % 3) no(`${what} ${k}: out of step with its index`); v += n; i += ni; for (let t = 0; t < ni; t++) if (b.readUInt16LE(nv * 20 + (i0 + t) * 2) >= n) { no(`${what} ${k}: index out of range`); break; } } if (v !== nv || b.length !== nv * 20 + i * 2) no(what + ': wrong length'); };
+  for (const id of ids) { const g = G[id]; if (!g) { no('no model for ' + id); continue; } const b = read(`guns/${id}.bin`); check(id, b, g.nv, g.parts);
+    const held = ['body', 'mov', 'mag', 'pump'].reduce((n, k) => n + (g.parts[k] ? g.parts[k][3] / 3 : 0), 0); if (held < 15000) no(`${id}: only ${held | 0} triangles`); for (const k of ['lod1', 'lod2']) if (!g.parts[k]) no(`${id}: no ${k}`);
+    let z = 9; for (let i = 0; i < g.nv; i++) z = Math.min(z, b.readFloatLE(i * 20 + 8)); if (Math.abs(z - GUNS[id].muzzle) > 0.05) no(`${id}: muzzle at ${z.toFixed(3)}, the game fires from ${GUNS[id].muzzle}`); if (!(g.meta.ads[0] > 0.04)) no(id + ': no sight height'); }
+  const H = JSON.parse(read('hands.json')), hb = read('hands.bin'); check('hands', hb, H.nv, H.parts); for (const p of ['grip', 'cup', 'support']) if (!H.parts[p + 0] || !H.parts[p + 1] || !H.meta[p]) no('hand pose missing: ' + p); console.log(`${ids.length} guns, 3 hand poses`); }
 const TEX = new URL('../client/textures/', import.meta.url); let tex = 0;
 for (const n of ['brick', 'asphalt', 'concrete', 'floor', 'stone', 'wood', 'crate', 'metal', 'rust', 'olive', 'blue', 'red', 'wall']) for (const e of ['c', 'd']) { try { const b = fs.readFileSync(new URL(`${n}.${e}.webp`, TEX)); tex += b.length; if (b.toString('latin1', 8, 12) !== 'WEBP') no(`${n}.${e} is not webp`); } catch { no(`texture ${n}.${e} missing`); } }
 console.log(`${(tex / 1048576).toFixed(1)} MB of surfaces`);

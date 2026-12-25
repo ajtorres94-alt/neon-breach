@@ -145,7 +145,9 @@ void main(){
       base = mix(base * vec3(0.36, 0.375, 0.41) * (0.78 + 0.44 * a1.x) * (0.88 + 0.24 * a3.x), vec3(0.42, 0.41, 0.40), clamp(wear * 0.75 + line * 0.35, 0.0, 1.0));
       n = normalize(n + (a3.yzw * 0.045 + a1.yzw * 0.02) * (1.0 - wear)); metal = 0.55 + 0.35 * a1.x + wear * 0.6; glossy *= 0.9 + wear;
     } else if (uFinish < 2.5) { base *= 0.5 * (0.85 + 0.3 * a3.x) * (0.88 + 0.24 * a1.x); n = normalize(n + a3.yzw * 0.13); glossy *= 0.9; }
-    else { base *= 0.8 + 0.35 * a2.x; glossy *= 1.3; }
+    else if (uFinish < 3.5) { base *= 0.8 + 0.35 * a2.x; glossy *= 1.3; }
+    else if (uFinish < 4.5) { vec3 wv = sin(vObj * 3600.0); base *= (0.86 + 0.28 * a3.x) * (0.90 + 0.20 * a1.x) * (0.94 + 0.06 * wv.x * wv.y * wv.z); n = normalize(n + a3.yzw * 0.11); }      // glove cloth
+    else { vec4 a4 = vnoise3(vObj * 2400.0); base *= mix(vec3(0.90, 0.84, 0.82), vec3(1.06, 1.05, 1.04), a1.x) * (0.94 + 0.12 * a4.x); n = normalize(n + a4.yzw * 0.05 + a3.yzw * 0.03); }                       // skin: pores and uneven flush
   }
 #endif
   vec3 L = normalize(uSun);
@@ -370,7 +372,7 @@ export function createRenderer(canvas, opts = {}) {
     gl.enableVertexAttribArray(2); gl.vertexAttribPointer(2, 3, gl.FLOAT, false, STRIDE_B, 24);
     gl.enableVertexAttribArray(3); gl.vertexAttribPointer(3, 2, gl.FLOAT, false, STRIDE_B, 36);
   }
-  const FINISH = { gunmetalS: 1, polymerS: 2, gunwoodS: 3 };
+  const FINISH = { gunmetalS: 1, polymerS: 2, gunwoodS: 3, gloveS: 4, skinS: 5 };
   function setTex(name) {
     if (state.curTex === name) return;
     if (state.curTex in FINISH || name in FINISH) gl.uniform1f(U.uFinish, FINISH[name] || 0);

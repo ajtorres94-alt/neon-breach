@@ -10,6 +10,7 @@
 // Meshes are cached per (pose, side, skin, glove, lod).
 
 import * as G from './geom.js';
+import { handsReady, handMeta, drawHandModel } from './gunmodels.js';
 
 const D2R = Math.PI / 180;
 const WRIST = { grip: [0.02, -0.011, 0.074], cup: [-0.056, -0.034, 0.012] };      // canonical wrist centre (where the forearm joins)
@@ -140,6 +141,7 @@ export const xf = (M, pos, p) => [pos[0] + M[0] * p[0] + M[3] * p[1] + M[6] * p[
 
 /** Draw one hand. M: 3x3 column-major (canonical -> output space), pos: output-space position of the canonical origin. */
 export function drawHand(R, pose, side, skin, glove, M, pos, lod = 0) {
+  if (handsReady()) return drawHandModel(R, pose, side < 0, skin, glove, M, pos, lod);                          // anatomical hands from Blender (art/hands.py)
   const m = handMesh(R, pose, side, skin, glove, lod);
   R.texture('plain');
   R.drawBaked(m, pos[0], pos[1], pos[2], M, 0.12, 0, 1);
@@ -168,6 +170,17 @@ export function foreBottom(gun) {
  */
 export function drawGunHands(R, gun, o) {
   const { M, P, skin, glove, lod = 0, d1 = [0, 0, 0], d2 = [0, 0, 0] } = o, rake = gun.rake ?? 0.38;
+  if (handsReady()) {
+    const m = gun.meta || {}, h = m.hand || [-0.062, gun.grip + 0.012, rake], Mg = rotXAfter(M, -h[2]), g = P(d1[0], h[0] + d1[1], h[1] + d1[2]), W = (p) => handMeta(p);
+    drawHandModel(R, 'grip', false, skin, glove, Mg, g, lod);
+    let pose = 'cup', Mo = M, at, mir = false;
+    if (gun.grip - gun.fore < 0.1) { pose = 'support'; Mo = Mg; at = P(d2[0], h[0] + d2[1], h[1] + d2[2]); }                                 // pistols: over the first hand's fingers
+    else if (gun.foreV) { pose = 'grip'; mir = true; Mo = rotXAfter(M, 0.08); at = P(d2[0], gun.foreY + d2[1], gun.fore + d2[2]); }          // vertical foregrip
+    else at = P(d2[0], (gun.foreY ?? foreBottom(gun) + 0.0315) + d2[1], gun.fore + d2[2]);
+    drawHandModel(R, pose, mir, skin, glove, Mo, at, lod);
+    const flip = (v) => (mir ? [-v[0], v[1], v[2]] : v);
+    return { w1: xf(Mg, g, W('grip').wrist), w2: xf(Mo, at, flip(W(pose).wrist)), c1: g, c2: at, a1: xf(Mg, [0, 0, 0], W('grip').arm), a2: xf(Mo, [0, 0, 0], flip(W(pose).arm)) };
+  }
   const Ms = rotXAfter(M, -rake), c1 = P(d1[0], -0.062 + d1[1], gun.grip + 0.012 + d1[2]);
   drawHand(R, 'grip', 1, skin, glove, Ms, c1, lod);
   const w1 = xf(Ms, c1, WRIST.grip);
@@ -190,7 +203,7 @@ export function drawLooseHand(R, side, skin, glove, wrist, dir, lod = 0) {
   let y = [0 - z[0] * z[1], 1 - z[1] * z[1], 0 - z[2] * z[1]]; const yl = Math.hypot(y[0], y[1], y[2]);
   if (yl < 0.2) y = [1, 0, 0]; else y = [y[0] / yl, y[1] / yl, y[2] / yl];
   const x = [y[1] * z[2] - y[2] * z[1], y[2] * z[0] - y[0] * z[2], y[0] * z[1] - y[1] * z[0]];
-  const M = [x[0], x[1], x[2], y[0], y[1], y[2], z[0], z[1], z[2]], W = [WRIST.grip[0] * side, WRIST.grip[1], WRIST.grip[2]];
+  const M = [x[0], x[1], x[2], y[0], y[1], y[2], z[0], z[1], z[2]], w = handsReady() ? handMeta('grip').wrist : WRIST.grip, W = [w[0] * side, w[1], w[2]];
   const pos = [wrist[0] - (M[0] * W[0] + M[3] * W[1] + M[6] * W[2]), wrist[1] - (M[1] * W[0] + M[4] * W[1] + M[7] * W[2]), wrist[2] - (M[2] * W[0] + M[5] * W[1] + M[8] * W[2])];
   drawHand(R, 'grip', side, skin, glove, M, pos, lod);
 }

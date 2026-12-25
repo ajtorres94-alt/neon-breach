@@ -5,6 +5,8 @@
 //   cue : names of sound cues to fire as the progress passes them
 // Weapon space: +x right, +y up, -z towards the muzzle, origin at the trigger hand.
 
+import { gunReady, magCentre, drawGunPart } from './gunmodels.js';
+
 const clamp01 = (v) => Math.max(0, Math.min(1, v));
 const sm = (v) => { v = clamp01(v); return v * v * (3 - 2 * v); };
 /** 0 before a, 1 after b, eased in between */
@@ -30,7 +32,7 @@ const MAGCOL = [0.14, 0.14, 0.16];
 const BRASS = [0.9, 0.7, 0.25];
 const RED = [0.75, 0.15, 0.1];
 
-const magProp = (id, pos, extra = {}) => { const m = MAG[id]; return { k: 'b', p: pos, s: m.s, rot: [m.pt, 0, 0], c: MAGCOL, r: 0.008, ...extra }; };
+const magProp = (id, pos, extra = {}) => { const m = MAG[id]; return { k: 'b', p: pos, s: m.s, rot: [m.pt, 0, 0], c: MAGCOL, r: 0.008, mag: 1, seat: [0, m.y, m.z], pt: m.pt, ...extra }; };
 /** where a dropped item is after `sec` seconds of free fall from `p0` (weapon space ≈ view space) */
 const fall = (p0, sec, vx = 0) => [p0[0] + vx * sec, p0[1] - 0.5 * 9.8 * sec * sec * 0.55, p0[2] + 0.1 * sec];
 
@@ -66,6 +68,7 @@ function magSwap(id, gun, w, p, sec) {
   if (p > 0.3 && p < 0.9) out.props.push(magProp(id, fall([0, m.y + (m.top ? 0.1 * Math.min(1, (p - 0.3) / 0.08) : 0), m.z], (p - 0.3) * w.reload, 0.2), { rot: [m.pt + (p - 0.3) * 5, (p - 0.3) * 3, 0.4 * (p - 0.3)] }));
   // new magazine rides in the support hand from the pouch to the well
   if (p > 0.48 && p < 0.72) { const k = t(0.5, 0.7); out.props.push(magProp(id, mixv([pouch[0], pouch[1], pouch[2]], [0, m.y, m.z], k), { rot: [m.pt + (tw.rock || 0) * (1 - k) * 1.2, 0, 0] })); }
+  out.noMag = p > 0.3 && p < 0.72;
   out.cue = [[0.3, 'magout'], [0.68, 'magin'], [0.9, 'rack']];
   return out;
 }
@@ -106,7 +109,7 @@ function shotgun(id, gun, w, p, sec) {
   } else {
     const r = clamp01((p - 0.82) / 0.16);                                              // pump / charge: slide the forend back and forth
     const pm = Math.abs(Math.sin(r * Math.PI * SG.pumps));
-    h2 = [0, 0.0, pm * 0.13]; out.g[2] += pm * 0.01;
+    h2 = [0, 0.0, pm * (id === 'mossberg' ? 0.075 : 0.13)]; out.pump = pm * 0.075; out.g[2] += pm * 0.01;
   }
   out.h2 = h2; out.h1 = [0, 0, 0];
   if (shell) out.props.push({ k: 't', p: [shell[0] + 0.0, shell[1] + 0.02, shell[2] + gun.fore], len: 0.05, r: 0.012, rot: [0.2, 0, Math.PI / 2], c: RED }, { k: 't', p: [shell[0], shell[1] + 0.02, shell[2] + gun.fore + 0.03], len: 0.018, r: 0.0125, rot: [0.2, 0, Math.PI / 2], c: BRASS });
@@ -124,8 +127,9 @@ function sniper(id, gun, w, p, sec) {
   const well = [0, m.y, m.z], pouch = [-0.1, -0.24, m.z + 0.14];
   out.h2 = path(p, [[0, [0, 0, 0]], [0.28, [0, 0, 0]], [0.36, [0, well[1] - 0.02, well[2] - gun.fore]], [0.46, [pouch[0], pouch[1], pouch[2] - gun.fore]], [0.52, [pouch[0], pouch[1], pouch[2] - gun.fore]],
     [0.62, [0, well[1] - 0.02, well[2] - gun.fore]], [0.7, [0, 0, 0]], [1, [0, 0, 0]]]);
-  if (p > 0.34 && p < 0.9) out.props.push({ k: 'b', p: fall([0, m.y, m.z], (p - 0.34) * w.reload, 0.15), s: m.s, rot: [(p - 0.34) * 4, 0, 0.3], c: MAGCOL, r: 0.006 });
-  if (p > 0.5 && p < 0.64) { const k = t(0.5, 0.62); out.props.push({ k: 'b', p: mixv(pouch, [0, m.y, m.z], k), s: m.s, rot: [0, 0, 0], c: MAGCOL, r: 0.006 }); }
+  out.noMag = p > 0.34 && p < 0.63;
+  if (p > 0.34 && p < 0.9) out.props.push({ k: 'b', mag: 1, seat: [0, m.y, m.z], pt: 0, p: fall([0, m.y, m.z], (p - 0.34) * w.reload, 0.15), s: m.s, rot: [(p - 0.34) * 4, 0, 0.3], c: MAGCOL, r: 0.006 });
+  if (p > 0.5 && p < 0.64) { const k = t(0.5, 0.62); out.props.push({ k: 'b', mag: 1, seat: [0, m.y, m.z], pt: 0, p: mixv(pouch, [0, m.y, m.z], k), s: m.s, rot: [0, 0, 0], c: MAGCOL, r: 0.006 }); }
   return out;
 }
 
@@ -135,9 +139,10 @@ function launcher(id, gun, w, p, sec) {
   out.g = [0.0, -0.1 * up, 0.08 * up, 0.75 * up, 0.0, 0.0];
   out.h1 = [0, 0, 0];
   out.h2 = path(p, [[0, [0, 0, 0]], [0.2, [0, 0, 0]], [0.32, [0, 0.0, -0.4]], [0.58, [0, 0.0, -0.4]], [0.7, [0.0, 0.0, -0.28]], [0.8, [0, 0, 0]], [1, [0, 0, 0]]]);
-  if (p > 0.18 && p < 0.7) {                                                       // fresh rocket slides down the tube from beyond the muzzle
+  out.noMag = p < 0.64;
+  if (p > 0.18 && p < 0.64) {                                                       // fresh rocket slides down the tube from beyond the muzzle
     const k = t(0.3, 0.64), z = mix(gun.muzzle - 0.95, gun.muzzle - 0.15, k);
-    out.props.push({ k: 't', p: [0, 0.03, z], len: 0.55, r: 0.026, rot: [Math.PI / 2, 0, 0], c: [0.28, 0.32, 0.22] }, { k: 'e', p: [0, 0.03, z - 0.32], r: [0.039, 0.039, 0.07], c: [0.2, 0.25, 0.18] });
+    out.props.push({ k: 't', mag: 1, seat: [0, 0.03, gun.muzzle - 0.15], pt: Math.PI / 2, p: [0, 0.03, z], len: 0.55, r: 0.026, rot: [Math.PI / 2, 0, 0], c: [0.28, 0.32, 0.22] }, { k: 'e', skip: 1, p: [0, 0.03, z - 0.32], r: [0.039, 0.039, 0.07], c: [0.2, 0.25, 0.18] });
   }
   return out;
 }
@@ -157,8 +162,15 @@ export function reloadPose(id, gun, w, p) {
 }
 
 /** Draw loose reload props (weapon-space positions mapped through P). */
-export function drawProps(R, props, P, pitch) {
+export function drawProps(R, props, P, pitch, gun = null, M = null) {
+  const real = gun && gunReady(gun.id) && magCentre(gun.id);
   for (const q of props) {
+    if (real && q.skip) continue;
+    if (real && q.mag) {                                              // the gun's own magazine (or rocket), turned about its middle
+      const c = magCentre(gun.id), a = (q.rot[0] || 0) - q.pt, b = q.rot[1] || 0, r = q.rot[2] || 0, L = Array.from(R.rotate(b, a, r)), W = new Array(9);
+      for (let i = 0; i < 3; i++) for (let j = 0; j < 3; j++) W[i * 3 + j] = M[j] * L[i * 3] + M[3 + j] * L[i * 3 + 1] + M[6 + j] * L[i * 3 + 2];
+      drawGunPart(R, gun.id, 'mag', P(c[0] + q.p[0] - q.seat[0], c[1] + q.p[1] - q.seat[1], c[2] + q.p[2] - q.seat[2]), W, { about: c }); continue;
+    }
     const [x, y, z] = P(q.p[0], q.p[1], q.p[2]);
     if (q.k === 'b') R.rbox(x, y, z, q.s[0], q.s[1], q.s[2], q.rot[1] || 0, pitch + (q.rot[0] || 0), q.c, q.r ?? 0.006, 0, 1, 0.3, q.rot[2] || 0);
     else if (q.k === 'e') R.sphere(x, y, z, q.r[0], q.r[1], q.r[2], q.c, 0, 1, 0.3);

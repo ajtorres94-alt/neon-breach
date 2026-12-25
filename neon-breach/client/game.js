@@ -2,7 +2,9 @@
 import { createRenderer, MATERIALS } from './gl.js';
 import { getMap } from '/shared/maps.js';
 import { GUNS, drawGun } from './guns.js';
+import * as G from './geom.js';
 import { drawGunHands } from './hands.js';
+import { preloadGuns, sleeveMesh, SLEEVE } from './gunmodels.js';
 import { drawSoldier } from './avatar.js';
 import { drawItem } from './items.js';
 import { buildLights, updateLights, drawFixtures, drawBeams } from './lights.js';
@@ -89,7 +91,7 @@ function resizeAll() {
 export function initGame() {
   try { R = createRenderer(canvas); } catch (e) { game.emit('fatal', e.message); return false; }
   R.onModels(() => { portraitCache = null; game.emit('portraits'); });
-  R.models.preload();                                                         // Blender characters stream in while the menu is up
+  preloadGuns(); R.models.preload();                                                         // Blender characters stream in while the menu is up
   bindCanvas(canvas); buildWheel(); S.models = () => R.models.info; S.rinfo = () => R.post;
   OB.init({ R, S, game, send, spark: (...a) => spark(...a), toast: (...a) => toast(...a), banner: (...a) => banner(...a), spatial: (...a) => spatial(...a),
     project: (x, y, z) => { const p = R.project(x, y, z); return p ? { x: p.x * S.W / canvas.width, y: p.y * S.H / canvas.height } : null; },
@@ -654,7 +656,7 @@ function updateLocal(dt, t) {
   const ctl = controlling();
 
   // mouse / stick look, scaled by zoom so ADS aiming feels consistent
-  const ads = ctl && S.alive && (actionDown('ads') || window.__ads) && !S.reloadEnd && !OB.isInfected();
+  const ads = (ctl && actionDown('ads') || window.__ads) && S.alive && !S.reloadEnd && !OB.isInfected();
   S.adsT = lerp(S.adsT, ads ? 1 : 0, 1 - Math.exp(-dt * 14));
   const zoom = lerp(1, wDef.zoom, S.adsT);
   if (ctl && S.alive && actionPressed('call') && !OB.isInfected()) openWheel();
@@ -794,7 +796,8 @@ function drawViewmodel(t, cam) {
   const bob = settings.access.reduceShake ? 0 : 1;
   const a = S.adsT;
   const ad = gun.ads || { y: 0.105, z: -0.03 };
-  let x = lerp(0.19, 0, a), y = lerp(-0.2, -ad.y, a), z = lerp(-0.38, clamp(-0.3 - ad.z, -0.5, -0.22), a);
+  const pst = gun.meta && gun.grip - gun.fore < 0.1;                  // pistols are held further out, so both hands show
+  let x = lerp(pst ? 0.15 : 0.18, 0, a), y = lerp(pst ? -0.165 : gun.meta ? -0.185 : -0.2, -ad.y, a), z = lerp(pst ? -0.52 : gun.meta ? -0.42 : -0.38, clamp(-0.3 - ad.z, -0.5, -0.22), a);
   x += Math.cos(S.bob) * 0.012 * sp * bob; y += Math.abs(Math.sin(S.bob)) * 0.014 * sp * bob;
   z += S.vmKick * 0.07; y += S.vmKick * 0.012;
   let tilt = S.vmKick * 0.12;
@@ -804,7 +807,7 @@ function drawViewmodel(t, cam) {
     const prog = clamp(window.__reloadP != null ? window.__reloadP : 1 - (S.reloadEnd - tt) / w.reload, 0, 1);
     rl = reloadPose(id, gun, w, prog);
     if (rl) {
-      x += rl.g[0]; y += rl.g[1]; z += rl.g[2]; tilt += rl.g[3]; yawG = rl.g[4]; rollG = rl.g[5];
+      x += rl.g[0]; y += rl.g[1]; z += rl.g[2]; if (gun.meta) { const up = Math.min(1, 2.5 * Math.sin(prog * Math.PI)); y += 0.075 * up; x -= 0.05 * up; } tilt += rl.g[3]; yawG = rl.g[4]; rollG = rl.g[5];
       if (window.__reloadP == null && S.reloadEnd) { S.rlCues = S.rlCues || new Set(); for (const [ct, cn] of rl.cue) { const key = cn + ct; if (prog >= ct && !S.rlCues.has(key)) { S.rlCues.add(key); if (!audio.hasSample('reload')) audio.play(cn); } } }
     } else { const dip = Math.sin(prog * Math.PI); y -= dip * 0.14; tilt -= dip * 0.5; x += dip * 0.04; }
   }
@@ -818,10 +821,10 @@ function drawViewmodel(t, cam) {
   const gold = id === 'golden';
   // local (weapon-space) point -> view space, rotated about X by `tilt`
   const P = (lx, ly, lz) => [x + lx * gm[0] + ly * gm[3] + lz * gm[6], y + lx * gm[1] + ly * gm[4] + lz * gm[7], z + lx * gm[2] + ly * gm[5] + lz * gm[8]];
-  drawGun(R, gun, { origin: P(0, 0, 0), yaw: yawG, pitch: tilt, roll: rollG, accent, gold, smooth: true });
+  drawGun(R, gun, { origin: P(0, 0, 0), yaw: yawG, pitch: tilt, roll: rollG, accent, gold, smooth: true, kick: Math.min(1, S.vmKick * 1.3), pump: rl ? rl.pump || 0 : 0, noMag: !!(rl && rl.noMag) });
   { const mv = P(0, 0.02, gun.muzzle - 0.03), vf = Math.max(0.6, cam.fov * 0.62 + 0.1), asp = R.gl.canvas.width / R.gl.canvas.height, th = Math.tan(vf / 2);
     S.vmMz = { nx: mv[0] / -mv[2] / (th * asp), ny: mv[1] / -mv[2] / th, fov: cam.fov, asp, x: cam.x, y: cam.y, z: cam.z, t }; }
-  if (rl && rl.props.length) drawProps(R, rl.props, P, tilt);
+  if (rl && rl.props.length) drawProps(R, rl.props, P, tilt, gun, gm);
   const mp = (tt - S.meleeAt) / 0.35;
   if (mp >= 0 && mp < 1) {                                          // knife slash (also used for the throw)
     const sw = Math.sin(mp * Math.PI), kx = lerp(0.34, -0.2, mp), ky = -0.12 + sw * 0.1, kz = -0.42 - sw * 0.1, yw = lerp(-0.9, 0.9, mp);
@@ -831,13 +834,18 @@ function drawViewmodel(t, cam) {
   // sculpted gloved hands (client/hands.js) + sleeves
   const glove = [0.2, 0.18, 0.15], gloveDk = glove.map(c => c * 0.55);
   const d1 = rl ? rl.h1 : [0, 0, 0], d2 = rl ? rl.h2 : [0, 0, 0];
-  const { w1, w2 } = drawGunHands(R, gun, { M: gm, P, skin, glove, d1, d2 });
+  const { w1, w2, a1, a2 } = drawGunHands(R, gun, { M: gm, P, skin, glove, d1, d2 });
+  const sleeve = (w, u, dx, dz) => {                                    // a creased sleeve from just behind the wrist towards the elbow; it leaves the wrist the way the forearm does
+    const e = [w[0] + dx, w[1] - 0.3, w[2] + dz], s = [w[0] + u[0] * 0.012, w[1] + u[1] * 0.012, w[2] + u[2] * 0.012], d = [e[0] - s[0], e[1] - s[1], e[2] - s[2]], l = Math.hypot(...d), k = SLEEVE / 2 / l;
+    const cr = Array.from(G.alignY(new Float32Array(9), d[0], d[1], d[2])); R.texture('fabric', 1); R.drawBaked(sleeveMesh(R, op.suit), s[0] + d[0] * k, s[1] + d[1] * k, s[2] + d[2] * k, cr, 0.04, 0, 1); R.texture('plain');
+  };
   const arm = (w, dx, dz) => {                                         // forearm: dark glove cuff, then the sleeve running back towards the elbow
     const l = Math.hypot(dx, -0.3, dz), ux = dx / l, uy = -0.3 / l, uz = dz / l, c = [w[0] + ux * 0.045, w[1] + uy * 0.045, w[2] + uz * 0.045];
     R.texture('plain'); R.tube(w[0], w[1], w[2], c[0], c[1], c[2], 0.03, 0.034, gloveDk, 0.1);
     R.texture('fabric', 2); R.tube(c[0] - ux * 0.005, c[1] - uy * 0.005, c[2] - uz * 0.005, w[0] + dx, w[1] - 0.3, w[2] + dz, 0.036, 0.05, op.suit, 0.05); R.texture('plain');
   };
-  arm(w1, 0.1, 0.5); arm(w2, w2[0] < w1[0] - 0.06 ? -0.2 : 0.12, 0.45);
+  if (a1) { sleeve(w1, a1, 0.1, 0.5); sleeve(w2, a2, w2[0] < w1[0] - 0.06 ? -0.2 : -0.06, 0.45); }
+  else { arm(w1, 0.1, 0.5); arm(w2, w2[0] < w1[0] - 0.06 ? -0.2 : 0.12, 0.45); }
   if (t < S.flash) {
     R.transparent(true);
     const f = P(0, 0.02, gun.muzzle - 0.04), r = 0.04 + Math.random() * 0.025;
