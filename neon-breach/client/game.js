@@ -73,9 +73,9 @@ function tuneResolution(f) {
 }
 function resizeAll() {
   const q = { high: 1, medium: 0.75, low: 0.5 }[settings.gfx.quality] || 1;
-  const dpr = Math.min(window.devicePixelRatio || 1, 1.5) * q * dynScale;
+  const dpr = Math.min(window.devicePixelRatio || 1, 1.5);
   const w = window.innerWidth, h = window.innerHeight;
-  if (R) R.resize(Math.max(160, Math.floor(w * dpr)), Math.max(120, Math.floor(h * dpr)));
+  if (R) R.resize(Math.max(160, Math.floor(w * dpr)), Math.max(120, Math.floor(h * dpr)), q * dynScale);
   const hd = Math.min(window.devicePixelRatio || 1, 2);
   hudCanvas.width = Math.floor(w * hd); hudCanvas.height = Math.floor(h * hd);
   hudCanvas.style.width = w + 'px'; hudCanvas.style.height = h + 'px';
@@ -88,7 +88,7 @@ function resizeAll() {
 
 export function initGame() {
   try { R = createRenderer(canvas); } catch (e) { game.emit('fatal', e.message); return false; }
-  bindCanvas(canvas); buildWheel();
+  bindCanvas(canvas); buildWheel(); S.rinfo = () => R.post;
   OB.init({ R, S, game, send, spark: (...a) => spark(...a), toast: (...a) => toast(...a), banner: (...a) => banner(...a), spatial: (...a) => spatial(...a),
     project: (x, y, z) => { const p = R.project(x, y, z); return p ? { x: p.x * S.W / canvas.width, y: p.y * S.H / canvas.height } : null; },
     los: (x, y, z) => { const e = eyePos(), d = [x - e[0], y - e[1], z - e[2]], L = Math.hypot(d[0], d[1], d[2]); return !raycast(game.map.boxes, e, [d[0] / L, d[1] / L, d[2] / L], L - 0.3); } });
@@ -1067,12 +1067,17 @@ function drawTransparent(t, cam) {
   R.transparent(false);
 }
 
+/** Post-processing strengths from the graphics settings (client/post.js). */
+function postFx() {
+  const g = settings.gfx, low = g.quality === 'low';
+  return { ao: g.ao && !low ? 1 : 0, bloom: g.bloom ? 0.85 : 0, sharp: g.sharpen, samples: g.quality === 'high' ? 4 : 2 };
+}
 function render(t, dt) {
   const cam = computeCamera(dt, t);
   S.cam = cam;
   if (window.__cam) Object.assign(cam, window.__cam);                                                                                     // test hook: free camera
   if (window.__tp) { cam.x += Math.sin(cam.yaw) * window.__tp; cam.z += Math.cos(cam.yaw) * window.__tp; cam.y += 0.7; }     // test hook: pull the camera back
-  R.begin(cam, { brightness: settings.gfx.brightness, weather: S.weather, fogScale: settings.gfx.fogScale, time: t, shadowQuality: settings.gfx.quality === 'low' ? 0 : 1 });
+  R.begin(cam, { brightness: settings.gfx.brightness, weather: S.weather, fogScale: settings.gfx.fogScale, time: t, shadowQuality: settings.gfx.quality === 'low' ? 0 : 1, fx: postFx() });
   if (game.view === 'match' && S.lights) {
     const ex = [];
     if (t < S.flash) { const f = dirFromAngles(S.yaw, S.pitch); ex.push({ x: cam.x + f[0] * 0.9, y: cam.y + f[1] * 0.9 - 0.1, z: cam.z + f[2] * 0.9, r: 9, c: [1.5, 1.1, 0.6] }); }
@@ -1091,8 +1096,10 @@ function render(t, dt) {
     drawWorldObjects(t, cam);
     R.style();
   }
+  R.occlude();
   drawTransparent(t, cam);
   drawViewmodel(t, cam);
+  R.end();
   if (S.wantShot) { S.wantShot = false; try { game.shotURL = canvas.toDataURL('image/png'); game.emit('shot'); } catch { /* ignore */ } }
 }
 
@@ -1110,7 +1117,7 @@ export function getPortraits() {
       R.begin(cam, { brightness: 1.5, weather: 'clear', fogScale: 1, time: 0, shadowQuality: 1 });
       R.style({ outline: 0, rim: 0.3 });
       drawSoldier(R, pl, 0, { op, tc: op.trim, tm: false, gun: GUNS.m4, accent: [0.5, 0.5, 0.5], gold: false, flash: false });
-      R.style();
+      R.style(); R.end();
       urls.push(canvas.toDataURL('image/png'));
     });
   } catch (e) { console.error(e); urls.length = 0; }

@@ -5,6 +5,7 @@
 //  - smooth primitives (sphere/cylinder/capsule/rounded box) for characters, weapons and props (geom.js)
 
 import { buildTextures } from './textures.js';
+import { createPost } from './post.js';
 import * as G from './geom.js';
 import { buildMapMesh } from './mapmesh.js';
 
@@ -244,7 +245,8 @@ const SHADOW_SIZE = 2048;
 const shade = (c, k) => c.map(v => Math.max(0, Math.min(1.4, v * k)));
 
 export function createRenderer(canvas, opts = {}) {
-  const gl = canvas.getContext('webgl', { antialias: true, alpha: false, powerPreference: 'high-performance' });
+  const gl2 = window.__noPost ? null : canvas.getContext('webgl2', { antialias: false, alpha: false, powerPreference: 'high-performance' });
+  const gl = gl2 || canvas.getContext('webgl', { antialias: true, alpha: false, powerPreference: 'high-performance' });
   if (!gl) throw new Error('WebGL is not available in this browser.');
   const main = program(gl, VS, FS, ['aPos', 'aNor', 'aCol', 'aUV']);
   const sky = program(gl, SKY_VS, SKY_FS, ['aP']);
@@ -268,6 +270,7 @@ export function createRenderer(canvas, opts = {}) {
     }
   }
   uploadTextures(opts.quality || 'high');
+  let post = createPost(gl);
 
   // ---- shadow map (depth packed into RGBA8 so no extensions are needed)
   const shTex = gl.createTexture(); gl.activeTexture(gl.TEXTURE1); gl.bindTexture(gl.TEXTURE_2D, shTex);
@@ -394,15 +397,31 @@ export function createRenderer(canvas, opts = {}) {
     gl.uniform1f(U.uRim, 0.12); gl.uniform1f(U.uOutlineOn, 0); gl.uniform1f(U.uOutline, 0); state.outlineW = 0; state.inVM = false; resetUC();
   }
 
-  function resize(w, h) { canvas.width = w; canvas.height = h; gl.viewport(0, 0, w, h); }
+  // Canvas size and render size are separate: the world renders at `scale` of the canvas and client/post.js upscales it.
+  let rw = canvas.width, rh = canvas.height; const NEAR = 0.06, FAR = 400;
+  function resize(w, h, scale = 1) {
+    if (!post) { w = Math.max(160, Math.floor(w * scale)); h = Math.max(120, Math.floor(h * scale)); scale = 1; }
+    if (canvas.width !== w || canvas.height !== h) { canvas.width = w; canvas.height = h; }
+    rw = Math.max(160, Math.round(w * scale)); rh = Math.max(120, Math.round(h * scale));
+  }
+  /** Call once everything opaque in the world is drawn: ambient shadowing goes on before glass, particles and the gun. */
+  function occlude() {
+    if (!post || !(state.fx.ao > 0)) return;
+    post.occlude({ near: NEAR, far: FAR, tan: Math.tan(state.fov / 2), aspect: canvas.width / canvas.height }, state.fx.ao);
+    gl.useProgram(main.p);
+  }
+  /** Finish the frame: bloom, edge smoothing, upscale and sharpen onto the canvas. */
+  function end() { if (post) { post.end(canvas.width, canvas.height, state.fx); gl.useProgram(main.p); } }
 
   /** Start a frame: clear, draw sky and the static map. cam = {x,y,z,yaw,pitch,roll,fov}. */
   function begin(cam, o = {}) {
     const w = canvas.width, h = canvas.height, aspect = w / h;
     state.cam = [cam.x, cam.y, cam.z]; state.bright = o.brightness || 1; state.fogScale = o.fogScale || 1; state.time = o.time || 0;
-    state.shadowQ = o.shadowQuality === 0 ? 0 : 1;
+    state.shadowQ = o.shadowQuality === 0 ? 0 : 1; state.fov = cam.fov; state.fx = o.fx || { ao: 0, bloom: 0, sharp: 0, samples: 4 };
+    if (post) { try { post.begin(rw, rh, state.fx.samples || 1); } catch (e) { console.warn(e.message + '; post-processing off'); post = null; } }
+    if (!post) { gl.bindFramebuffer(gl.FRAMEBUFFER, null); gl.viewport(0, 0, w, h); }
     const dim = o.weather === 'rain' ? 0.72 : 1;
-    const proj = M4.perspective(M4.ident(), cam.fov, aspect, 0.06, 400);
+    const proj = M4.perspective(M4.ident(), cam.fov, aspect, NEAR, FAR);
     state.hideCeil = !!cam.orbit || cam.y > 10;
     const view = M4.view(M4.ident(), cam.x, cam.y, cam.z, cam.yaw, cam.pitch, cam.roll || 0);
     M4.mul(state.vp, proj, view);
@@ -564,7 +583,7 @@ export function createRenderer(canvas, opts = {}) {
     return { x: (cx / cw * 0.5 + 0.5) * canvas.width, y: (1 - (cy / cw * 0.5 + 0.5)) * canvas.height, w: cw };
   }
 
-  return { gl, setMap, resize, begin, box, rbox, boxRot, limb, tube, sphere, blob, texture, rotate, drawMesh, meshes, rboxMesh, capsuleMesh,
+  return { gl, setMap, resize, begin, occlude, end, get post() { return post && post.info; }, box, rbox, boxRot, limb, tube, sphere, blob, texture, rotate, drawMesh, meshes, rboxMesh, capsuleMesh,
     transparent, lines, style, loftMesh, drawBaked, setLights, span, beginViewmodel, endViewmodel, project, state, shadowOk, uploadTextures };
 }
 

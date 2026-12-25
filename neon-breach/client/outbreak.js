@@ -272,6 +272,9 @@ export function drawWorld(R, t, cam) {
 }
 export function drawTransparent(R, t, cam) {
   const s = S();
+  // soft contact shadows, so the horde stands on the ground instead of floating over it
+  const BR = { common: 0.5, lurker: 0.62, tether: 0.5, bloater: 0.85, spitter: 0.48, brute: 1.15, weeper: 0.55 };
+  for (const e of window.__obShow ? [...OB.ents.values(), ...window.__obShow.filter(x => !x.corpse)] : OB.ents.values()) if (e.st !== 4 && Math.hypot(e.rx - cam.x, e.rz - cam.z) < 32) for (let i = 0; i < 6; i++) R.blob(e.rx, e.ry + i * 0.002, e.rz, (BR[e.k] || 0.5) * (1.15 - i * 0.17), 0.1);
   for (const a of OB.ar) {
     const [, k, x, y, z, r, left] = a;
     if (k === 'acid') { R.sphere(x, y + 0.03, z, r, 0.035, r, [0.45, 1, 0.15], 0.9, 0.55 * Math.min(1, left / 1.2)); for (let i = 0; i < 4; i++) { const ang = t * 0.7 + i * 1.6, rr = r * 0.6 * ((i % 2) + 0.5) / 1.5; R.sphere(x + Math.cos(ang) * rr, y + 0.1 + Math.abs(Math.sin(t * 3 + i)) * 0.15, z + Math.sin(ang) * rr, 0.12, 0.08, 0.12, [0.6, 1, 0.3], 1, 0.5); } }

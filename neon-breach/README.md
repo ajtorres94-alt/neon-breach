@@ -65,13 +65,19 @@ shared/campaign.js     the three chapters, authored in lane coordinates (barrica
 shared/outbreak.js     survivor rules, infected classes, items, director tuning, difficulty
 shared/maps.js         map assembly, flow distance; shared/nav.js navigation (links tagged by the dynamic boxes that block them)
 client/outbreak.js     client side: snapshots, controls for both sides, HUD, audio cues, lights (flashlights, fires)
+client/post.js         ambient shadows, bloom, anti-aliasing, upscaling
 client/infected.js     corpses, items, barricades/gates/doors, panels, claws; client/avatar.js draws the infected bodies
-test/                  validate-campaign, sim-outbreak (four bots vs the Director on every chapter), versus, plus the engine tests
+test/                  validate-campaign, sim-outbreak (four bots vs the Director on every chapter; OB_SEED=n replays a run),
+                       versus (node test/versus.js <seed>), standing-on-props, plus the engine tests
 ```
 
 The original arena modes and maps (deathmatch, CTF, …) are still in the code (`ARENA_IDS`, hidden modes) and their tests still run, but they are no longer offered in the menus.
 
 ## Engine notes (from the arena version)
+
+## Post-processing
+
+`client/post.js` (WebGL 2; without it the game draws straight to the screen as before). The world renders off-screen at the render resolution in 10-bit colour, then: **ambient shadowing** from the depth buffer, applied before particles and the first-person gun so they get no halos; **bloom** on anything brighter than a lit surface can get (lamps, fire, acid, muzzle flashes); **edges** from 4x MSAA (2x on Medium and Low) plus FXAA; and an edge-clamped Catmull-Rom **upscale** to the full screen with contrast-adaptive sharpening and dithering. Medium (75%), Low (50%) and dynamic resolution all go through the upscaler. Settings > Graphics has Ambient shadows, Bloom, Sharpening and Dynamic resolution. Test hook: `window.__showAO = 1` shows the occlusion buffer.
 
 ## Rendering
 
