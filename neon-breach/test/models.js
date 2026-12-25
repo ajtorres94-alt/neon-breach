@@ -28,7 +28,7 @@ for (const [name, k] of Object.entries(KIND)) {
   }
 }
 { const src = fs.readFileSync(new URL('../client/gl.js', import.meta.url), 'utf8'), a = src.indexOf('const FS = `') + 12; try { const f = skinFS(src.slice(a, src.indexOf('`;', a))); if (/vNor/.test(f)) no('character shader still uses vNor'); } catch (e) { no(e.message); } }
-const opsrc = fs.readFileSync(new URL('../client/settings.js', import.meta.url), 'utf8'), ops = [...opsrc.matchAll(/\{ name: '(\w+)', camo:/g)].map(m => 'op_' + m[1].toLowerCase()); if (ops.length !== 6) no('expected 6 operators, found ' + ops.length);
+const opsrc = fs.readFileSync(new URL('../client/settings.js', import.meta.url), 'utf8'), ops = [...opsrc.matchAll(/\{ name: '(\w+)',\s+camo:/g)].map(m => 'op_' + m[1].toLowerCase()); if (ops.length !== 6) no('expected 6 operators, found ' + ops.length);
 for (const name of ops) {
   const m = idx[name]; if (!m) { no(name + ' missing from models.json'); continue; }
   const b = fs.readFileSync(new URL(name + '.bin', dir)), J = m.j; bytes += b.length; for (const e of ['c', 'n', 'm']) bytes += fs.statSync(new URL(`${name}.${e}.webp`, dir)).size;
