@@ -52,7 +52,7 @@ let PROPS = null;
 export function setProps(buf, index) {
   const d = new DataView(buf); PROPS ||= {};
   for (const [name, [first, count]] of Object.entries(index)) {
-    const cls = [[], [], [], []];
+    const cls = [[], [], [], [], []];
     for (let i = 0, o = first * 20; i < count; i++, o += 20) cls[d.getUint8(o + 15)].push(d.getFloat32(o, true), d.getFloat32(o + 4, true), d.getFloat32(o + 8, true), d.getInt8(o + 12) / 127, d.getInt8(o + 13) / 127, d.getInt8(o + 14) / 127, d.getUint8(o + 16) / 255, d.getUint8(o + 17) / 255, d.getUint8(o + 18) / 255, d.getUint8(o + 19) / 255);
     PROPS[name] = cls;
   }
@@ -283,7 +283,7 @@ export function buildMapMesh(map) {
     for (let i = 0; i < n; i++) for (let j = 0; j < st; j++) {
       const u = (i + 0.5) * L / n - L / 2, flip = d.face ? d.face < 0 : hash(cx + i * 3.1, cz + j * 7.7) < 0.5, R = yawR((alongX ? Math.PI / 2 : 0) + (flip ? Math.PI : 0)), pos = [cx + (alongX ? u : 0), d.y0 + j * h / st, cz + (alongX ? 0 : u)], sc = [T / mw, h / st / mh, L / n / ml];
       const mat = d.model === 'container' && n * st > 1 ? ['blue', 'rust', 'red', 'olive', 'rust'][(i * 2 + j * 3 + (hash(cx, cz) * 5 | 0)) % 5] : d.mat === 'plain' ? SHINY_MAT[d.model] || 'metal' : d.mat, tint = d.tint ? d.tint.map(c => Math.min(2.6, c * (d.model === 'boat' ? 1 : 3.4))) : [1, 1, 1];
-      [mat, 'plain', 'carglass', 'glow'].forEach((m, c) => { if (P[c].length) put(m, propMesh(d.model, c, [1, 1, 1]), pos, R, sc, c ? [1, 1, 1] : tint, 1); });
+      [mat, 'plain', 'carglass', 'glow', 'rust'].forEach((m, c) => { if (P[c].length) put(m, propMesh(d.model, c, [1, 1, 1]), pos, R, sc, c ? [1, 1, 1] : tint, 1); });     // class 4: burnt back to bare rusty steel
     }
     return true;
   }

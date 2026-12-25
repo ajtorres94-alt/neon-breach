@@ -61,9 +61,9 @@ const MICRO = { carpaint: 0, carglass: 0, rock: 0.7, hedge: 0.6, leaf: 0.6, wood
 const VS = `
 attribute vec3 aPos; attribute vec3 aNor; attribute vec3 aCol; attribute vec2 aUV;
 uniform mat4 uVP; uniform mat4 uModel; uniform mat3 uRot; uniform vec3 uInvS; uniform mat4 uLightVP; uniform float uUVMul; uniform float uOutline; uniform vec3 uCam;
-varying vec3 vWorld; varying vec3 vNor; varying vec3 vCol; varying vec2 vUV; varying vec4 vLP;
+varying vec3 vWorld; varying vec3 vNor; varying vec3 vCol; varying vec2 vUV; varying vec4 vLP; varying vec3 vObj;
 void main(){
-  vec4 w = uModel * vec4(aPos,1.0);
+  vObj = aPos; vec4 w = uModel * vec4(aPos,1.0);
   vWorld = w.xyz; vNor = uRot * (aNor * uInvS); vCol = aCol; vUV = aUV * uUVMul; vLP = uLightVP * w;
   if (uOutline > 0.0) { float dd = length(w.xyz - uCam); w.xyz += normalize(vNor) * uOutline * (1.0 + dd * 0.045); }
   gl_Position = uVP * w;
@@ -82,6 +82,9 @@ uniform vec3 uSun; uniform vec3 uSunCol; uniform vec3 uSky; uniform vec3 uGnd;
 uniform vec3 uFog; uniform vec2 uFogRange; uniform vec3 uCam; uniform float uFogOn;
 uniform float uBright; uniform float uLight; uniform float uFlash; uniform float uDark;
 #define NL 8
+#ifdef GUNFX
+varying vec3 vObj; uniform float uFinish;
+#endif
 uniform vec4 uLP[NL]; uniform vec3 uLC[NL]; uniform vec4 uLD[NL];   // dynamic lights: pos+radius, colour*intensity, spot dir+cone (cone<-1 = point)
 uniform float uMicro; uniform sampler2D uDet; uniform float uDetOn;
 uniform float uShadowOn; uniform float uShadowTexel; uniform float uShadowQ; uniform float uRim; uniform float uOutlineOn;
@@ -132,6 +135,19 @@ void main(){
       base *= 1.0 + (hv - 0.5) * 0.5 * uMicro * fadeM;
     }
   }
+#ifdef GUNFX
+  float metal = 0.0;
+  if (uFinish > 0.5) {                                  // the gun in your hands: 1 = phosphated steel, 2 = moulded polymer, 3 = oiled wood. Grain, wear and scratches sit in the gun's own space
+    vec4 a1 = vnoise3(vObj * 55.0), a2 = vnoise3(vObj * vec3(420.0, 420.0, 60.0)), a3 = vnoise3(vObj * 1300.0);
+    float lumC = dot(base, vec3(0.333));
+    if (uFinish < 1.5) {
+      float wear = smoothstep(0.30, 0.62, lumC) * smoothstep(0.30, 0.62, a1.x * 0.6 + a2.x * 0.4), line = smoothstep(0.86, 0.93, a2.x) * smoothstep(0.45, 0.7, a1.x);
+      base = mix(base * vec3(0.36, 0.375, 0.41) * (0.78 + 0.44 * a1.x) * (0.88 + 0.24 * a3.x), vec3(0.42, 0.41, 0.40), clamp(wear * 0.75 + line * 0.35, 0.0, 1.0));
+      n = normalize(n + (a3.yzw * 0.045 + a1.yzw * 0.02) * (1.0 - wear)); metal = 0.55 + 0.35 * a1.x + wear * 0.6; glossy *= 0.9 + wear;
+    } else if (uFinish < 2.5) { base *= 0.5 * (0.85 + 0.3 * a3.x) * (0.88 + 0.24 * a1.x); n = normalize(n + a3.yzw * 0.13); glossy *= 0.9; }
+    else { base *= 0.8 + 0.35 * a2.x; glossy *= 1.3; }
+  }
+#endif
   vec3 L = normalize(uSun);
   float ndl = max(dot(n, L), 0.0);
   float sh = uShadowOn > 0.5 ? shadowAt(ndl) : 1.0;
@@ -167,6 +183,12 @@ void main(){
     float fres = 0.04 + 0.7 * pow(1.0 - ndv, 5.0);                                     // Schlick fresnel
     col += env * fres * glossy * 0.55 * (0.35 + 0.65 * sh) * uBright;
   }
+#ifdef GUNFX
+  if (metal > 0.0) {                                    // steel mirrors its surroundings: dark ground, a soft bright band of sky, and whichever lamps are near
+    vec3 Rm = reflect(-V, n); float band = smoothstep(0.05, 0.55, Rm.y) * (1.0 - 0.6 * smoothstep(0.6, 0.95, Rm.y));
+    col += (vec3(0.012, 0.012, 0.014) + (uSky * 0.36 + uSunCol * 0.10) * band + dyn * 0.10) * metal * uBright;
+  }
+#endif
   if (uRim > 0.0) {                                                                   // TF2-style rim light
     float rim = pow(1.0 - max(dot(n, V), 0.0), 2.6) * smoothstep(-0.2, 0.6, dot(n, L) + 0.35);
     col += (uSky * 0.7 + uSunCol * 0.45) * rim * uRim * uBright;
@@ -267,7 +289,7 @@ export function createRenderer(canvas, opts = {}) {
   const gl2 = window.__noPost ? null : canvas.getContext('webgl2', { antialias: false, alpha: false, powerPreference: 'high-performance' });
   const gl = gl2 || canvas.getContext('webgl', { antialias: true, alpha: false, powerPreference: 'high-performance' });
   if (!gl) throw new Error('WebGL is not available in this browser.');
-  const main = program(gl, VS, FS, ['aPos', 'aNor', 'aCol', 'aUV']);
+  const main = program(gl, VS, '#define GUNFX\n' + FS, ['aPos', 'aNor', 'aCol', 'aUV']);
   const sky = program(gl, SKY_VS, SKY_FS, ['aP']);
   const shp = program(gl, SH_VS, SH_FS, ['aPos']);
   const U = main.u;
@@ -348,8 +370,10 @@ export function createRenderer(canvas, opts = {}) {
     gl.enableVertexAttribArray(2); gl.vertexAttribPointer(2, 3, gl.FLOAT, false, STRIDE_B, 24);
     gl.enableVertexAttribArray(3); gl.vertexAttribPointer(3, 2, gl.FLOAT, false, STRIDE_B, 36);
   }
+  const FINISH = { gunmetalS: 1, polymerS: 2, gunwoodS: 3 };
   function setTex(name) {
     if (state.curTex === name) return;
+    if (state.curTex in FINISH || name in FINISH) gl.uniform1f(U.uFinish, FINISH[name] || 0);
     state.curTex = name; gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, tex[name] || tex.plain);
   }
 

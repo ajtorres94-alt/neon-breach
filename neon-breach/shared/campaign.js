@@ -180,7 +180,7 @@ function blackout() {
   L.block(2, -3.6, 36, 5.8, 2.6, 3, 'concrete', [0.55, 0.52, 0.45], 'truck');   // trucks pinch the lot
   L.block(2, 4, 40, 5, 2.6, 3, 'concrete', [0.5, 0.18, 0.15], 'truck');
   L.car(2, 3.6, 47, true, 'blue'); L.car(2, -3.8, 50, false, 'olive');
-  L.lamp(2, 5.6, 32); L.lamp(2, -5.6, 45, 5, [1, 0.6, 0.35], 11);
+  L.lamp(2, 5.6, 7); L.lamp(2, -5.6, 13, 5, [1.25, 0.9, 0.6], 15); L.lamp(2, 5.6, 32); L.lamp(2, -5.6, 45, 5, [1, 0.6, 0.35], 11);
   L.item(2, 5.6, 51, ['pills', 'bile', 'pipe']);
   // ---- lane 3: the overpass (a long 3.4 m corridor), the lot, the end safe room
   L.box(3, -4.2, 18, 4.6, 14, 0, 3.6, 'concrete'); L.box(3, 4.2, 18, 4.6, 14, 0, 3.6, 'concrete');   // overpass walls
@@ -198,7 +198,7 @@ function blackout() {
   return finish(L, {
     id: 'blackout', chapter: 1, next: 'underpass', open: true, name: 'Blackout',
     desc: 'Chapter 1 · City streets after the power failed: a diner, a hardware store and the alarm gate on Fifth.',
-    theme: { sky: [0.035, 0.04, 0.055], fog: [0.03, 0.035, 0.045], fogNear: 6, fogFar: 46, sun: [0.35, 0.8, 0.45], light: 0.68 },
+    theme: { sky: [0.035, 0.04, 0.055], fog: [0.03, 0.035, 0.045], fogNear: 6, fogFar: 46, sun: [0.35, 0.8, 0.45], light: 0.88 },
     spawns: [[0, -3, 3.6], [0, 3, 3.6], [0, -1.2, 5.4], [0, 1.2, 5.4]],
     start: L.lrect(0, -LW, LW, 0, 8.5), end: L.lrect(3, -LW, LW, 47.8, 56),
     crescendo: L.crescendo, routes: [['barAlley', 'barStore']],
@@ -224,14 +224,14 @@ function underpass() {
   L.item(0, 5.8, 17, ['pills', 'pipe', 'molotov']); L.item(0, -5.8, 35, ['medkit', 'pills', 'bile']);
   L.across(0, 44, 3.6, 'concrete', [[-1.7, 1.7]]);                     // ticket hall doorway
   L.box(0, -4.5, 49, 3, 3, 0, 1.1, 'wood'); L.box(0, 4.4, 50, 3, 1.4, 0, 1.1, 'wood');
-  for (const v of [12, 28, 46]) L.bulb(0, 0, v, 5.5, [0.8, 0.95, 1], 13, v === 28 ? 1 : 0);
+  for (const v of [12, 28, 46]) L.bulb(0, 0, v, 5.5, [1.0, 1.15, 1.2], 16, v === 28 ? 1 : 0);
   // ---- lane 1: the derailed train fills the middle of the tunnel; go down either side (the director blocks one)
   L.block(1, 1, 26, 3.6, 30, 3.3, 'metal', [0.38, 0.4, 0.44], 'train');
   L.dynBox('barWest', 'barricade', 1, -3.65, 22, 5.7, 0.9, 3.3, 'wood');
   L.dynBox('barEast', 'barricade', 1, 4.65, 28, 3.7, 0.9, 3.3, 'wood');
   L.box(1, -5.6, 14, 1.6, 2, 0, 1, 'metal'); L.box(1, 5.7, 36, 1.4, 2.4, 0, 1.2, 'metal');
   L.item(1, -5.8, 32, ['pills', 'pipe', 'medkit']); L.item(1, 5.9, 18, ['molotov', 'pills']);
-  for (const v of [10, 26, 42]) L.bulb(1, v === 26 ? -4.5 : 4.5, v, 5.5, [1, 0.45, 0.25], 11, v === 26 ? 1 : 0);
+  for (const v of [10, 26, 42]) L.bulb(1, v === 26 ? -4.5 : 4.5, v, 5.5, [1.35, 0.75, 0.45], 15, v === 26 ? 1 : 0);
   L.along(1, 3.8, 44, 47.6, 3, 'concrete', [[44.5, 47.1]]); L.across(1, 44, 3, 'concrete', [], 0.5, 3.8, LW); L.across(1, 47.6, 3, 'concrete', [], 0.5, 3.8, LW);
   L.roof(1, 3.8, LW, 44, 47.6, 3);
   L.dynBox('closet1', 'closet', 1, 3.8, 45.8, 0.5, 2.6, 2.6, 'metal');
@@ -249,7 +249,7 @@ function underpass() {
   L.across(2, 36, 3.4, 'concrete', [[-5.2, -1.8]]);
   L.across(2, 42, 3.4, 'concrete', [[1.8, 5.2]]);
   L.block(2, 3.5, 48, 3, 4, 1.8, 'metal', [0.3, 0.33, 0.3], 'generator');
-  for (const v of [8, 32, 50]) L.bulb(2, 0, v, 5.5, [0.8, 0.95, 1], 13, v === 32 ? 1 : 0);
+  for (const v of [8, 32, 50]) L.bulb(2, 0, v, 5.5, [1.0, 1.15, 1.2], 16, v === 32 ? 1 : 0);
   L.item(2, -5.8, 50, ['medkit', 'pills', 'pipe']);
   // ---- lane 3: stairwell to the street (a narrow climb), the end safe room
   L.box(3, -4.2, 16, 4.6, 12, 0, 6.5, 'concrete'); L.box(3, 4.2, 16, 4.6, 12, 0, 6.5, 'concrete');
@@ -264,11 +264,11 @@ function underpass() {
   L.bulb(3, 0, 52, 2.8, [0.95, 1, 0.9], 9);
   for (const u of [-5, -3.4, 3.4, 5]) L.item(3, u, 54.5, ['medkit']);
   L.item(3, 0, 54.8, ['ammo']); L.weapon(3, -5, 50.2, 2); L.weapon(3, 5, 50.2, 1, 'smg');
-  for (const v of [30, 42]) L.bulb(3, 0, v, 5.5, [0.8, 0.95, 1], 13);
+  for (const v of [30, 42]) L.bulb(3, 0, v, 5.5, [1.0, 1.15, 1.2], 16);
   return finish(L, {
     id: 'underpass', chapter: 2, next: 'harbor', open: false, roofY: 6.5, name: 'Underpass',
     desc: 'Chapter 2 · Under the city: a dead station, a derailed train, the flood shutter in the pump room.',
-    theme: { sky: [0.02, 0.025, 0.03], fog: [0.025, 0.03, 0.035], fogNear: 5, fogFar: 40, sun: [0.3, 0.9, 0.3], light: 0.56 },
+    theme: { sky: [0.02, 0.025, 0.03], fog: [0.025, 0.03, 0.035], fogNear: 5, fogFar: 40, sun: [0.3, 0.9, 0.3], light: 0.78 },
     spawns: [[0, -3, 3.6], [0, 3, 3.6], [0, -1.2, 5.4], [0, 1.2, 5.4]],
     start: L.lrect(0, -LW, LW, 0, 8.5), end: L.lrect(3, -LW, LW, 47.8, 56),
     crescendo: L.crescendo, routes: [['barWest', 'barEast']],

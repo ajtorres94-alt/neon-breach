@@ -588,7 +588,7 @@ const colOf = (c, accent, gold) => (gold ? GUN_COL.g : Array.isArray(c) ? c : c 
 const meshCache = new Map();
 const cached = (key, make) => { let m = meshCache.get(key); if (!m) { m = make(); meshCache.set(key, m); } return m; };
 const CUBE = () => cached('cube', () => G.genCube());
-function bakeGroup(gun, group, accent, gold, nParts) {
+function bakeGroup(gun, group, accent, gold, nParts, worn = false) {
   const out = [], R = new Float32Array(9);
   for (let n = 0; n < nParts; n++) {
     const p = gun.parts[n]; if ((p.f ? 'micro' : groupOf(p.c, gold)) !== group) continue;
@@ -609,6 +609,9 @@ function bakeGroup(gun, group, accent, gold, nParts) {
       G.appendMesh(out, cached('sph', () => G.genSphere(10, 7)), [p.x, p.y, p.z], null, [p.rx, p.ry, p.rz], col);
     }
   }
+  if (worn) {                                                                                     // bare steel along the edges: any vertex whose normal leans between two faces
+    for (let i = 0; i < out.length; i += G.STRIDE) { const x = Math.abs(out[i + 3]), y = Math.abs(out[i + 4]), z = Math.abs(out[i + 5]), m = Math.max(x, y, z), e = Math.max(0, 1 - m) / 0.3; if (e > 0.25) { const k = 1 + 1.7 * Math.min(1, e); for (let j = 6; j < 9; j++) out[i + j] *= k; } }
+  }
   return new Float32Array(out);
 }
 /**
@@ -620,7 +623,7 @@ export function drawGun(R, gun, o) {
   const key = `gun:${gun.id}:${gold ? 'g' : accent.map(v => Math.round(v * 20)).join('.')}:${far ? 0 : o.mid ? 2 : 1}${smooth ? 's' : ''}`;
   for (const [name, spec, emit] of GROUPS) {
     if (smooth && name === 'micro') continue;                       // held gun: no scattered speckle parts
-    const mesh = R.loftMesh(`${key}:${name}`, () => bakeGroup(gun, name, accent, gold, n));
+    const mesh = R.loftMesh(`${key}:${name}`, () => bakeGroup(gun, name, accent, gold, n, smooth && name === 'gunmetal'));
     if (!mesh || !mesh.count) continue;
     R.texture(name === 'glow' || name === 'micro' ? 'plain' : smooth && /^gun|^poly/.test(name) ? name + 'S' : name, 1);
     R.drawBaked(mesh, origin[0], origin[1], origin[2], rot, gold ? 1.1 : spec, gold && name === 'plain' ? 0.25 : emit, scale);

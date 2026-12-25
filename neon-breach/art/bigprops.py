@@ -137,8 +137,14 @@ def boat():
     bm.faces.new(rows[0]); bm.faces.new(rows[-1]); obj('hull', bm, PAINT); [bar((1.36, .05, .3), (0, .5, z), TRIM, (.3, .19, .1), .015) for z in (-1.9, -.5, .9)]
     for s in (-1, 1): tubep('rail', [(s * w * (1 - max(0, (t - .55) / .45) ** 2.4) * (.9 + .1 * min(1, t * 4)), .64 + .28 * max(0, t - .35) ** 1.6, -l + 2 * l * t) for t in np.linspace(0, .99, 30)], .028, TRIM, (.24, .15, .08), 8)
     bar((.3, .42, .26), (0, .8, -l + .02), TRIM, (.04, .04, .045), .06, 3); bar((.12, .7, .14), (0, .35, -l - .02), TRIM, (.05, .05, .055), .03, 2); tubep('till', [(0, .85, -l + .15), (.05, .9, -l + .55)], .02, TRIM, BLK, 8)
+def burn(r):
+    """Burnt-out shell: paint gone to rust in patches (class 4), soot licking up from every window and over the rear, everything else faded and smoked."""
+    p = r['p'].astype(float); s = fbm(p * C(1, .8, 1), 1.1, 4, 31) + .5 * (fbm(p, 5, 3, 32) - .5); up = sst(2.2, 2.75, p[:, 1]); rear = 1 - sst(-4.2, .8, p[:, 2])
+    heat = s + .26 * up + .16 * rear; paint = r['c'] == 0; q = heat.reshape(-1, 3).mean(1); q = np.repeat(q, 3); r['c'][paint & (q > .72)] = 4
+    soot = np.clip(sst(.6, .8, heat) * (1 - .55 * sst(.8, .95, heat)) + .4 * sst(2.05, 2.5, p[:, 1]) * sst(.35, .6, fbm(p * C(2.2, .5, 2.2), 2, 3, 33)), 0, .78); c = r['s'][:, :3] / 255.
+    k = np.where(paint, 1, .6); c = c * (1 - soot * k)[:, None] * np.where(paint, .85, .9)[:, None]; r['s'][:, :3] = np.round(np.clip(c, 0, 1) * 255); return r
 if __name__ == '__main__':
     props.AO_DIST = .9; blob, idx, n = b'', {}, 0
     for f in (container, dumpster, bus, truck, train, generator, boat):
-        clear(); car.parts.clear(); f(); r = props.finish('big'); lo, hi = r['p'].min(0), r['p'].max(0); idx[f.__name__] = [n, len(r), [round(float(v), 3) for v in (*lo, *hi)]]; n += len(r); blob += r.tobytes(); print(f.__name__, len(r) // 3, 'tris', lo.round(2), hi.round(2), flush=True)
+        clear(); car.parts.clear(); f(); r = props.finish('big'); r = burn(r) if f is bus else r; lo, hi = r['p'].min(0), r['p'].max(0); idx[f.__name__] = [n, len(r), [round(float(v), 3) for v in (*lo, *hi)]]; n += len(r); blob += r.tobytes(); print(f.__name__, len(r) // 3, 'tris', lo.round(2), hi.round(2), flush=True)
     open(f'{OUT}/big.bin', 'wb').write(blob); json.dump(idx, open(f'{OUT}/big.json', 'w')); print(len(blob) // 1024, 'KB')
