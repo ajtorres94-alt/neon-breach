@@ -78,7 +78,7 @@ The original arena modes and maps (deathmatch, CTF, …) are still in the code (
 
 ## 3D models (Blender)
 
-The infected, the six survivors and the parked cars are built by scripts in `art/` that run Blender's Python module, and shipped as small binaries in `client/models/` (about 11 MB in all, streamed in while the menu is up; the game itself never needs Blender).
+The infected, the six survivors and the parked cars are built by scripts in `art/` that run Blender's Python module, and shipped as small binaries in `client/models/` (about 13 MB in all, streamed in while the menu is up; the game itself never needs Blender).
 
 - `art/infected.py` + `art/specs.py`: body and face morphs -> claw hands -> cloth-simulated clothes -> a ~250k-face sculpt with wounds, veins, dirt and blood -> decimated to ~7-8k triangles (plus a ~1.8k far version), weighted to 17 bones, with colour, normal and mask maps baked from the sculpt. `common_*` cloth, hair and skin are tinted per zombie in the game.
 - `art/gear.py`: the survivors' living skin, camouflage and kit (vest, pouches, pack, helmet, hats, suit). `SURVIVORS` in `art/specs.py` matches `OPERATORS` in `client/settings.js` by name (`op_<name>`). Their hands are left off: `client/hands.js` draws them gripping whichever gun is held, and the arms reach for those wrists.
