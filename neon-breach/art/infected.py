@@ -10,7 +10,7 @@ from specs import SPECS
 
 OUT = os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', 'client', 'models')
 TMP = os.environ.get('ART_TMP', '/tmp')
-SIZE = int(os.environ.get('ART_SIZE', 1024))
+SIZE = int(os.environ.get('ART_SIZE', 2048))
 BONES = ['pelvis', 'spine', 'chest', 'neck', 'head', 'uaL', 'laL', 'haL', 'uaR', 'laR', 'haR', 'thL', 'caL', 'ftL', 'thR', 'caR', 'ftR']
 SRC = {'pelvis': 0, 'spine_01': 1, 'spine_02': 1, 'spine_03': 2, 'clavicle_l': 2, 'clavicle_r': 2, 'neck_01': 3, 'head': 4, 'upperarm_l': 5, 'lowerarm_l': 6, 'hand_l': 7, 'upperarm_r': 8, 'lowerarm_r': 9, 'hand_r': 10,
        'thigh_l': 11, 'calf_l': 12, 'foot_l': 13, 'ball_l': 13, 'thigh_r': 14, 'calf_r': 15, 'foot_r': 16, 'ball_r': 16}
@@ -250,7 +250,7 @@ def build(name, S):
     G0 = S.get('glow'); hi = []
     for key, o in parts.items():
         n0 = len(o.data.polygons)
-        if key == 'body': mod(o, 'SUBSURF', levels=2, render_levels=2)
+        if key == 'body': mod(o, 'SUBSURF', levels=3, render_levels=3)
         elif key in ('shirt', 'pants', 'dress'):
             mod(o, 'SUBSURF', levels=2, render_levels=2); p = co(o)
             e = boundary(o); low = p[:, 1] < (hem + 0.14 if key == 'shirt' else ank + 0.17 if key == 'pants' else J['caL'][1] + 0.12)
@@ -266,7 +266,7 @@ def build(name, S):
         dirt = sst(0.45, 0.75, fbm(p, 7, 4, 60)) * 0.5 + 0.5 * (1 - sst(0.05, 0.5, p[:, 1])) * sst(0.3, 0.6, fbm(p, 14, 3, 61))
         for c, r in lumps:
             d = np.linalg.norm(p - c, axis=1) / r
-            if key in S.get('lump_on', ('body', 'shirt')): disp += r * 0.62 * np.sqrt(np.clip(1 - d ** 2, 0, 1)) * (0.8 + 0.4 * noise(p, 40, 3))
+            if key in S.get('lump_on', ('body', 'shirt')): disp += r * S.get('lump_h', 0.62) * np.sqrt(np.clip(1 - d ** 2, 0, 1)) * (0.8 + 0.4 * noise(p, 40, 3))
         if key == 'body':
             mott = fbm(p, 11, 4, 1); fine = fbm(p, 60, 3, 2); c = TONE * (0.72 + 0.5 * mott)[:, None] * (0.9 + 0.2 * fine)[:, None]
             c = lerp(c, TONE * C(0.72, 0.62, 0.74), 0.55 * sst(0.52, 0.72, fbm(p, 5, 3, 8)))                      # livid patches
@@ -290,7 +290,7 @@ def build(name, S):
             if clean: c, spec, disp = gear.clean_skin(p, w, J, eye, mouth, hs, TONE, S['haircol'], S, fbm, noise, sst, lerp); tint *= 0
             if 'paint_skin' in S: c, emit = S['paint_skin'](p, c, emit, J, mouth, hs, sst, fbm, lerp)
         elif key in ('shirt', 'pants', 'dress'):
-            weave = 0.5 + 0.5 * np.sin(p[:, 1] * 2600) * np.sin((p[:, 0] + p[:, 2]) * 2600); base = 0.8 + 0.12 * (weave - 0.5) + 0.3 * (fbm(p, 9, 4, 81) - 0.5)
+            weave = 0.5 + 0.5 * np.sin(p[:, 1] * 2600) * np.sin((p[:, 0] + p[:, 2]) * 2600); base = 0.8 + 0.05 * (weave - 0.5) + 0.3 * (fbm(p, 9, 4, 81) - 0.5)
             c = np.tile(C(1, 1, 1), (N, 1)) * base[:, None]; e = boundary(o); c *= (0.72 + 0.28 * sst(0, 5, e))[:, None]; disp += 0.0022 * (1 - sst(1, 4, e)) + 0.0025 * (fbm(p, 42, 3, 82) - 0.5)
             if key == 'pants': fade = sst(0.45, 0.75, fbm(p, 6, 2, 83)); c = c * (0.85 + 0.35 * fade)[:, None]; seam = np.exp(-((p[:, 2] - np.where(p[:, 1] > J['caL'][1], J['thL'][2], J['caL'][2])) / 0.0035) ** 2); c *= (1 - 0.4 * seam)[:, None]; disp += 0.0015 * seam
             if key == 'shirt' and S['shirt'].get('placket'): f = (p[:, 2] < J['chest'][2]) ; pl = f * np.exp(-((np.abs(p[:, 0]) - 0.016) / 0.0022) ** 2); c *= (1 - 0.45 * pl)[:, None]; disp += 0.002 * f * (np.abs(p[:, 0]) < 0.016); bt = f * (np.hypot(p[:, 0], (p[:, 1] % 0.085) - 0.04) < 0.006); c = np.where(bt[:, None], 0.9, c); disp += 0.0025 * bt
@@ -344,7 +344,7 @@ def build(name, S):
         setco(o, p + n * disp[:, None]); attr(o, 'col', c); attr(o, 'msk', np.stack([tint, spec, emit], 1)); hi.append(o)
 
     # ---------------------------------------------------------------- low-poly: decimate each part to its own budget, unwrap, pack
-    B = {'body': 3600, 'shirt': 1500, 'pants': 1300, 'dress': 900, 'boots': 420, 'eyes': 96, 'mouth': 200, 'hair': 1100 if S.get('hair') == 'long' else 620} | S.get('budget', {}); lows = []
+    poly = S.get('poly', 1.5); B = {'body': 3600, 'shirt': 1500, 'pants': 1300, 'dress': 900, 'boots': 420, 'eyes': 96, 'mouth': 200, 'hair': 1100 if S.get('hair') == 'long' else 620} | S.get('budget', {}); B = {k: int(n * (1 if k in ('eyes', 'mouth') else poly)) for k, n in B.items()}; lows = []
     for key, o in parts.items():
         l = o.copy(); l.data = o.data.copy(); bpy.context.collection.objects.link(l); l.name = 'low_' + key
         if key == 'body':                                                                          # keep the density where people look: face and hands
@@ -352,7 +352,7 @@ def build(name, S):
             for i in range(len(keep)): g.add([i], float(keep[i]), 'REPLACE')
             tris = sum(len(p.vertices) - 2 for p in l.data.polygons); mod(l, 'DECIMATE', ratio=min(1, B[key] / tris), vertex_group='dens', vertex_group_factor=1.0); l.vertex_groups.remove(l.vertex_groups['dens']); n = len(l.data.polygons); (mod(l, 'DECIMATE', ratio=B[key] / n) if n > B[key] * 1.15 else None)
         else:
-            tris = sum(len(p.vertices) - 2 for p in l.data.polygons); mod(l, 'DECIMATE', ratio=min(1, (B.get(key) or GEAR[key].get('tris') or {'vest': 900, 'cuffs': 260, 'band': 160, 'pads': 260, 'belt': 260}.get(key) or (220 if key.startswith('strap') else 140)) / tris))
+            tris = sum(len(p.vertices) - 2 for p in l.data.polygons); mod(l, 'DECIMATE', ratio=min(1, (B.get(key) or (GEAR[key].get('tris') or 0) * 1.6 or {'vest': 900, 'cuffs': 260, 'band': 160, 'pads': 260, 'belt': 260}.get(key) or (220 if key.startswith('strap') else 140)) / tris))
         mod(l, 'TRIANGULATE'); print('  ', key, len(o.data.polygons), '->', len(l.data.polygons)); l.data.shade_smooth(); active(l); l.data.uv_layers.new(name='uv')
         bpy.ops.object.mode_set(mode='EDIT'); bpy.ops.mesh.select_all(action='SELECT'); bpy.ops.uv.smart_project(angle_limit=math.radians(72), island_margin=0.004); bpy.ops.uv.average_islands_scale(); bpy.ops.object.mode_set(mode='OBJECT')
         uv = np.empty(len(l.data.loops) * 2, np.float32); l.data.uv_layers[0].data.foreach_get('uv', uv); uv = uv.reshape(-1, 2)
@@ -402,13 +402,14 @@ def build(name, S):
     ao = ao[..., :1]; col = col * (0.32 + 0.68 * ao)
     from PIL import Image
     os.makedirs(OUT, exist_ok=True); files = {}
-    for ext, a, q in (('c', col, 86), ('n', nrm, 88), ('m', msk, 74)):
+    for ext, a, q in (('c', col, 82), ('n', nrm, 80), ('m', msk, 74)):
         im8 = Image.fromarray((np.clip(a, 0, 1) * 255 + 0.5).astype(np.uint8)); im8 = im8 if ext != 'm' else im8.resize((SIZE // 2, SIZE // 2), Image.LANCZOS); im8.save(f'{OUT}/{name}.{ext}.webp', quality=q, method=6)
 
     # ---------------------------------------------------------------- export (near + far mesh sharing one texture set)
-    far = low.copy(); far.data = low.data.copy(); bpy.context.collection.objects.link(far); mod(far, 'DECIMATE', ratio=0.24); mod(far, 'TRIANGULATE')
+    lods = [low]
+    for ratio in (0.34, 0.11): far = low.copy(); far.data = low.data.copy(); bpy.context.collection.objects.link(far); mod(far, 'DECIMATE', ratio=ratio); mod(far, 'TRIANGULATE'); lods.append(far)
     lo, hiB = None, None; meta = {'lods': []}; blob = b''; P0 = co(low); lo = P0.min(0) - 1e-4; ext = (P0.max(0) + 1e-4 - lo).max()
-    for o in (low, far):
+    for o in lods:
         me = o.data; P = co(o); w = wts(o); reg = np.empty(len(P), np.int32); me.attributes['region'].data.foreach_get('value', reg)
         vi = np.array([l.vertex_index for l in me.loops]); uv = np.empty(len(vi) * 2, np.float32); me.uv_layers[0].data.foreach_get('uv', uv); uv = uv.reshape(-1, 2); uv[:, 1] = 1 - uv[:, 1]
         qp = np.clip(np.round((P - lo) / ext * 65535), 0, 65535).astype(np.uint16); qu = np.clip(np.round(uv * 65535), 0, 65535).astype(np.uint16)
@@ -420,7 +421,7 @@ def build(name, S):
     meta |= {'min': [round(float(x), 5) for x in lo], 'ext': round(float(ext), 5), 'j': {k: [round(float(x), 4) for x in J[k]] for k in ('pelvis', 'spine', 'chest', 'neck', 'head', 'headTop', 'uaL', 'laL', 'haL', 'uaR', 'laR', 'haR', 'thL', 'caL', 'ftL', 'thR', 'caR', 'ftR', 'toeL', 'toeR')}}
     fn = f'{OUT}/models.json'; allm = json.load(open(fn)) if os.path.exists(fn) else {}; allm[name] = meta; json.dump(dict(sorted(allm.items())), open(fn, 'w'), separators=(',', ':'))
     if os.environ.get('ART_BLEND'): bpy.ops.wm.save_as_mainfile(filepath=f'{TMP}/{name}.blend')
-    preview(name, low, col, nrm); print(f'{name}: done {time.time() - t0:.0f}s  near {meta["lods"][0]["ni"] // 3} / far {meta["lods"][1]["ni"] // 3} tris  ' + ' '.join(f'{e} {os.path.getsize(f"{OUT}/{name}.{e}") // 1024}K' for e in ('bin', 'c.webp', 'n.webp', 'm.webp')), flush=True)
+    preview(name, low, col, nrm); print(f'{name}: done {time.time() - t0:.0f}s  tris ' + '/'.join(str(l['ni'] // 3) for l in meta['lods']) + '  ' + ' '.join(f'{e} {os.path.getsize(f"{OUT}/{name}.{e}") // 1024}K' for e in ('bin', 'c.webp', 'n.webp', 'm.webp')), flush=True)
 
 def preview(name, low, col, nrm):
     """Render the finished low-poly model with its baked maps, front three-quarter and face."""

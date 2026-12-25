@@ -20,6 +20,8 @@ const TF = {
 };
 
 /** Builder in lane coordinates with a world transform. */
+/** Natural size (width, height, length) of each set piece modelled in art/bigprops.py; one collision box holds one or more of them. */
+export const SET_PIECES = { container: [2.5, 2.6, 5.4], dumpster: [2.1, 1.4, 3], bus: [2.94, 3.06, 9], truck: [2.7, 2.98, 5.4], train: [3.44, 3.32, 15], generator: [2.5, 1.95, 2.9], boat: [1.66, 1, 6.1] };
 class Lanes {
   constructor(tf) { this.mb = new MB(); this.tf = TF[tf]; this.swap = tf === 'rot'; this.lights = []; this.dyn = []; this.items = []; this.weapons = []; this.closets = []; }
   base(l, u, v) { return [LANE_C[l] + u, DIR[l] > 0 ? -W + v : W - v]; }
@@ -55,10 +57,10 @@ class Lanes {
     this.mb.deco({ k: 'car', x, z, alongZ, paint });
   }
   /** big vehicle / container: a plain solid with a rounded skin */
-  block(l, u, v, wu, dv, h, mat, tint) {
+  block(l, u, v, wu, dv, h, mat, tint, model = 'container', face = 0) {
     const r = this.lrect(l, u - wu / 2, u + wu / 2, v - dv / 2, v + dv / 2);
     this.raw(r, 0, h, mat, { vis: false });
-    this.mb.deco({ k: 'rbox', x0: r[0], x1: r[1], y0: 0, y1: h, z0: r[2], z1: r[3], mat: tint ? 'plain' : mat, tint, r: 0.12, uv: 0.5 });
+    this.mb.deco({ k: 'rbox', x0: r[0], x1: r[1], y0: 0, y1: h, z0: r[2], z1: r[3], mat: tint ? 'plain' : mat, tint, r: 0.12, uv: 0.5, model, size: SET_PIECES[model], face });
   }
   deco(l, u, v, d) { const [x, z] = this.pt(l, u, v); this.mb.deco({ ...d, x, z }); }
   lamp(l, u, v, h = 5, c = [1, 0.78, 0.45], r = 12) { this.deco(l, u, v, { k: 'lamp', h }); const [x, z] = this.pt(l, u, v); this.lights.push({ kind: 'bulb', x, y: h - 0.3, z, r, c }); }
@@ -151,7 +153,7 @@ function blackout() {
   L.bulb(1, 3.5, 18, 3, [0.85, 0.95, 1], 9, 1);
   L.dynBox('barAlley', 'barricade', 1, -3.4, 19, 6.2, 0.9, 3.4, 'wood');
   L.dynBox('barStore', 'barricade', 1, 3.4, 19.6, 6.2, 0.9, 3.4, 'wood');
-  L.block(1, -5, 12, 2.2, 5, 1.6, 'olive');                     // dumpster in the alley
+  L.block(1, -5, 12, 2.2, 5, 1.6, 'olive', null, 'dumpster');                     // dumpster in the alley
   L.fire(1, -3, 26);
   L.item(1, 5.5, 11, ['pills', 'pipe', 'medkit']); L.item(1, -5.8, 23, ['molotov', 'pills', 'bile']);
   // rescue closet off the street, with a door the team opens
@@ -166,7 +168,7 @@ function blackout() {
   L.lamp(1, -5.6, 44, 5, [1, 0.6, 0.35], 11);
   L.item(1, -5, 47, ['ammo']);
   // ---- lane 2: courtyard holdout, then the alarm gate (crescendo), then the truck lot
-  L.car(2, -3.6, 7, true, 'rust'); L.block(2, 3.4, 12, 3, 9, 3, 'red');   // burnt-out bus
+  L.car(2, -3.6, 7, true, 'rust'); L.block(2, 3.4, 12, 3, 9, 3, 'red', null, 'bus');   // burnt-out bus
   L.box(2, -4, 18, 3, 0.8, 0, 1.1, 'concrete');
   L.fire(2, 0, 15);
   L.across(2, 24, 4.2, 'metal', [[-2, 2]], 0.8);
@@ -175,8 +177,8 @@ function blackout() {
   L.bulb(2, 0, 22.5, 4.5, [1, 0.25, 0.15], 10);
   L.item(2, -5.8, 21.5, ['pipe', 'molotov', 'medkit']); L.item(2, 5.8, 3, ['ammo']);
   L.weapon(2, -0.8, 28.5, 2); L.weapon(2, 0.8, 28.5, 2); L.box(2, 0, 28.5, 3.4, 1, 0, 0.9, 'metal'); L.item(2, 2.6, 28.5, ['ammo']);
-  L.block(2, -3.6, 36, 5.8, 2.6, 3, 'concrete', [0.55, 0.52, 0.45]);   // trucks pinch the lot
-  L.block(2, 4, 40, 5, 2.6, 3, 'concrete', [0.5, 0.18, 0.15]);
+  L.block(2, -3.6, 36, 5.8, 2.6, 3, 'concrete', [0.55, 0.52, 0.45], 'truck');   // trucks pinch the lot
+  L.block(2, 4, 40, 5, 2.6, 3, 'concrete', [0.5, 0.18, 0.15], 'truck');
   L.car(2, 3.6, 47, true, 'blue'); L.car(2, -3.8, 50, false, 'olive');
   L.lamp(2, 5.6, 32); L.lamp(2, -5.6, 45, 5, [1, 0.6, 0.35], 11);
   L.item(2, 5.6, 51, ['pills', 'bile', 'pipe']);
@@ -196,7 +198,7 @@ function blackout() {
   return finish(L, {
     id: 'blackout', chapter: 1, next: 'underpass', open: true, name: 'Blackout',
     desc: 'Chapter 1 · City streets after the power failed: a diner, a hardware store and the alarm gate on Fifth.',
-    theme: { sky: [0.035, 0.04, 0.055], fog: [0.03, 0.035, 0.045], fogNear: 6, fogFar: 46, sun: [0.35, 0.8, 0.45], light: 0.42 },
+    theme: { sky: [0.035, 0.04, 0.055], fog: [0.03, 0.035, 0.045], fogNear: 6, fogFar: 46, sun: [0.35, 0.8, 0.45], light: 0.68 },
     spawns: [[0, -3, 3.6], [0, 3, 3.6], [0, -1.2, 5.4], [0, 1.2, 5.4]],
     start: L.lrect(0, -LW, LW, 0, 8.5), end: L.lrect(3, -LW, LW, 47.8, 56),
     crescendo: L.crescendo, routes: [['barAlley', 'barStore']],
@@ -224,7 +226,7 @@ function underpass() {
   L.box(0, -4.5, 49, 3, 3, 0, 1.1, 'wood'); L.box(0, 4.4, 50, 3, 1.4, 0, 1.1, 'wood');
   for (const v of [12, 28, 46]) L.bulb(0, 0, v, 5.5, [0.8, 0.95, 1], 13, v === 28 ? 1 : 0);
   // ---- lane 1: the derailed train fills the middle of the tunnel; go down either side (the director blocks one)
-  L.block(1, 1, 26, 3.6, 30, 3.3, 'metal', [0.38, 0.4, 0.44]);
+  L.block(1, 1, 26, 3.6, 30, 3.3, 'metal', [0.38, 0.4, 0.44], 'train');
   L.dynBox('barWest', 'barricade', 1, -3.65, 22, 5.7, 0.9, 3.3, 'wood');
   L.dynBox('barEast', 'barricade', 1, 4.65, 28, 3.7, 0.9, 3.3, 'wood');
   L.box(1, -5.6, 14, 1.6, 2, 0, 1, 'metal'); L.box(1, 5.7, 36, 1.4, 2.4, 0, 1.2, 'metal');
@@ -237,7 +239,7 @@ function underpass() {
   L.item(1, -5, 52, ['ammo']);
   // ---- lane 2: pump room holdout, the flood shutter (crescendo), weapon cache
   for (const [u, v] of [[-3.5, 8], [3.5, 8], [-3.5, 16], [3.5, 16]]) L.box(2, u, v, 1.2, 1.2, 0, 6.5, 'concrete');
-  L.block(2, 0, 12, 2.6, 2.6, 2.2, 'rust');                           // pump housing
+  L.block(2, 0, 12, 2.6, 2.6, 2.2, 'rust', null, 'generator');                           // pump housing
   L.across(2, 23, 6.5, 'concrete', [[-2, 2]], 0.8);
   L.dynBox('gate', 'gate', 2, 0, 23, 4, 0.5, 4.5, 'metal');
   { const [x, z] = L.pt(2, -4.4, 22.2); L.crescendo = { x, y: 1.3, z, gate: 'gate', open: 25, panic: 50, label: 'RAISE THE FLOOD SHUTTER' }; }
@@ -246,7 +248,7 @@ function underpass() {
   L.box(2, 4.2, 27.5, 3.4, 1, 0, 0.9, 'metal'); L.weapon(2, 5, 27.5, 2); L.weapon(2, 3.4, 27.5, 2); L.item(2, 1.6, 27.5, ['ammo']);
   L.across(2, 36, 3.4, 'concrete', [[-5.2, -1.8]]);
   L.across(2, 42, 3.4, 'concrete', [[1.8, 5.2]]);
-  L.block(2, 3.5, 48, 3, 4, 1.8, 'metal', [0.3, 0.33, 0.3]);
+  L.block(2, 3.5, 48, 3, 4, 1.8, 'metal', [0.3, 0.33, 0.3], 'generator');
   for (const v of [8, 32, 50]) L.bulb(2, 0, v, 5.5, [0.8, 0.95, 1], 13, v === 32 ? 1 : 0);
   L.item(2, -5.8, 50, ['medkit', 'pills', 'pipe']);
   // ---- lane 3: stairwell to the street (a narrow climb), the end safe room
@@ -266,7 +268,7 @@ function underpass() {
   return finish(L, {
     id: 'underpass', chapter: 2, next: 'harbor', open: false, roofY: 6.5, name: 'Underpass',
     desc: 'Chapter 2 · Under the city: a dead station, a derailed train, the flood shutter in the pump room.',
-    theme: { sky: [0.02, 0.025, 0.03], fog: [0.025, 0.03, 0.035], fogNear: 5, fogFar: 40, sun: [0.3, 0.9, 0.3], light: 0.32 },
+    theme: { sky: [0.02, 0.025, 0.03], fog: [0.025, 0.03, 0.035], fogNear: 5, fogFar: 40, sun: [0.3, 0.9, 0.3], light: 0.56 },
     spawns: [[0, -3, 3.6], [0, 3, 3.6], [0, -1.2, 5.4], [0, 1.2, 5.4]],
     start: L.lrect(0, -LW, LW, 0, 8.5), end: L.lrect(3, -LW, LW, 47.8, 56),
     crescendo: L.crescendo, routes: [['barWest', 'barEast']],
@@ -295,7 +297,7 @@ function harbor() {
   L.block(1, 0, 22, 2.6, 26, 5.2, 'blue');
   L.dynBox('barWest', 'barricade', 1, -3.9, 20, 5.2, 0.9, 3, 'wood');
   L.dynBox('barEast', 'barricade', 1, 3.9, 25, 5.2, 0.9, 3, 'wood');
-  L.block(1, -5.5, 12, 2, 3, 1.3, 'rust'); L.block(1, 5.4, 31, 2.2, 3, 1.3, 'rust');
+  L.block(1, -5.5, 12, 2, 3, 1.3, 'rust', null, 'dumpster'); L.block(1, 5.4, 31, 2.2, 3, 1.3, 'rust', null, 'dumpster');
   L.lamp(1, -5.6, 8, 6, [1, 0.75, 0.45], 13); L.lamp(1, 5.6, 40, 6, [1, 0.75, 0.45], 13);
   L.item(1, -5.8, 28, ['pills', 'pipe', 'medkit']); L.item(1, 5.8, 16, ['molotov', 'pills']);
   L.along(1, 3.8, 42, 45.6, 3, 'concrete', [[42.5, 45.1]]); L.across(1, 42, 3, 'concrete', [], 0.5, 3.8, LW); L.across(1, 45.6, 3, 'concrete', [], 0.5, 3.8, LW);
@@ -319,7 +321,7 @@ function harbor() {
   L.box(3, -4.6, 39, 3.6, 1.2, 0, 1.1, 'wood');
   { const [x, z] = L.pt(3, -5.6, 30); L.box(3, -5.6, 30, 1, 1, 0, 1, 'metal'); L.finale = { radio: { x, y: 1.3, z }, label: 'CALL THE BOAT', zone: L.lrect(3, -LW, LW, 48, 56) }; }
   L.box(3, 0, 52, 2 * LW, 8, -0.2, 0.25, 'wood');                     // jetty boards
-  L.block(3, 0, 55, 6, 1.6, 1.0, 'metal', [0.85, 0.85, 0.82]);       // the boat's bow at the end of the jetty
+  L.block(3, 0, 55, 6, 1.6, 1.0, 'metal', [0.85, 0.85, 0.82], 'boat');       // the boat's bow at the end of the jetty
   for (const v of [28, 44]) L.lamp(3, 5.6, v, 6, [1, 0.75, 0.45], 14);
   L.fire(3, 3, 24);
   L.item(3, 5.8, 40, ['pipe', 'molotov', 'medkit']); L.item(3, -5.8, 44, ['pills', 'pipe', 'bile']); L.item(3, 0, 31, ['ammo']); L.item(3, 2, 43, ['medkit']);
@@ -327,7 +329,7 @@ function harbor() {
   return finish(L, {
     id: 'harbor', chapter: 3, open: true, name: 'Harbor',
     desc: 'Chapter 3 · Finale. Fight through the container yard to the pier, radio the boat and hold out until it arrives.',
-    theme: { sky: [0.05, 0.06, 0.075], fog: [0.05, 0.06, 0.07], fogNear: 7, fogFar: 50, sun: [-0.3, 0.8, 0.5], light: 0.45 },
+    theme: { sky: [0.05, 0.06, 0.075], fog: [0.05, 0.06, 0.07], fogNear: 7, fogFar: 50, sun: [-0.3, 0.8, 0.5], light: 0.68 },
     spawns: [[0, -3, 3.6], [0, 3, 3.6], [0, -1.2, 5.4], [0, 1.2, 5.4]],
     start: L.lrect(0, -LW, LW, 0, 8.5), end: null,
     finale: L.finale, routes: [['barWest', 'barEast']],

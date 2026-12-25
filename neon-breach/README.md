@@ -2,7 +2,7 @@
 
 A co-op zombie shooter in the browser, built as a spiritual successor to Left 4 Dead. Four survivors fight from one safe room to the next through linear, choke-pointed chapters while an **AI Director** reads how the team is doing and decides what comes at them, and when. In **Versus**, one squad plays the survivors while the other plays the special infected, then they swap.
 
-Node server (`ws`) + a dependency-free WebGL client. No build step, no CDN, no asset files: every model, texture and sound is generated in code.
+Node server (`ws`) + a dependency-free WebGL client. No build step and no CDN: sounds and guns are generated in code, characters, props and surfaces are made by the scripts in `art/`.
 
 ## Run it
 
@@ -17,13 +17,15 @@ Deploy anywhere that runs Node ≥ 18 (Railway, Fly, Render…): the start comma
 ## The game
 
 - **Campaign**: four survivors (bots fill empty slots; a player who joins mid-chapter takes over a bot's body). Three chapters: **Blackout** (city streets at night), **Underpass** (a dead subway station and its maintenance tunnels), **Harbor** (the docks, ending in a finale). Health, weapons and items carry between chapters. A wipe restarts the chapter. Difficulty: Easy / Normal / Hard / Expert.
-- **Versus**: squad A plays survivors while squad B plays the special infected, then they swap on the same layout (same barricades, items and boss). Score per half = how far each survivor got (up to 100 each) + 25 per survivor who reaches the safe room. Infected players wait as ghosts, pick a spot out of every survivor's sight (at least 9 m away) and spawn; the Director hands the Brute to an infected player.
+- **Versus**: squad A plays survivors while squad B plays the special infected, then they swap on the same layout (same barricades, items and boss). Score per half = how far each survivor got (up to 100 each) + 25 per survivor who reaches the safe room. Infected players wait as ghosts, pick a spot out of every survivor's sight (at least 9 m away) and spawn; the Director hands the Brute to an infected player. While a player waits for their next special they steer **one of the horde** instead of watching (`BODY` in `shared/outbreak.js`); when the special is ready, Use takes it.
 - **Survivors**: 100 health, limp below 40. At 0 you go down (300 bleed-out health, you can still fire your pistol); a teammate holds Use for 4 s to revive you with 30 temporary health. The third time you go down you die ("black and white" after the second). Dead survivors wait in a **rescue closet** further along the route until the team opens the door. Carry one primary, a pistol, a medkit (4.5 s to heal 80% of missing health and clear black-and-white), pills (+50 temporary health that bleeds away) and one throwable: **pipe bomb** (beeps, draws the horde, explodes), **molotov** (fire area), **bile jar** (the horde attacks wherever it lands). **Shove** knocks infected back and frees a pinned teammate.
-- **The infected**: the **horde** (fast, weak, dangerous in numbers) and four **specials**, each with a sound cue you learn to hear coming:
+- **The infected**: the **horde** (fast, weak, dangerous in numbers) and six **specials**, each with a sound cue you learn to hear coming:
   - **Lurker**: stalks crouched, then leaps on one survivor and pins them, slashing until someone shoves or shoots it off.
   - **Tether**: hooks a survivor with a long tongue from 24 m and drags them away; breaking line of sight or killing it frees them.
   - **Bloater**: slow and fragile; its bile blinds survivors and calls a mob onto them. Bursts (and splashes bile) when shot up close.
   - **Spitter**: lobs acid that leaves a burning pool, to break up a team holding a corner.
+  - **Rammer**: braces for half a second, then charges in a straight line, carries off the first survivor it hits and pounds them into the ground. It can't be shoved; kill it or sidestep and let it hit a wall.
+  - **Crawler**: lies in a pool of blood pretending to be dead on the team's path, grabs the first survivor who walks past and holds them on the spot. Shove it off, or shoot suspicious bodies from a distance.
   - Bosses: the **Brute** (4000 health, punches survivors across the room, throws slabs of concrete) and the **Weeper** (sits sobbing in the dark; startle her and she incapacitates one survivor instantly).
 - **Choke points and events**: every chapter is one route snaking through four lanes with narrow gaps, doorways, an overpass corridor and a stairwell. Each chapter has a **route the Director closes** (one of two paths is barricaded each run), a **crescendo** (an alarm gate / flood shutter: start it and hold out until it opens) and, in Harbor, a **finale** (radio the boat, survive the waves and two Brutes, then get everyone onto the pier).
 
@@ -39,7 +41,7 @@ The Director is modelled on Michael Booth's description of Left 4 Dead's directo
 | **Flow distance**: travel distance from the start along the route, used to tell ahead from behind and to place things. | `computeFlow` in `shared/maps.js` (Dijkstra over the nav graph). |
 | **Active Area Set**: spawns only near the team and never where a survivor can see. Mobs come mostly (75%) from behind; Boomers spawn ahead; Smokers prefer high ground. | `pickSpawn`: 14–42 m of walking from the nearest survivor, hidden from every survivor (line-of-sight to head and feet), 75% of mobs from behind, the Bloater ahead, the Tether on raised spots when it can. |
 | **Wandering infected** placed along the route by escape-route length and density; **mobs** every 90–180 s growing from a minimum to 20–30; a Boomer's vomit forces a mob on its victim. | Wanderers at chapter start (`wanderDensity`); mobs every 55–95 s (scaled by difficulty) growing 8 → 22; bile triggers a mob "near the vomit victim". Wanderers wake on sight, being shot at, or nearby gunfire. Far-behind commons are recycled. |
-| **Specials** on individually randomised timers, in hidden areas suited to their class. | Per-class timers (18–34 s), at most 3 alive (in Versus the AI only fills slots no player holds). |
+| **Specials** on individually randomised timers, in hidden areas suited to their class. | Per-class timers (26–46 s, so six classes come as often in total as four did), at most 3 alive (in Versus the AI only fills slots no player holds). |
 | **Bosses** placed along the escape route; Tank / Witch / nothing shuffled so the same event doesn't repeat back to back. | Brute / Weeper / nothing, never the same as the previous chapter; the Brute triggers when the team reaches its flow position, the Weeper sits waiting. |
 | **Items**: designers place candidate spots, the director picks which ones hold items each game. | Every item spot lists possible items; the Director decides which spots are filled and with what (more medkits when the team arrives hurt). Weapon caches are fixed. |
 | Crescendos and finales are scripted panic events. | `startPanic` waves (natural mobs are held off around them); the finale is a stage list: waves → quiet → Brute → waves → quiet → last push with a Brute → escape. |
@@ -78,14 +80,19 @@ The original arena modes and maps (deathmatch, CTF, …) are still in the code (
 
 ## 3D models (Blender)
 
-The infected, the six survivors and the parked cars are built by scripts in `art/` that run Blender's Python module, and shipped as small binaries in `client/models/` (about 13 MB in all, streamed in while the menu is up; the game itself never needs Blender).
+The characters, vehicles, street props and world surfaces are built by scripts in `art/` that run Blender's Python module, and shipped in `client/models/` and `client/textures/` (about 41 MB on disk, streamed in while the menu is up; the game itself never needs Blender).
 
-- `art/infected.py` + `art/specs.py`: body and face morphs -> claw hands -> cloth-simulated clothes -> a ~250k-face sculpt with wounds, veins, dirt and blood -> decimated to ~7-8k triangles (plus a ~1.8k far version), weighted to 17 bones, with colour, normal and mask maps baked from the sculpt. `common_*` cloth, hair and skin are tinted per zombie in the game.
+Close-up triangle counts, against roughly 5,000 for a Left 4 Dead 2 common infected and 13,800 for its average player model: common infected 10.5-12.2k, specials and bosses 13.9k and up, survivors 18.9-22.9k. `test/models.js` fails if a model drops below the Left 4 Dead 2 figure.
+
+- `art/infected.py` + `art/specs.py`: body and face morphs -> claw hands -> cloth-simulated clothes -> a high-detail sculpt with wounds, veins, dirt and blood -> three levels of detail (switching at 11 m and 24 m), weighted to 17 bones, with 2048 px colour, normal and mask maps baked from the sculpt. `common_*` cloth, hair and skin are tinted per zombie in the game.
+- `art/bigprops.py`: containers, bus, box truck, subway car, dumpster, generator, boat. `block(..., model)` in `shared/campaign.js` picks one; it is scaled onto the collision box and repeated or stacked when the box is longer or taller (`SET_PIECES` holds the natural sizes).
+- `art/props.py`: barrels, lamps, bags, cones, tyres, pallets, cartons and other clutter.
+- `art/materials.py`: 13 tiling surfaces with relief and wetness (`.c` colour, `.d` slope + gloss). High uses 2048 px, Medium 1024 px, Low keeps the light procedural ones.
 - `art/gear.py`: the survivors' living skin, camouflage and kit (vest, pouches, pack, helmet, hats, suit). `SURVIVORS` in `art/specs.py` matches `OPERATORS` in `client/settings.js` by name (`op_<name>`). Their hands are left off: `client/hands.js` draws them gripping whichever gun is held, and the arms reach for those wrists.
 - `art/car.py`: the sedan, vertex-coloured, sized to the existing collision boxes.
 - `client/models.js`: loads them, works out the skeleton from the server state (run, claw, stagger, pounce, pin, weep, wind-up, dead) and draws each infected in one call with the world's lighting. If a file is missing the old procedural bodies are used.
 
-Rebuild: `pip install bpy numpy pillow` (Python 3.13), clone `makehumancommunity/mpfb2`, then `MPFB_DATA=<clone>/src/mpfb/data ART_TMP=/tmp python3 art/infected.py [name ...]` and `python3 art/car.py`. `node test/models.js` checks the results.
+Rebuild: `pip install bpy numpy pillow` (Python 3.13), clone `makehumancommunity/mpfb2`, then `MPFB_DATA=<clone>/src/mpfb/data ART_TMP=/tmp python3 art/infected.py [name ...]` `python3 art/car.py`, `art/props.py`, `art/bigprops.py` and `art/materials.py [name ...]`. `node test/models.js` checks the results.
 
 Credits: the base body and morphs are MakeHuman / MPFB assets, released under CC0 (public domain).
 

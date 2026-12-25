@@ -47,6 +47,20 @@ export function setCar(buf) {
 /** One material of the car as a plain mesh; paint shows wherever the bake left it (alpha), rust and dirt elsewhere. */
 const carMesh = (c, paint) => cached('car' + c + (c ? '' : paint), () => { const out = new Float32Array(CAR[c].length * G.STRIDE); CAR[c].forEach((v, i) => { const k = i * G.STRIDE; for (let j = 0; j < 6; j++) out[k + j] = v[j]; for (let j = 0; j < 3; j++) out[k + 6 + j] = c ? v[6 + j] : v[6 + j] * (1 - v[9] + v[9] * paint[j]); }); return out; });
 
+// ---- Blender street props (art/props.py -> models/props.bin + props.json). Class 0 is tinted per prop, 1 keeps its colour, 3 glows.
+let PROPS = null;
+export function setProps(buf, index) {
+  const d = new DataView(buf); PROPS ||= {};
+  for (const [name, [first, count]] of Object.entries(index)) {
+    const cls = [[], [], [], []];
+    for (let i = 0, o = first * 20; i < count; i++, o += 20) cls[d.getUint8(o + 15)].push(d.getFloat32(o, true), d.getFloat32(o + 4, true), d.getFloat32(o + 8, true), d.getInt8(o + 12) / 127, d.getInt8(o + 13) / 127, d.getInt8(o + 14) / 127, d.getUint8(o + 16) / 255, d.getUint8(o + 17) / 255, d.getUint8(o + 18) / 255, d.getUint8(o + 19) / 255);
+    PROPS[name] = cls;
+  }
+  unit().tcache.forEach((v, k, m) => { if (k.startsWith('prop')) m.delete(k); });
+}
+const SHINY = new Set(['barrel', 'lamp', 'trashbag', 'toolbox', 'bucket']);
+const propMesh = (name, c, tint) => cached('prop' + name + c + (c ? '' : tint.map(v => v.toFixed(2))), () => { const v = PROPS[name][c], n = v.length / 10, out = new Float32Array(n * G.STRIDE); for (let i = 0; i < n; i++) { const a = i * 10, k = i * G.STRIDE; for (let j = 0; j < 6; j++) out[k + j] = v[a + j]; for (let j = 0; j < 3; j++) out[k + 6 + j] = c ? v[a + 6 + j] : v[a + 6 + j] * (1 - v[a + 9] + v[a + 9] * tint[j]); } return out; });
+
 export function buildMapMesh(map) {
   const groups = {};
   const out = (mat) => (groups[mat] ||= new FBuf());
@@ -259,6 +273,20 @@ export function buildMapMesh(map) {
     }
   });
 
+  /** Place a Blender prop; false when it hasn't downloaded, so the caller draws its simple version. */
+  const prop = (name, pos, R, tint = [0.5, 0.5, 0.5], scale = [1, 1, 1]) => { const P = PROPS && PROPS[name]; if (!P) return false; for (const c of [0, 1, 3]) if (P[c].length) put(c === 3 ? 'glow' : SHINY.has(name) ? 'carpaint' : 'plain', propMesh(name, c, tint), pos, R, scale); return true; };
+  /** Large set pieces (art/bigprops.py): scaled onto the collision box, repeated along it and stacked when it's longer or taller than one. */
+  const SHINY_MAT = { boat: 'carpaint' };
+  function setPiece(d) {
+    const P = PROPS && PROPS[d.model]; if (!P) return false;
+    const [mw, mh, ml] = d.size, w = d.x1 - d.x0, l = d.z1 - d.z0, h = d.y1 - d.y0, alongX = w > l, L = alongX ? w : l, T = alongX ? l : w, n = Math.max(1, Math.round(L / ml)), st = Math.max(1, Math.round(h / mh)), cx = (d.x0 + d.x1) / 2, cz = (d.z0 + d.z1) / 2;
+    for (let i = 0; i < n; i++) for (let j = 0; j < st; j++) {
+      const u = (i + 0.5) * L / n - L / 2, flip = d.face ? d.face < 0 : hash(cx + i * 3.1, cz + j * 7.7) < 0.5, R = yawR((alongX ? Math.PI / 2 : 0) + (flip ? Math.PI : 0)), pos = [cx + (alongX ? u : 0), d.y0 + j * h / st, cz + (alongX ? 0 : u)], sc = [T / mw, h / st / mh, L / n / ml];
+      const mat = d.model === 'container' && n * st > 1 ? ['blue', 'rust', 'red', 'olive', 'rust'][(i * 2 + j * 3 + (hash(cx, cz) * 5 | 0)) % 5] : d.mat === 'plain' ? SHINY_MAT[d.model] || 'metal' : d.mat, tint = d.tint ? d.tint.map(c => Math.min(2.6, c * (d.model === 'boat' ? 1 : 3.4))) : [1, 1, 1];
+      [mat, 'plain', 'carglass', 'glow'].forEach((m, c) => { if (P[c].length) put(m, propMesh(d.model, c, [1, 1, 1]), pos, R, sc, c ? [1, 1, 1] : tint, 1); });
+    }
+    return true;
+  }
   const treeCache = new Map();
   const DECOR = {
     tree(d) {
@@ -313,6 +341,7 @@ export function buildMapMesh(map) {
     },
     barrel(d) {
       const y = d.y || 0, h = d.h || 0.95, rad = 0.33, mat = d.mat || 'red';
+      if (prop('barrel', [d.x, y, d.z], yawR(hash(d.x, d.z) * 6.28), PAINT[mat] || PAINT.gray, [1, h / 0.95, 1])) return;
       put(mat, U.cyl, [d.x, y + h / 2, d.z], null, [rad, h, rad], [1, 1, 1], 1);
       for (const f of [0.22, 0.78]) put('plain', U.cyl, [d.x, y + h * f, d.z], null, [rad + 0.012, 0.045, rad + 0.012], [0.15, 0.15, 0.16]);
       for (const f of [0.5, 0.36, 0.64]) put('plain', U.cyl, [d.x, y + h * f, d.z], null, [rad + 0.008, 0.02, rad + 0.008], [0.22, 0.22, 0.24]);
@@ -321,6 +350,7 @@ export function buildMapMesh(map) {
     },
     lamp(d) {
       const h = d.h || 5;
+      if (prop('lamp', [d.x, 0, d.z], null, undefined, [1, h / 5, 1])) return;
       put('plain', U.cyl, [d.x, h / 2, d.z], null, [0.07, h, 0.07], [0.12, 0.13, 0.14]);
       put('plain', rbox(0.5, 0.045, 0.1, 0.03), [d.x + 0.45, h, d.z], null, [1, 1, 1], [0.12, 0.13, 0.14]);
       put('glow', rbox(0.18, 0.05, 0.12, 0.04), [d.x + 0.85, h - 0.07, d.z], null, [1, 1, 1], [1, 0.95, 0.8]);
@@ -346,6 +376,7 @@ export function buildMapMesh(map) {
     },
     sphere(d) { put(d.mat || 'plain', U.sphere, [d.x, d.y, d.z], null, [d.r, d.r * (d.sy || 1), d.r], d.tint || [1, 1, 1], d.uv || 1); },
     rbox(d) {
+      if (d.model && setPiece(d)) return;
       const hx = (d.x1 - d.x0) / 2, hy = (d.y1 - d.y0) / 2, hz = (d.z1 - d.z0) / 2;
       put(d.mat || 'plain', rbox(hx, hy, hz, d.r ?? 0.2, CELL), [(d.x0 + d.x1) / 2, (d.y0 + d.y1) / 2, (d.z0 + d.z1) / 2], d.yaw ? yawR(d.yaw) : null, [1, 1, 1], d.tint || [1, 1, 1], d.uv || 0.5);
     },
@@ -395,7 +426,7 @@ export function buildMapMesh(map) {
     },
   };
   for (const d of map.decor || []) { const f = DECOR[d.k]; if (f) f(d); }
-  scatterClutter(map, { put, rbox: (hx, hy, hz, r) => cached(`cb${hx.toFixed(3)},${hy.toFixed(3)},${hz.toFixed(3)},${r.toFixed(3)}`, () => G.genRBox(hx, hy, hz, r, 1e9, true)), frustum, U, boxes, near });
+  scatterClutter(map, { put, prop, rbox: (hx, hy, hz, r) => cached(`cb${hx.toFixed(3)},${hy.toFixed(3)},${hz.toFixed(3)},${r.toFixed(3)}`, () => G.genRBox(hx, hy, hz, r, 1e9, true)), frustum, U, boxes, near });
 
   for (const k of Object.keys(groups)) groups[k] = groups[k].done();
   return groups;

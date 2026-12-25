@@ -457,6 +457,7 @@ export function drawInfectedBody(R, e, t, o = {}) {
   const m = R.character && R.character(e, t, o);                                 // the Blender model, once it has loaded
   if (m) {
     R.texture('plain');
+    if (e.st === 10 && !o.corpse) R.sphere(e.rx, e.ry + 0.012, e.rz, 0.62, 0.006, 0.55, ZBLOOD, 0, 0.75);                   // a Crawler playing dead lies in its own pool, like any corpse
     if (e.st === 8 && !o.corpse) { const [a, b] = m.hands; R.rbox((a[0] + b[0]) / 2, (a[1] + b[1]) / 2 + 0.28, (a[2] + b[2]) / 2, 0.8, 0.62, 0.7, e.ra + 0.4, 0.3, [0.5, 0.48, 0.45], 0.12); }
     if (o.corpse && !o.corpse.fire && t - o.corpse.t0 < 11) R.sphere(e.rx, e.ry + 0.012, e.rz, 0.3 + Math.min(0.45, (t - o.corpse.t0) * 0.12), 0.006, 0.28 + Math.min(0.4, (t - o.corpse.t0) * 0.1), ZBLOOD, 0, 0.75);
     return m.head;

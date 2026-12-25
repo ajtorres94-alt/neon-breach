@@ -17,7 +17,8 @@ export const SURV = {
 /** Infected classes. hp / speed / damage, and how the director treats them.
  *  kind: 'common' (horde), 'special' (playable in Versus), 'boss'. */
 export const INF = {
-  common:  { name: 'Infected', hp: 50,   speed: 6.9, walk: 1.2, dmg: 2,  hitEvery: 0.9, r: 0.32, h: 1.75, reach: 1.15 },
+  common:  { name: 'Infected', hp: 50,   speed: 6.9, walk: 1.2, dmg: 2,  hitEvery: 0.9, r: 0.32, h: 1.75, reach: 1.15,
+             desc: 'One of the horde: run in and claw until your special is ready.' },
   lurker:  { name: 'Lurker',   hp: 250,  speed: 7.6, dmg: 5, hitEvery: 0.5, r: 0.36, h: 1.2, reach: 1.3, kind: 'special',
              ability: 'pounce', cd: 1.6, pinDps: 10, leap: 17, range: 18, color: '#7fb7ff',
              desc: 'Crouch-stalks the team, then leaps on one survivor and pins them. Shove or shoot it off.' },
@@ -30,13 +31,19 @@ export const INF = {
   spitter: { name: 'Spitter',  hp: 120,  speed: 6.4, dmg: 3, hitEvery: 0.6, r: 0.34, h: 1.85, reach: 1.3, kind: 'special',
              ability: 'spit', cd: 18, range: 26, pool: 7, poolR: 2.6, color: '#8cff4a',
              desc: 'Lobs a glob of acid that leaves a burning pool. Breaks up a team holding a corner.' },
+  rammer:  { name: 'Rammer',   hp: 600,  speed: 6.0, dmg: 8, hitEvery: 0.9, r: 0.42, h: 1.95, reach: 1.5, kind: 'special',
+             ability: 'charge', cd: 11, pinDps: 13, range: 20, charge: 14, brace: 0.55, run: 2.2, slam: 15, noShove: true, color: '#ffb074',
+             desc: 'Braces, then charges in a straight line. Carries the first survivor it hits into a wall and pounds them. Too heavy to shove: shoot it.' },
+  crawler: { name: 'Crawler',  hp: 200,  speed: 3.6, dmg: 5, hitEvery: 0.8, r: 0.4, h: 0.55, reach: 1.3, kind: 'special',
+             ability: 'grab', cd: 7, pinDps: 6, range: 2.3, grab: 1.9, color: '#c9b48a',
+             desc: 'Lies among the dead without moving. Grabs a survivor who walks past and holds them on the spot. Check the bodies.' },
   brute:   { name: 'Brute',    hp: 4000, speed: 6.6, dmg: 24, hitEvery: 1.4, r: 0.75, h: 2.5, reach: 2.2, kind: 'boss',
              ability: 'rock', cd: 7, range: 32, rockDmg: 24, color: '#ff7a5a', playable: true,
              desc: 'A walking wall of muscle. Punches survivors across the room and hurls slabs of concrete.' },
   weeper:  { name: 'Weeper',   hp: 1000, speed: 9.5, dmg: 100, hitEvery: 0.8, r: 0.38, h: 1.5, reach: 1.4, kind: 'boss',
              color: '#ffb3c7', desc: 'Sits sobbing in the dark. Startle her and she will tear one survivor down. Leave her alone.' },
 };
-export const SPECIALS = ['lurker', 'tether', 'bloater', 'spitter'];
+export const SPECIALS = ['lurker', 'tether', 'bloater', 'spitter', 'rammer', 'crawler'];
 
 /** Items a survivor carries: one primary, a pistol, one throwable, one medkit, one pills. */
 export const ITEMS = {
@@ -64,7 +71,7 @@ export const DIRECTOR = {
   mobEvery: [55, 95],               // seconds between mobs (scaled by difficulty)
   mobSize: [8, 22],                 // grows from min to max the longer the mob timer has run
   mobBehind: 0.75,                  // share of mobs that come from behind the team
-  specialEvery: [18, 34],           // per-class respawn timer
+  specialEvery: [26, 46],           // per-class respawn timer
   maxSpecials: 3,
   maxCommons: 46,
   wanderDensity: 1 / 7,             // wandering infected per metre of route
@@ -85,4 +92,7 @@ export const SURVIVOR_NAMES = ['Rook', 'Dace', 'Marla', 'Juno', 'Tobin', 'Vee', 
 export const ST = { OK: 0, DOWN: 1, PINNED: 2, DEAD: 3, GHOST: 4, CLOSET: 5 };
 
 /** Ids for the infected kinds in snapshots (compact). */
-export const KIND_IDS = ['common', 'lurker', 'tether', 'bloater', 'spitter', 'brute', 'weeper'];
+export const KIND_IDS = ['common', 'lurker', 'tether', 'bloater', 'spitter', 'brute', 'weeper', 'rammer', 'crawler'];
+
+/** Versus: a player waiting for their next special steers one of the horde in the meantime. */
+export const BODY = { after: 2, minWait: 3, dmg: 4 };

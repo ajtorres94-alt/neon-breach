@@ -4,7 +4,7 @@ import { P, raycast, rayAABB, hitBox, floorAt, norm3, dirFromAngles } from '../s
 import { nearestNode, findPath } from '../shared/nav.js';
 import { getMap } from '../shared/maps.js';
 import { WEAPONS } from '../shared/weapons.js';
-import { SURV, INF, ITEMS, SPECIALS, DIRECTOR, DIFFICULTY, ST, KIND_IDS } from '../shared/outbreak.js';
+import { SURV, INF, ITEMS, SPECIALS, DIRECTOR, DIFFICULTY, ST, KIND_IDS, BODY } from '../shared/outbreak.js';
 import { Director } from './director.js';
 import { buildField, downhill } from './fields.js';
 import { survivorBotThink } from './survivorbots.js';
@@ -74,7 +74,7 @@ export class Outbreak {
   survivorsUp() { return this.survivors().filter(p => p.alive && !p.dead && !p.closet); }
   infectedPlayers() { const out = []; for (const p of this.room.players.values()) if (p.team === 1) out.push(p); return out; }
   infectedHumans() { return this.infectedPlayers().filter(p => !p.bot); }
-  specialsAlive() { let n = 0; for (const e of this.ents) if (INF[e.k].kind === 'special') n++; for (const p of this.infectedPlayers()) if (p.alive && p.cls && INF[p.cls].kind === 'special') n++; return n; }
+  specialsAlive() { let n = 0; for (const e of this.ents) if (INF[e.k].kind === 'special' && e.st !== 'lie') n++; for (const p of this.infectedPlayers()) if (p.alive && p.cls && INF[p.cls].kind === 'special') n++; return n; }
   classTaken(c) { return this.ents.some(e => e.k === c) || this.infectedPlayers().some(p => p.alive && p.cls === c); }
   countCommons() { let n = 0; for (const e of this.ents) if (e.k === 'common') n++; return n; }
   commonsChasing() { let n = 0; for (const e of this.ents) if (e.k === 'common' && e.st !== 'idle') n++; return n; }
@@ -121,7 +121,7 @@ export class Outbreak {
   /** Put a player into the chapter: survivors at the start safe room, infected as ghosts. */
   spawn(p) {
     const room = this.room, t = this.now;
-    Object.assign(p, { down: false, dead: false, closet: null, pinBy: null, pinV: null, use: null, lock: false, bileUntil: 0, int: 0, engagedAt: 0, ghost: false, cls: null, maxFlow: 0, lastShove: 0, pounceUntil: 0, tongueAt: 0, ab: 0 });
+    Object.assign(p, { down: false, dead: false, closet: null, pinBy: null, pinV: null, use: null, lock: false, bileUntil: 0, int: 0, engagedAt: 0, ghost: false, cls: null, maxFlow: 0, lastShove: 0, pounceUntil: 0, tongueAt: 0, ab: 0, charge: null, body: false, bodyAt: t + BODY.after });
     if (p.team === 0) {
       const used = new Set(this.survivors().filter(q => q !== p && q.alive).map(q => q.spawnI));
       const list = this.base.spawns.t0; let i = 0; while (used.has(i) && i < list.length - 1) i++;
@@ -144,7 +144,7 @@ export class Outbreak {
   acceptInput(p) {
     if (p.team === 0) return p.alive && !p.dead && !p.lock && !p.down && !p.pinBy;
     if (p.ghost) return true;
-    return p.alive && !p.pinV;
+    return p.alive && !p.pinV && !p.charge;
   }
   speedCap(p) { if (p.team === 1) return p.ghost ? 14 : p.pounceUntil > this.now ? 22 : (INF[p.cls] ? INF[p.cls].speed * 1.6 : 12); return SURV.run * 1.6; }
 
@@ -200,6 +200,14 @@ export class Outbreak {
   infectedPlayerDied(v, att, wid, head) {
     const room = this.room;
     if (v.pinV) this.release(v.pinV, 'killed');
+    v.charge = null;
+    if (v.body) {                                                              // it was only a borrowed common: the wait for the next special goes on
+      v.body = false; v.alive = false; v.hp = 0; v.bodyAt = this.now + BODY.after;
+      room.emit({ e: 'zd', i: v.id, k: 0, x: r2(v.x), y: r2(v.y), z: r2(v.z), hs: head ? 1 : 0, pl: 1 });
+      if (att && !att.ent && att.team === 0) { att.kills++; att.ck = (att.ck || 0) + 1; }
+      this.director.onInfectedDied(v.x, v.z); return;
+    }
+    v.bodyAt = this.now + BODY.after;
     if (v.cls === 'bloater') this.burst(v);
     v.alive = false; v.hp = 0; v.deaths++; v.respawnAt = this.now + (v.cls === 'brute' ? 20 : 16); v.ghost = false;
     room.emit({ e: 'kill', a: att && !att.ent ? att.id : null, v: v.id, w: wid, hs: !!head, cls: v.cls });
@@ -213,6 +221,7 @@ export class Outbreak {
     if (e.dead) return;
     e.hp -= amt; e.hurtBy = att ? att.id : 0; e.hurtAt = this.now;
     if (e.k === 'weeper' && (e.st === 'sit' || e.st === 'wander')) this.enrage(e, att && !att.ent ? att : null);
+    if (e.k === 'crawler' && e.st === 'lie') { e.st = 'chase'; e.wokeAt = this.now; }
     if (e.k === 'common' && e.st === 'idle') { e.st = 'chase'; e.tgt = att && !att.ent ? att.id : null; }
     if (e.k === 'brute' && att && !att.ent && Math.random() < 0.15) e.tgt = att.id;
     if (att && !att.ent) this.room.emit({ e: 'hit', hs: !!head, kill: e.hp <= 0, z: 1 }, att.id);
@@ -258,13 +267,13 @@ export class Outbreak {
     if (hitBox(this.map.boxes, x, node.y + 0.3, z, I.r, 1.2)) { x = node.x; z = node.z; }
     const e = {
       id: this.nextEnt++, ent: true, k, x, y: node.y, z, vx: 0, vy: 0, vz: 0, yaw: Math.random() * 6.28,
-      hp: I.hp * (k === 'common' ? 1 : this.diff.hp) * (k === 'brute' && this.versus ? 1.5 : 1), st: o.sit ? 'sit' : o.idle ? 'idle' : 'chase', tgt: null,
+      hp: I.hp * (k === 'common' ? 1 : this.diff.hp) * (k === 'brute' && this.versus ? 1.5 : 1), st: o.lie ? 'lie' : o.sit ? 'sit' : o.idle ? 'idle' : 'chase', tgt: null,
       node: node.i, next: -1, losAt: 0, los: false, atkAt: 0, stunUntil: 0, abAt: this.now + rnd(1, 4), delay: this.now + (o.delay || 0),
       jx: (Math.random() - 0.5) * 1.2, jz: (Math.random() - 0.5) * 1.2, born: this.now, rush: !!o.rush, rage: 0, seed: Math.random(),
     };
     e.maxHp = e.hp;
     this.ents.push(e);
-    if (k !== 'common') this.room.emit({ e: 'spawnz', k: KIND_IDS.indexOf(k), x: r2(e.x), z: r2(e.z) });
+    if (k !== 'common' && !o.lie) this.room.emit({ e: 'spawnz', k: KIND_IDS.indexOf(k), x: r2(e.x), z: r2(e.z) });
     return e;
   }
   /** Make room for a mob: the director recycles idle and far-behind commons. */
@@ -336,9 +345,9 @@ export class Outbreak {
     // separation: the horde spreads out instead of stacking on one point
     const C = this.ents;
     for (let i = 0; i < C.length; i++) {
-      const a = C[i]; if (a.delay > t || a.st === 'pin' || a.st === 'air') continue;
+      const a = C[i]; if (a.delay > t || ['pin', 'air', 'lie', 'charge'].includes(a.st)) continue;
       for (let j = i + 1; j < C.length; j++) {
-        const b = C[j]; if (b.delay > t || b.st === 'pin' || b.st === 'air') continue;
+        const b = C[j]; if (b.delay > t || ['pin', 'air', 'lie', 'charge'].includes(b.st)) continue;
         const dx = b.x - a.x, dz = b.z - a.z, dd = dx * dx + dz * dz, min = INF[a.k].r + INF[b.k].r;
         if (dd > min * min || dd < 1e-6 || Math.abs(a.y - b.y) > 1.2) continue;
         const d = Math.sqrt(dd), push = (min - d) * 0.5, ux = dx / d, uz = dz / d;
@@ -523,6 +532,67 @@ export class Outbreak {
     this.projs.push({ id: this.nextEnt++, kind: 'glob', x: o[0], y: o[1], z: o[2], vx: dir[0] * sp, vy: dir[1] * sp + 3, vz: dir[2] * sp, g: 9, owner: a.id, born: this.now });
     this.room.emit({ e: 'spit', i: a.id });
   }
+  // ---- Rammer: brace, charge in a straight line, carry the first survivor hit, slam them into whatever stops it (AI or player)
+  tick_rammer(e, dt, t) {
+    const I = INF.rammer;
+    if (e.charge) return this.chargeTick(e, dt, t);
+    if (e.st === 'pin') return this.pinTick(e, dt, t);
+    const r = this.specialChase(e, dt, t, t >= e.abAt ? 6 : 0);
+    if (!r || t < e.abAt || r.dist < 3.5 || r.dist > I.range || !e.los || r.tgt.pinBy || r.tgt.down || Math.abs(r.tgt.y - e.y) > 0.8) return;
+    if (this.los(e, 0.4, r.tgt, 0.4)) this.charge(e, r.tgt.x - e.x + (r.tgt.vx || 0) * 0.3, r.tgt.z - e.z + (r.tgt.vz || 0) * 0.3);
+  }
+  charge(a, dx, dz) {
+    const I = INF.rammer, d = Math.hypot(dx, dz) || 1, t = this.now;
+    a.charge = { ux: dx / d, uz: dz / d, at: t + I.brace, until: t + I.brace + I.run, hit: new Set() };
+    a.abAt = t + I.cd; a.yaw = Math.atan2(-dx, -dz); if (a.ent) a.st = 'brace';
+    this.room.emit({ e: 'charge', i: a.id });
+  }
+  chargeTick(a, dt, t) {
+    const I = INF.rammer, c = a.charge, b = this.map.boxes;
+    if (t < c.at) return;
+    if (a.ent) a.st = 'charge';
+    a.yaw = Math.atan2(-c.ux, -c.uz);
+    if (a.pinV && (a.pinV.dead || !a.pinV.alive)) { this.release(a.pinV, 'dead'); return; }
+    for (let k = 0; k < 3; k++) {                                              // small steps, so it can't pass through a thin wall
+      const nx = a.x + c.ux * I.charge * dt / 3, nz = a.z + c.uz * I.charge * dt / 3, fy = floorAt(b, nx, nz, a.y + 0.6);
+      if (fy < -50 || hitBox(b, nx, a.y + 0.6, nz, I.r, 1.2)) return this.endCharge(a, true);
+      a.x = nx; a.z = nz; a.y = fy >= a.y - 0.05 ? fy : Math.max(fy, a.y - 9 * dt / 3);
+    }
+    for (const s of this.survivorsUp()) {
+      if (c.hit.has(s) || s === a.pinV || Math.hypot(s.x - a.x, s.z - a.z) > 1.15 || Math.abs(s.y - a.y) > 1.3) continue;
+      c.hit.add(s);
+      if (!a.pinV && !s.pinBy && !s.down && this.pin(s, a, 'carry')) { this.damagePlayer(s, 8, a, 'rammer', false); continue; }
+      if (s.pinBy) continue;
+      this.damagePlayer(s, 6, a, 'rammer', false);
+      const side = ((s.x - a.x) * -c.uz + (s.z - a.z) * c.ux) > 0 ? 1 : -1;
+      if (!s.down && !s.dead) this.room.send(s, { t: 'kb', vx: r2(-c.uz * side * 7 + c.ux * 3), vy: 4, vz: r2(c.ux * side * 7 + c.uz * 3) });
+    }
+    for (const e of this.ents) if (e.k === 'common' && Math.hypot(e.x - a.x, e.z - a.z) < 1.2) { e.st = 'stun'; e.stunUntil = t + 0.6; e.vx = (e.x - a.x) * 6; e.vz = (e.z - a.z) * 6; }
+    const v = a.pinV; if (v) { const vx = a.x + c.ux * 0.6, vz = a.z + c.uz * 0.6, free = !hitBox(b, vx, a.y + 0.6, vz, 0.25, 1); v.x = free ? vx : a.x; v.z = free ? vz : a.z; v.y = a.y; }
+    if (t > c.until) this.endCharge(a, false);
+  }
+  endCharge(a, wall) {
+    const v = a.pinV; a.charge = null;
+    if (v) { a.pinMode = 'pummel'; if (a.ent) a.st = 'pin'; if (wall) this.damagePlayer(v, INF.rammer.slam, a, 'rammer', false); }
+    else { if (a.ent) a.st = wall ? 'stun' : 'chase'; if (wall) { a.stunUntil = this.now + 1.4; a.vx = a.vz = 0; } }
+    if (!a.ent) this.room.send(a, { t: 'tp', x: a.x, y: a.y, z: a.z });
+    if (wall) this.room.emit({ e: 'slam', i: a.id, x: r2(a.x), y: r2(a.y + 1), z: r2(a.z) });
+  }
+  // ---- Crawler: a corpse until someone walks past; then it drags itself after them, and plays dead again once nobody is looking
+  tick_crawler(e, dt, t) {
+    const I = INF.crawler;
+    if (e.st === 'pin') return this.pinTick(e, dt, t);
+    if (e.st === 'lie') {
+      for (const p of this.survivorsUp()) if (!p.pinBy && !p.down && Math.hypot(p.x - e.x, p.z - e.z) < I.grab && Math.abs(p.y - e.y) < 0.9 && this.los(e, 0.35, p, 0.6)) { this.grab(e, p); return; }
+      if (this.teamFlow && this.teamFlow.min > this.base.flow[e.node] + 14 && Math.random() < 0.02 && !this.visibleToSurvivors(e.x, e.y, e.z)) this.ents.splice(this.ents.indexOf(e), 1);      // the team is past it: recycled
+      return;
+    }
+    const r = this.specialChase(e, dt, t);
+    if (!r) return;
+    if (t >= e.abAt && r.dist < I.grab && !r.tgt.pinBy && !r.tgt.down && Math.abs(r.tgt.y - e.y) < 0.9) return this.grab(e, r.tgt);
+    if (t - (e.wokeAt || e.born) > 8 && r.dist > 6 && !this.visibleToSurvivors(e.x, e.y, e.z)) { e.st = 'lie'; e.vx = e.vz = 0; }
+  }
+  grab(a, v) { a.abAt = this.now + INF.crawler.cd; a.wokeAt = this.now; a.yaw = Math.atan2(-(v.x - a.x), -(v.z - a.z)); this.pin(v, a, 'grab'); }
   tick_brute(e, dt, t) {
     const I = INF.brute;
     if (e.st === 'throw') { if (t >= e.throwAt) { const tg = this.room.players.get(e.tgt); if (tg) this.rock(e, tg); e.st = 'chase'; } return; }
@@ -613,9 +683,9 @@ export class Outbreak {
   }
   release(victim, why) {
     const a = victim.pinBy; if (!a) return;
-    victim.pinBy = null; a.pinV = null;
-    if (a.ent) { a.st = 'stun'; a.stunUntil = this.now + (why === 'shove' ? 1.6 : 0.6); a.vx = 0; a.vz = 0; if (a.k === 'tether') a.abAt = this.now + INF.tether.cd; if (a.k === 'lurker') a.abAt = this.now + INF.lurker.cd + 1; }
-    else { a.abAt = this.now + (a.cls === 'tether' ? INF.tether.cd : INF.lurker.cd + 0.5); if (why === 'shove') a.stunUntil = this.now + 1.2; this.room.send(a, { t: 'tp', x: a.x, y: a.y, z: a.z }); }
+    victim.pinBy = null; a.pinV = null; a.charge = null; const cd = (INF[a.ent ? a.k : a.cls] || {}).cd || 1; if (a.k === 'crawler') a.wokeAt = this.now;
+    if (a.ent) { a.st = 'stun'; a.stunUntil = this.now + (why === 'shove' ? 1.6 : 0.6); a.vx = 0; a.vz = 0; a.abAt = this.now + cd + (a.k === 'lurker' ? 1 : 0); }
+    else { a.abAt = this.now + cd + (a.cls === 'lurker' ? 0.5 : 0); if (why === 'shove') a.stunUntil = this.now + 1.2; this.room.send(a, { t: 'tp', x: a.x, y: a.y, z: a.z }); }
     this.room.emit({ e: 'unpin', v: victim.id, a: a.id, why });
   }
   /** Called per tick for whoever is pinning someone (entity or player). */
@@ -625,6 +695,10 @@ export class Outbreak {
     const kind = a.ent ? a.k : a.cls, I = INF[kind];
     if (a.pinMode === 'pounce') {
       a.x = v.x; a.z = v.z; a.y = v.y + 0.15; if (!a.ent) a.lockPos = true;
+      this.damagePlayer(v, I.pinDps * dt, a, kind, false);
+    } else if (a.pinMode === 'carry' || a.pinMode === 'pummel') {   // slammed: pounded into the ground until the Rammer is dead
+      a.pinMode = 'pummel'; this.damagePlayer(v, I.pinDps * dt, a, kind, false);
+    } else if (a.pinMode === 'grab') {       // held by the ankle, on the spot
       this.damagePlayer(v, I.pinDps * dt, a, kind, false);
     } else {   // tongue: drag the victim towards the Tether, then choke
       const dx = a.x - v.x, dz = a.z - v.z, d = Math.hypot(dx, dz);
@@ -648,22 +722,24 @@ export class Outbreak {
     p.lastShove = t;
     const fx = -Math.sin(p.yaw), fz = -Math.cos(p.yaw), R = SURV.shoveRange; let hit = false;
     const inCone = (x, z, y) => { const dx = x - p.x, dz = z - p.z, d = Math.hypot(dx, dz); return d < R && Math.abs(y - p.y) < 1.5 && (d < 0.4 || (dx * fx + dz * fz) / d > 0.35); };
-    for (const q of this.survivors()) if (q !== p && q.pinBy && (inCone(q.x, q.z, q.y) || inCone(q.pinBy.x, q.pinBy.z, q.pinBy.y))) { this.release(q, 'shove'); hit = true; }
+    for (const q of this.survivors()) if (q !== p && q.pinBy && !(INF[q.pinBy.ent ? q.pinBy.k : q.pinBy.cls] || {}).noShove && (inCone(q.x, q.z, q.y) || inCone(q.pinBy.x, q.pinBy.z, q.pinBy.y))) { this.release(q, 'shove'); hit = true; }
     for (const e of this.ents) {
       if (!inCone(e.x, e.z, e.y)) continue;
       if (e.k === 'brute' || e.k === 'weeper' && e.st !== 'sit') continue;
       if (e.k === 'weeper') { this.enrage(e, p); continue; }
-      if (e.st === 'pin') continue;
+      if (['pin', 'charge', 'brace'].includes(e.st)) continue;
+      if (e.st === 'lie') e.wokeAt = t;
       e.st = 'stun'; e.stunUntil = t + SURV.shoveStun * (e.k === 'common' ? 1 : 0.7);
       e.vx = fx * 4.5; e.vz = fz * 4.5; hit = true;
       if (e.k === 'common') this.damageEnt(e, 6, p, 'shove');
     }
-    for (const q of this.infectedPlayers()) if (q.alive && !q.ghost && q.cls !== 'brute' && inCone(q.x, q.z, q.y)) { q.stunUntil = t + 1; this.room.send(q, { t: 'kb', vx: r2(fx * 6), vy: 2, vz: r2(fz * 6) }); hit = true; }
+    for (const q of this.infectedPlayers()) if (q.alive && !q.ghost && q.cls !== 'brute' && !q.charge && !(q.pinV && q.cls === 'rammer') && inCone(q.x, q.z, q.y)) { q.stunUntil = t + 1; this.room.send(q, { t: 'kb', vx: r2(fx * 6), vy: 2, vz: r2(fz * 6) }); hit = true; }
     this.room.emit({ e: 'shove', id: p.id, hit: hit ? 1 : 0 });
   }
 
   /** Use key: revive, pick up, open a closet, start a crescendo / the finale. h = held (1) or released (0). */
   onUse(p, h) {
+    if (p.team === 1) { if (h && p.body && p.alive && this.now >= p.respawnAt) this.leaveBody(p); return; }
     if (!h) { if (p.use && (p.use.kind === 'revive')) this.endUse(p, false); return; }
     if (!p.alive || p.down || p.pinBy || p.team !== 0) return;
     const t = this.now;
@@ -792,6 +868,22 @@ export class Outbreak {
     if (n) { p.x = n.x; p.y = n.y; p.z = n.z; }
     this.room.send(p, { t: 'ghost', cls: p.cls, x: p.x, y: p.y, z: p.z });
   }
+  /** While a Versus player waits for their next special they steer one of the horde: the common closest to the action, or a new one out of sight. */
+  possess(p) {
+    const near = (e) => { let d = Infinity; for (const s of this.survivorsUp()) d = Math.min(d, Math.hypot(s.x - e.x, s.z - e.z)); return d; };
+    let e = this.ents.filter(q => q.k === 'common' && !q.dead && q.delay <= this.now && q.st !== 'stun').map(q => [near(q), q]).filter(q => q[0] > 5 && q[0] < 60).sort((a, b) => a[0] - b[0]).map(q => q[1])[0];
+    if (!e) { const n = this.director.spawnAnywhere('any', { min: 14, max: 40 }); if (!n) return false; e = this.spawnInfected('common', n); }
+    this.ents.splice(this.ents.indexOf(e), 1);
+    Object.assign(p, { cls: 'common', body: true, ghost: false, alive: true, hp: e.hp, x: e.x, y: e.y, z: e.z, yaw: e.yaw, stunUntil: 0, clawAt: 0, pounceUntil: 0, charge: null });
+    this.room.send(p, { t: 'materialized', cls: 'common', hp: p.hp, x: p.x, y: p.y, z: p.z, a: r2(p.yaw), body: 1 });
+    return true;
+  }
+  /** Special ready: hand the common back to the horde and pick up a ghost. */
+  leaveBody(p) {
+    const n = this.node(p.x, p.y, p.z);
+    if (n) { const e = this.spawnInfected('common', n); Object.assign(e, { x: p.x, y: p.y, z: p.z, yaw: p.yaw, hp: p.hp }); }
+    p.body = false; this.makeGhost(p);
+  }
   materialize(p) {
     if (!p.ghost || this.room.phase !== 'play' || !this.director.started) return;
     const ok = this.canMaterialize(p);
@@ -815,7 +907,7 @@ export class Outbreak {
     for (const s of this.survivorsUp()) { const dx = s.x - p.x, dz = s.z - p.z, d = Math.hypot(dx, dz); if (d < bd && (d < 0.5 || (dx * fx + dz * fz) / d > 0.4) && Math.abs(s.y - p.y) < 1.8) { bd = d; best = s; } }
     this.room.emit({ e: 'claw', i: p.id });
     if (!best) return;
-    if (p.cls === 'brute') this.punch(p, best); else this.damagePlayer(best, I.dmg, p, p.cls, false);
+    if (p.cls === 'brute') this.punch(p, best); else this.damagePlayer(best, p.body ? BODY.dmg : I.dmg, p, p.cls, false);
   }
   /** Secondary: the class ability, aimed with dir. */
   ability(p, dir) {
@@ -833,13 +925,24 @@ export class Outbreak {
     } else if (c === 'bloater') this.vomit(p, Math.atan2(-dir[0], -dir[2]));
     else if (c === 'spitter') this.spitDir(p, dir);
     else if (c === 'brute') { p.abAt = t + I.cd; this.rockDir(p, dir); }
+    else if (c === 'rammer') { if (Math.hypot(dir[0], dir[2]) > 0.1) this.charge(p, dir[0], dir[2]); }
+    else if (c === 'crawler') {
+      let v = null, bd = I.range; for (const s of this.survivorsUp()) { const d = Math.hypot(s.x - p.x, s.z - p.z); if (d < bd && !s.pinBy && !s.down && Math.abs(s.y - p.y) < 1 && this.los(p, 0.35, s, 0.6)) { bd = d; v = s; } }
+      if (v) this.grab(p, v); else p.abAt = t + 1;
+    }
   }
   tickInfectedPlayers(dt, t) {
     for (const p of this.infectedPlayers()) {
       if (p.bot) continue;
-      if (!p.alive && !p.ghost && t >= p.respawnAt && this.director.started && this.versus) this.makeGhost(p);
+      if (!p.alive && !p.ghost && this.director.started && this.versus) {
+        if (t >= p.respawnAt) this.makeGhost(p);
+        else if (t >= p.bodyAt && p.respawnAt - t > BODY.minWait) { p.bodyAt = t + 1; this.possess(p); }
+      }
       if (!p.alive) continue;
-      if (p.pinV) this.pinTick(p, dt, t);
+      if (Math.hypot(p.x - (p.lx0 ?? p.x), p.z - (p.lz0 ?? p.z)) > 0.02 || p.cls !== 'crawler' || p.pinV) p.movedAt = t;
+      p.lx0 = p.x; p.lz0 = p.z; p.lying = p.cls === 'crawler' && t - (p.movedAt || 0) > 0.5;      // a Crawler that keeps still looks dead
+      if (p.charge) this.chargeTick(p, dt, t);
+      else if (p.pinV) this.pinTick(p, dt, t);
       // a pouncing Lurker pins whoever it lands on
       if (p.cls === 'lurker' && p.pounceUntil > t && !p.pinV) {
         for (const s of this.survivorsUp()) if (!s.pinBy && Math.hypot(s.x - p.x, s.z - p.z) < 1.3 && Math.abs(s.y + 0.6 - p.y) < 1.5) { this.pin(s, p, 'pounce'); p.pounceUntil = 0; break; }
@@ -849,10 +952,10 @@ export class Outbreak {
   }
   /** Give a boss to a player in Versus (the director decides when). */
   offerBrute(node) {
-    const cand = this.infectedHumans().filter(p => !p.alive || p.ghost);
+    const cand = this.infectedHumans().filter(p => !p.alive || p.ghost || p.body);
     const p = cand[0] || this.infectedHumans().find(q => !q.pinV);
     if (!p) return false;
-    p.cls = 'brute'; p.ghost = false; p.alive = true; p.hp = INF.brute.hp * 1.5; p.x = node.x; p.y = node.y; p.z = node.z; p.abAt = this.now + 3;
+    p.cls = 'brute'; p.body = false; p.charge = null; p.ghost = false; p.alive = true; p.hp = INF.brute.hp * 1.5; p.x = node.x; p.y = node.y; p.z = node.z; p.abAt = this.now + 3;
     this.room.send(p, { t: 'materialized', cls: 'brute', hp: p.hp, x: p.x, y: p.y, z: p.z, forced: 1 });
     this.room.emit({ e: 'brute' });
     return true;
@@ -1022,9 +1125,9 @@ export class Outbreak {
   // ---------------------------------------------------------------- snapshot
   playerExtra(p, t) {
     const st = p.dead ? ST.DEAD : p.closet ? ST.CLOSET : p.ghost ? ST.GHOST : p.pinBy ? ST.PINNED : p.down ? ST.DOWN : ST.OK;
-    const o = { st, tp: Math.round(p.tmp || 0), dn: p.downs || 0, dh: Math.round(p.downHp || 0), lk: (p.lock || p.down || p.pinBy || (p.team === 1 && p.pinV)) ? 1 : 0 };
+    const o = { st, tp: Math.round(p.tmp || 0), dn: p.downs || 0, dh: Math.round(p.downHp || 0), lk: (p.lock || p.down || p.pinBy || (p.team === 1 && (p.pinV || p.charge))) ? 1 : 0 };
     if (p.team === 0) { o.it = (p.kit ? 'k' : '') + (p.pills ? 'p' : '') + (p.thr ? p.thr[0] : ''); if (p.bileUntil > t) o.bl = 1; if (p.use) { o.u = Math.round(Math.min(1, (t - p.use.start) / p.use.dur) * 100); o.uk = p.use.kind === 'heal' ? 'h' : 'r'; o.ut = p.use.tgt.id; } if (p.pinBy) o.pb = p.pinBy.id; }
-    else { o.cl = p.cls ? KIND_IDS.indexOf(p.cls) : -1; if (p.pinV) o.pv = p.pinV.id; o.ab = Math.max(0, Math.ceil((p.abAt || 0) - t)); if (!p.alive && !p.ghost) o.rs = Math.max(0, Math.ceil(p.respawnAt - t)); }
+    else { o.cl = p.cls ? KIND_IDS.indexOf(p.cls) : -1; if (p.pinV) o.pv = p.pinV.id; o.ab = Math.max(0, Math.ceil((p.abAt || 0) - t)); if (p.body) o.bd = 1; if (p.lying) o.li = 1; if (p.charge) o.ch = t < p.charge.at ? 1 : 2; if (p.body || !p.alive && !p.ghost) o.rs = Math.max(0, Math.ceil(p.respawnAt - t)); }
     o.ck = p.ck || 0; o.sk = p.sk || 0;
     return o;
   }
@@ -1047,6 +1150,6 @@ export class Outbreak {
 function stCode(e) {
   switch (e.st) {
     case 'idle': return 0; case 'chase': return 1; case 'attack': return 2; case 'stun': return 3; case 'air': return 4; case 'pin': return 5;
-    case 'sit': return 6; case 'rage': return 7; case 'throw': return 8; case 'flee': return 9; default: return 1;
+    case 'sit': return 6; case 'rage': return 7; case 'throw': return 8; case 'flee': return 9; case 'lie': return 10; case 'charge': return 11; case 'brace': return 12; default: return 1;
   }
 }

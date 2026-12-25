@@ -21,6 +21,8 @@ def ash(p, c, emit, J, mouth, hs, sst, fbm, lerp):
 
 back = lambda p, J: (p[:, 1] > J['chest'][1] - 0.12) & (p[:, 1] < J['head'][1]) & (np.abs(p[:, 0]) < 0.24) & (p[:, 2] > -0.02)
 belly = lambda p, J: (p[:, 1] > J['pelvis'][1] - 0.05) & (p[:, 1] < J['chest'][1] + 0.18) & (np.abs(p[:, 0]) < 0.42)
+brow = lambda p, J: (p[:, 1] > J['eyeL'][1] + 0.035) & (p[:, 2] < J['head'][2] + 0.01)
+shoulders = lambda p, J: (p[:, 1] > J['uaL'][1] - 0.03) & (p[:, 1] < J['neck'][1] - 0.01) & (np.abs(p[:, 0]) > 0.1) & (np.abs(p[:, 0]) < abs(J['uaL'][0]) + 0.12)
 hulk = {**both('arms/@-upperarm-muscle-incr', 1.6), **both('arms/@-upperarm-shoulder-muscle-incr', 1.6), **both('arms/@-lowerarm-muscle-incr', 1.7), **both('arms/@-lowerarm-scale-depth-incr', 1.2), **both('arms/@-lowerarm-scale-vert-incr', 1.0),
         **both('hands/@-hand-scale-incr', 1.6), 'torso/torso-vshape-incr': 1.5, 'torso/torso-muscle-dorsi-incr': 1.5, 'torso/torso-muscle-pectoral-incr': 1.4, 'torso/measure-shoulder-dist-incr': 1.6, 'torso/torso-scale-depth-incr': 1.2,
         'neck/neck-scale-horiz-incr': 1.4, 'neck/neck-scale-depth-incr': 1.4, 'neck/neck-scale-vert-decr': 1.2, 'chin/chin-width-incr': 1.0, 'chin/chin-prognathism-incr': 0.8, 'head/head-scale-horiz-decr': 0.5, 'head/head-scale-vert-decr': 0.6, 'head/head-scale-depth-decr': 0.4}
@@ -32,23 +34,27 @@ SPECS = {
     'common_c': dict(seed=14, height=1.79, morphs={**macro('male', -0.2, 0.75, age='old'), **snarl(1.1), **both('eyes/@-eye-bag-incr', 1.0)}, skin=(0.58, 0.54, 0.5), hair='short', shirt=dict(sleeve=0.9, placket=True, hem=0.03), wounds=4),
     'common_d': dict(seed=21, height=1.83, morphs={**macro('male', 0.35, -0.7, race='african'), **snarl(1.0), **gaunt(1.0)}, skin=(0.4, 0.36, 0.32), hair=None, shirt=dict(sleeve=0.2, stripes=True, hem=0.08), wounds=8, rag=0.08, slashes=4),
     # ---- specials
-    'lurker': dict(seed=31, height=1.76, morphs={**macro('male', 0.65, -0.95), **snarl(1.15), **gaunt(1.3), **long_fingers(1.4), 'measure-none': 0}, skin=(0.6, 0.57, 0.55), hair=None, shirt=None, pants=dict(hem=0.16), boots=False, wounds=6, veins=1.0, rag=0.1,
+    'lurker': dict(poly=2.1, seed=31, height=1.76, morphs={**macro('male', 0.65, -0.95), **snarl(1.15), **gaunt(1.3), **long_fingers(1.4), 'measure-none': 0}, skin=(0.6, 0.57, 0.55), hair=None, shirt=None, pants=dict(hem=0.16), boots=False, wounds=6, veins=1.0, rag=0.1,
                    curl=(0.3, 0.45, 0.4), eyeglow=(1.0, 0.86, 0.35), paint_skin=ash, gore=0.5, budget=dict(body=5200)),
-    'tether': dict(seed=37, height=2.06, morphs={**macro('male', -0.5, -0.9, height=0.8), **snarl(1.2), **gaunt(1.4), 'arms/measure-lowerarm-length-incr': 1.3, 'arms/measure-upperarm-length-incr': 0.9, 'neck/neck-scale-vert-incr': 1.6, **long_fingers(0.8)}, skin=(0.5, 0.55, 0.42), hair=None,
+    'tether': dict(poly=2.1, seed=37, height=2.06, morphs={**macro('male', -0.5, -0.9, height=0.8), **snarl(1.2), **gaunt(1.4), 'arms/measure-lowerarm-length-incr': 1.3, 'arms/measure-upperarm-length-incr': 0.9, 'neck/neck-scale-vert-incr': 1.6, **long_fingers(0.8)}, skin=(0.5, 0.55, 0.42), hair=None,
                    shirt=dict(sleeve=0.3, hem=0.04), wounds=4, lumps=[('body', 9, 0.025, 0.05, back), ('shirt', 12, 0.03, 0.065, back)], lump_col=(0.56, 0.58, 0.3), eyeglow=(0.95, 0.85, 0.3), gore=0.5),
-    'bloater': dict(seed=43, height=1.86, bulk=1.24, morphs={**macro('male', -0.6, 1.35), **snarl(0.8), 'stomach/stomach-pregnant-incr': 1.5, 'neck/neck-double-incr': 1.6, 'torso/torso-scale-depth-incr': 1.3, 'torso/torso-scale-horiz-incr': 1.3, 'hip/hip-scale-horiz-incr': 0.8, 'head/head-fat-incr': 1.2, **both('cheek/@-cheek-volume-incr', 1.2)},
+    'bloater': dict(poly=2.1, seed=43, height=1.86, bulk=1.24, morphs={**macro('male', -0.6, 1.35), **snarl(0.8), 'stomach/stomach-pregnant-incr': 1.5, 'neck/neck-double-incr': 1.6, 'torso/torso-scale-depth-incr': 1.3, 'torso/torso-scale-horiz-incr': 1.3, 'hip/hip-scale-horiz-incr': 0.8, 'head/head-fat-incr': 1.2, **both('cheek/@-cheek-volume-incr', 1.2)},
                     skin=(0.64, 0.58, 0.4), hair=None, shirt=dict(sleeve=0.3, hem=0.2, ease=0.008, grow=0.03), wounds=3, lumps=[('body', 14, 0.025, 0.06, belly), ('shirt', 12, 0.03, 0.065, belly)], lump_col=(0.72, 0.6, 0.24), lump_glow=0.12, eyeglow=(0.95, 0.8, 0.3), gore=0.4, budget=dict(body=4200, shirt=1800)),
-    'spitter': dict(seed=47, height=1.87, morphs={**macro('female', -0.4, -0.95), **snarl(1.35), **gaunt(1.5), 'neck/neck-scale-vert-incr': 1.5, 'chin/chin-jaw-drop-incr': 1.4, **long_fingers(0.9)}, skin=(0.5, 0.55, 0.43), hair='long', part=0.066, shirt=dict(sleeve=0.25, hem=0.12), wounds=4,
+    'spitter': dict(poly=2.1, seed=47, height=1.87, morphs={**macro('female', -0.4, -0.95), **snarl(1.35), **gaunt(1.5), 'neck/neck-scale-vert-incr': 1.5, 'chin/chin-jaw-drop-incr': 1.4, **long_fingers(0.9)}, skin=(0.5, 0.55, 0.43), hair='long', part=0.066, shirt=dict(sleeve=0.25, hem=0.12), wounds=4,
                     glow=(0.5, 1.0, 0.2), eyeglow=(0.6, 1.0, 0.25), iris=(0.6, 1.0, 0.25), paint_skin=acid, bite=False, gore=0.2, rag=0.09),
-    'brute': dict(seed=53, height=2.5, bulk=1.42, morphs={**macro('male', 1.0, 0.15), **snarl(1.2), **hulk}, skin=(0.6, 0.48, 0.42), hair=None, shirt=None, pants=dict(hem=0.2), boots=False, wounds=9, veins=1.6, rag=0.1, eyeglow=(1.0, 0.2, 0.12), curl=(0.7, 0.9, 0.6), gore=0.6, budget=dict(body=6200)),
-    'weeper': dict(seed=59, height=1.66, morphs={**macro('female', -0.6, -1.0), **snarl(0.5), **gaunt(1.3), **long_fingers(2.2)}, skin=(0.8, 0.79, 0.82), hair='long', shirt=dict(sleeve=0.5, hem=0.03), dress=True, pants=False, boots=False, wounds=1, bite=False, veins=1.2, slashes=1,
+    'rammer': dict(seed=71, height=1.98, bulk=1.2, poly=2.1, morphs={**macro('male', 1.0, 0.3), **snarl(1.2), **both('arms/@-upperarm-shoulder-muscle-incr', 1.5), **both('arms/@-upperarm-muscle-incr', 1.1), 'torso/torso-vshape-incr': 1.2, 'torso/torso-muscle-dorsi-incr': 1.4, 'neck/neck-scale-horiz-incr': 1.5, 'neck/neck-scale-depth-incr': 1.4, 'neck/neck-scale-vert-decr': 0.8,
+                   'chin/chin-width-incr': 1.0, 'chin/chin-prognathism-incr': 0.9, 'head/head-scale-vert-decr': 0.3}, skin=(0.6, 0.45, 0.38), hair=None, shirt=dict(sleeve=0.1, hem=0.05), wounds=8, veins=1.5, slashes=5, rag=0.09, gore=0.7, eyeglow=(1.0, 0.55, 0.2), curl=(0.7, 0.9, 0.6),
+                   lump_h=0.2, lumps=[('body', 6, 0.022, 0.04, brow), ('body', 16, 0.03, 0.075, shoulders), ('shirt', 10, 0.03, 0.06, shoulders)], lump_col=(0.5, 0.42, 0.33)),
+    'crawler': dict(seed=77, height=1.76, poly=2.1, morphs={**macro('male', -0.3, -0.75), **snarl(0.9), **gaunt(1.4), **long_fingers(1.0)}, skin=(0.52, 0.52, 0.47), hair='short', shirt=dict(sleeve=0.6, hem=0.1), pants=dict(hem=0.12), boots=False, wounds=15, slashes=9, rag=0.13, gore=1.0, curl=(0.35, 0.5, 0.4)),
+    'brute': dict(poly=2.1, seed=53, height=2.5, bulk=1.42, morphs={**macro('male', 1.0, 0.15), **snarl(1.2), **hulk}, skin=(0.6, 0.48, 0.42), hair=None, shirt=None, pants=dict(hem=0.2), boots=False, wounds=9, veins=1.6, rag=0.1, eyeglow=(1.0, 0.2, 0.12), curl=(0.7, 0.9, 0.6), gore=0.6, budget=dict(body=6200)),
+    'weeper': dict(poly=2.1, seed=59, height=1.66, morphs={**macro('female', -0.6, -1.0), **snarl(0.5), **gaunt(1.3), **long_fingers(2.2)}, skin=(0.8, 0.79, 0.82), hair='long', shirt=dict(sleeve=0.5, hem=0.03), dress=True, pants=False, boots=False, wounds=1, bite=False, veins=1.2, slashes=1,
                    part=0.036, curl=(0.25, 0.4, 0.35), eyeglow=(1.0, 0.5, 0.35), gore=0.25),
 }
 for s in SPECS.values(): s['morphs'].pop('measure-none', None)
 
 # ---- the six playable survivors (names match OPERATORS in client/settings.js); hands are left off, the game draws them on the gun
 def stern(k=1.0): return {U + 'eyebrows-left-down': 0.35 * k, U + 'eyebrows-right-down': 0.35 * k}
-def survivor(**k): return dict(wounds=0, bite=False, rag=0.004, slashes=0, veins=0, gore=0, boot=0.15, pants=dict(hem=0.09, grow=0.06), shirt=dict(sleeve=0.97, hem=0.0, grow=0.05), budget=dict(body=3600, shirt=1300, pants=1300, boots=520)) | k
+def survivor(**k): return dict(poly=2.0, wounds=0, bite=False, rag=0.004, slashes=0, veins=0, gore=0, boot=0.15, pants=dict(hem=0.09, grow=0.06), shirt=dict(sleeve=0.97, hem=0.0, grow=0.05), budget=dict(body=3600, shirt=1300, pants=1300, boots=520)) | k
 SURVIVORS = {
     'op_viper': survivor(seed=61, height=1.80, morphs={**macro('male', 0.5, -0.1), **stern(1.4)}, skin=(0.78, 0.6, 0.48), hair=None, haircol=(0.1, 0.07, 0.05), iris=(0.3, 0.42, 0.5), mask=True, camo='urban', bootcol=(0.45, 0.5, 0.6),
                          kit=dict(col=(0.13, 0.135, 0.15), web=(0.1, 0.1, 0.115), packh=0.3, headset=True)),
@@ -60,6 +66,6 @@ SURVIVORS = {
                            kit=dict(col=(0.34, 0.27, 0.17), web=(0.25, 0.2, 0.13), tail=True, hat='cap', hatcol=(0.3, 0.25, 0.16), headset=True, packh=0.32)),
     'op_orchid': survivor(seed=65, height=1.70, morphs={**macro('female', 0.35, -0.2, race='asian'), **stern(0.8)}, skin=(0.76, 0.58, 0.45), hair='short', haircol=(0.09, 0.06, 0.05), iris=(0.17, 0.1, 0.06), camo='multi',
                           kit=dict(col=(0.22, 0.23, 0.18), web=(0.16, 0.17, 0.14), tail=True, hat='beanie', hatcol=(0.13, 0.15, 0.18))),
-    'op_slate': survivor(seed=66, height=1.83, morphs={**macro('male', 0.3, -0.2, race='african'), **stern()}, skin=(0.4, 0.28, 0.21), hair='short', haircol=(0.05, 0.045, 0.045), iris=(0.14, 0.09, 0.05), cloth=(0.085, 0.09, 0.115), boot=0.05, bootcol=(0.3, 0.32, 0.4), pants=dict(hem=0.0, grow=0.04),
+    'op_slate': survivor(poly=2.7, seed=66, height=1.83, morphs={**macro('male', 0.3, -0.2, race='african'), **stern()}, skin=(0.4, 0.28, 0.21), hair='short', haircol=(0.05, 0.045, 0.045), iris=(0.14, 0.09, 0.05), cloth=(0.085, 0.09, 0.115), boot=0.05, bootcol=(0.3, 0.32, 0.4), pants=dict(hem=0.0, grow=0.04),
                          shirt=dict(sleeve=0.93, hem=-0.05, grow=0.03, ease=0.026), kit=dict(suit=True, shades=True)),
 }

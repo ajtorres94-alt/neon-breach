@@ -23,8 +23,8 @@ function scan(ob, p, t) {
     if (raycast(ob.map.boxes, eye, [dir[0] / L, dir[1] / L, dir[2] / L], L - 0.3)) return;
     out.push({ a, k, d, hy });
   };
-  for (const e of ob.ents) { if (e.delay > t || e.dead) continue; if (e.k === 'weeper' && e.st === 'sit') continue; if (e.k === 'common' && e.st === 'idle' && Math.hypot(e.x - p.x, e.z - p.z) > 7) continue; consider(e, e.k, e.k === 'brute' ? 1.5 : e.k === 'common' ? 1.35 : 1.1); }
-  for (const q of ob.infectedPlayers()) if (q.alive && !q.ghost) consider(q, q.cls, q.cls === 'brute' ? 1.5 : 1.0);
+  for (const e of ob.ents) { if (e.delay > t || e.dead) continue; if (e.k === 'weeper' && e.st === 'sit') continue; if (e.st === 'lie' && !((e.seed * 97 + p.id * 0.37) % 1 < 0.35 && Math.hypot(e.x - p.x, e.z - p.z) < 5)) continue; if (e.k === 'common' && e.st === 'idle' && Math.hypot(e.x - p.x, e.z - p.z) > 7) continue; consider(e, e.k, e.k === 'brute' ? 1.5 : e.k === 'common' ? 1.35 : e.k === 'crawler' ? 0.28 : 1.1); }
+  for (const q of ob.infectedPlayers()) if (q.alive && !q.ghost && !q.lying) consider(q, q.cls, q.cls === 'brute' ? 1.5 : q.cls === 'crawler' ? 0.28 : 1.0);
   out.sort((a, b) => a.d - b.d);
   return out;
 }

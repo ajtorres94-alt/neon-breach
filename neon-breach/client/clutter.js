@@ -22,6 +22,18 @@ const PROFILES = {
                wall: { poster: 8, vent: 8, lamp: 6, ext: 3, graffiti: 8, sign: 4 }, rubble: 'concrete' },
 };
 
+// ---- the zombie campaign
+Object.assign(PROFILES, {
+  blackout:  { floor: { trashbag: 26, papers: 26, can: 22, bottle: 12, cardboard: 14, rubble: 9, tire: 7, cone: 9, pallet: 4, bucket: 4, toolbox: 2, manhole: 5, drain: 8, paint: 8 },
+               wall: { poster: 18, vent: 12, graffiti: 14, sign: 8, ext: 3 }, rubble: 'brick' },
+  underpass: { floor: { rubble: 14, papers: 18, can: 16, bottle: 12, trashbag: 14, cardboard: 8, cone: 6, toolbox: 4, bucket: 5, drain: 10, stripe: 6 },
+               wall: { sign: 10, vent: 14, graffiti: 14, ext: 6, poster: 8 }, rubble: 'concrete' },
+  harbor:    { floor: { pallet: 11, tire: 10, bucket: 8, cardboard: 11, trashbag: 11, rubble: 6, cone: 7, toolbox: 4, papers: 10, can: 12, oil: 4, stripe: 8 },
+               wall: { sign: 10, vent: 10, ext: 6, poster: 5, graffiti: 6 }, rubble: 'concrete' },
+});
+/** clutter kind -> Blender prop (client/models/props.bin) */
+const PROP = { tire: 'tire', cone: 'cone', bucket: 'bucket', cardboard: 'carton', pallet: 'pallet', toolbox: 'toolbox', rubble: 'rubble', trashbag: 'trashbag' };
+
 const LO = G.genSphere(8, 6);                     // low-poly sphere for the many tiny pieces
 const pick = (r, a) => a[Math.floor(r() * a.length) % a.length];
 
@@ -30,8 +42,7 @@ export function scatterClutter(map, H) {
   const MARK = { foundry: { manhole: 5, drain: 4, crack: 14, stripe: 10, patch: 8 }, atrium: { crack: 8, drain: 3, patch: 4 }, courtyard: { crack: 6, drain: 3 },
     reactor: { manhole: 5, drain: 6, crack: 12, stripe: 12, patch: 8 }, crosswire: { manhole: 4, drain: 6, crack: 18, stripe: 14, paint: 14, patch: 10 },
     wildwood: { crack: 3 }, wreckage: { crack: 20, stripe: 8, manhole: 3, patch: 12, paint: 6 } }[map.id] || {};
-  prof.floor = Object.fromEntries(Object.entries(prof.floor).map(([k, n]) => [k, Math.round(n * 1.5)]));
-  Object.assign(prof.floor, MARK);
+  const floorSet = { ...Object.fromEntries(Object.entries(prof.floor).map(([k, n]) => [k, map.campaign ? n : Math.round(n * 1.5)])), ...MARK };
   const { put, rbox, frustum, U, boxes, near } = H;
   let seed = 2166136261; for (const ch of map.id) seed = Math.imul(seed ^ ch.charCodeAt(0), 16777619) >>> 0;
   const r = () => { seed ^= seed << 13; seed >>>= 0; seed ^= seed >>> 17; seed ^= seed << 5; seed >>>= 0; return seed / 4294967296; };
@@ -214,15 +225,20 @@ export function scatterClutter(map, H) {
   };
 
   // ---- floor scatter
-  for (const [kind, count] of Object.entries(prof.floor)) {
-    const f = KINDS[kind]; if (!f) continue;
+  for (const [kind, count] of Object.entries(floorSet)) {
+    const f = KINDS[kind], pn = PROP[kind]; if (!f && !pn) continue;
     let placed = 0, tries = 0;
     while (placed < count && tries++ < count * 25) {
       const x = rr(-LIM, LIM), z = rr(-LIM, LIM);
       const pad = kind === 'pallet' || kind === 'log' || kind === 'cable' ? 0.9 : 0.3;
       if (blocked(x, z, pad * 0.7)) continue;
       const y = floorAt(x, z, pad); if (y === null) continue;
-      f(x, z, y); placed++;
+      const at = pn ? r() : 0, tint = kind === 'bucket' ? pick(r, TINTS.bucket) : undefined, sc = kind === 'trashbag' ? rr(0.85, 1.25) : kind === 'rubble' ? rr(0.7, 1.2) : 1;
+      if (pn && H.prop(pn, [x, y, z], yawR(at * 6.28), tint, [sc, sc, sc])) {
+        if (kind === 'trashbag') for (let k = Math.floor(r() * 3); k > 0; k--) { const a = r() * 6.28, bx = x + Math.cos(a) * 0.5, bz = z + Math.sin(a) * 0.5; if (floorAt(bx, bz, 0.25) === y) H.prop('trashbag', [bx, y, bz], yawR(r() * 6.28), undefined, [rr(0.7, 1.1), rr(0.7, 1), rr(0.7, 1.1)]); }      // bags come in piles
+        if (kind === 'tire' && r() < 0.4) for (let k = 1; k <= 1 + Math.floor(r() * 2); k++) H.prop('tire', [x + rr(-0.05, 0.05), y + k * 0.188, z + rr(-0.05, 0.05)], yawR(r() * 6.28));
+      } else if (f) f(x, z, y);
+      placed++;
     }
   }
 

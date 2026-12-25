@@ -7,6 +7,7 @@
 //  * threats spawn in the Active Area Set around the team, out of every survivor's sight: mobs mostly from behind
 //    (75%), the slow Bloater ahead, wanderers along the route, bosses at shuffled points along the escape route;
 //  * the director also decides which of the designer's item spots actually hold items this run.
+import { findPath } from '../shared/nav.js';
 import { DIRECTOR, INF, SPECIALS, DIFFICULTY } from '../shared/outbreak.js';
 import { raycast } from '../shared/physics.js';
 import { nearestNode } from '../shared/nav.js';
@@ -103,6 +104,19 @@ export class Director {
   }
   spawnAnywhere(pref, opts) { return this.pickSpawn(pref, opts) || (pref !== 'any' && this.pickSpawn('any', opts)) || this.pickSpawn('any', { ...opts, min: 9, max: 60 }); }
 
+  /** Where a Crawler lies down: right on the way the team has to walk, a little ahead and out of sight. */
+  ambushSpot() {
+    const ob = this.ob, m = ob.base, nav = ob.map.nav, lead = ob.survivorsUp().sort((a, b) => (ob.flowOf(b.x, b.y, b.z) || 0) - (ob.flowOf(a.x, a.y, a.z) || 0))[0]; if (!lead) return null;
+    const a = ob.node(lead.x, lead.y, lead.z), g = ob.node((m.goal.x0 + m.goal.x1) / 2, 0, (m.goal.z0 + m.goal.z1) / 2), path = a && g ? findPath(nav, a.i, g.i, ob.closed) : null; if (!path) return null;
+    let d = 0; const c = [];
+    for (let i = 1; i < path.length; i++) {
+      const n = nav.nodes[path[i]], q = nav.nodes[path[i - 1]]; d += Math.hypot(n.x - q.x, n.z - q.z); if (d > 48) break;
+      if (d < 15 || n.y > 0.4 && n.links.length < 3 || m.end && n.x > m.end.x0 && n.x < m.end.x1 && n.z > m.end.z0 && n.z < m.end.z1) continue;
+      if (!ob.visibleToSurvivors(n.x, n.y, n.z)) c.push(n);
+    }
+    return c.length ? pick(c) : null;
+  }
+
   // -------------------------------------------------------------- intensity
   /** Valve: intensity rises with damage taken (in proportion), being incapacitated, pinned or pushed off a ledge, and with infected dying nearby. */
   bump(p, amt) { if (!p) return; p.int = Math.min(1, (p.int || 0) + amt); }
@@ -154,11 +168,13 @@ export class Director {
     const humansInf = ob.infectedHumans().length;
     const maxSp = Math.max(0, (ob.versus ? 4 - humansInf : D.maxSpecials));
     if (this.fullPopulation) {
-      for (const c of SPECIALS) {
+      for (const c of [...SPECIALS].sort((a, b) => this.specAt[a] - this.specAt[b])) {                  // whoever has waited longest goes first
         if (t < this.specAt[c]) continue;
         if (ob.specialsAlive() >= maxSp || ob.classTaken(c)) { this.specAt[c] = t + 3; continue; }
-        const node = c === 'bloater' ? this.spawnAnywhere('ahead') : c === 'tether' ? (this.pickSpawn('any', { high: true, min: 14 }) || this.spawnAnywhere('any')) : this.spawnAnywhere(Math.random() < 0.5 ? 'ahead' : 'any');
-        if (node) ob.spawnInfected(c, node);
+        const lie = c === 'crawler' && !this.finale && !this.panic ? this.ambushSpot() : null;
+        if (c === 'crawler' && !lie) { this.specAt[c] = t + 5; continue; }                          // no good spot to play dead right now
+        const node = lie || (c === 'bloater' || c === 'rammer') ? lie || this.spawnAnywhere('ahead') : c === 'tether' ? (this.pickSpawn('any', { high: true, min: 14 }) || this.spawnAnywhere('any')) : this.spawnAnywhere(Math.random() < 0.5 ? 'ahead' : 'any');
+        if (node) ob.spawnInfected(c, node, { lie: !!lie });
         this.specAt[c] = t + rnd(D.specialEvery[0], D.specialEvery[1]) * diff.spec;
       }
     }

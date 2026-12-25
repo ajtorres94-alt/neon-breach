@@ -1,23 +1,26 @@
 // Blender model files are intact, and the skeleton pose never breaks (no NaN, no stretched bones, no feet through the floor) in any state.
 import fs from 'node:fs';
 import { pose, poseSoldier, skinFS } from '../client/models.js';
-import { buildMapMesh, setCar } from '../client/mapmesh.js';
-import { CAMPAIGN, CAMPAIGN_IDS } from '../shared/campaign.js';
+import { buildMapMesh, setCar, setProps } from '../client/mapmesh.js';
+import { CAMPAIGN, CAMPAIGN_IDS, SET_PIECES } from '../shared/campaign.js';
 let bad = 0; const no = (m) => { if (bad++ < 25) console.log('✗ ' + m); };
 const dir = new URL('../client/models/', import.meta.url), idx = JSON.parse(fs.readFileSync(new URL('models.json', dir)));
-const KIND = { common_a: 'common', common_b: 'common', common_c: 'common', common_d: 'common', lurker: 'lurker', tether: 'tether', bloater: 'bloater', spitter: 'spitter', brute: 'brute', weeper: 'weeper' };
+const KIND = { common_a: 'common', common_b: 'common', common_c: 'common', common_d: 'common', lurker: 'lurker', tether: 'tether', bloater: 'bloater', spitter: 'spitter', brute: 'brute', weeper: 'weeper', rammer: 'rammer', crawler: 'crawler' };
+/** Triangles close up, never below Left 4 Dead 2: about 5,000 for its common infected and 13,836 for its average player model. */
+const floorOf = (n) => n.startsWith('common') ? 5000 : 13836;
 let poses = 0, bytes = 0;
 for (const [name, k] of Object.entries(KIND)) {
   const m = idx[name]; if (!m) { no(name + ' missing from models.json'); continue; }
   const b = fs.readFileSync(new URL(name + '.bin', dir)); bytes += b.length;
   for (const e of ['c', 'n', 'm']) { const f = fs.readFileSync(new URL(`${name}.${e}.webp`, dir)); bytes += f.length; if (f.toString('latin1', 8, 12) !== 'WEBP') no(`${name}.${e} is not webp`); }
+  if (m.lods[0].ni / 3 < floorOf(name)) no(`${name}: only ${m.lods[0].ni / 3 | 0} triangles`); if (m.lods.length !== 3) no(name + ': needs 3 levels of detail');
   m.lods.forEach((l, q) => {
     if (l.i + l.ni * 2 > b.length) return no(`${name} lod ${q}: file too short`);
     for (let i = 0; i < l.nv; i++) { const o = l.v + i * 20; if (b.readUInt16LE(o + 6) > 4) no(`${name}: bad region`); let w = 0; for (let j = 0; j < 4; j++) { if (b[o + 12 + j] > 16) no(`${name}: bad bone`); w += b[o + 16 + j]; } if (w !== 255) no(`${name} lod ${q} vertex ${i}: weights add up to ${w}`); }
     for (let i = 0; i < l.ni; i++) if (b.readUInt16LE(l.i + i * 2) >= l.nv) no(`${name}: index out of range`);
   });
   const J = m.j, N = ['pelvis', 'spine', 'chest', 'neck', 'head', 'uaL', 'laL', 'haL', 'uaR', 'laR', 'haR', 'thL', 'caL', 'ftL', 'thR', 'caR', 'ftR'], at = (B, i, v) => [0, 1, 2].map(r => B[i * 12 + r * 4] * v[0] + B[i * 12 + r * 4 + 1] * v[1] + B[i * 12 + r * 4 + 2] * v[2] + B[i * 12 + r * 4 + 3]), D = (a, b) => Math.hypot(a[0] - b[0], a[1] - b[1], a[2] - b[2]);
-  for (let st = 0; st < 10; st++) for (let s = 0; s < 40; s++) for (const corpse of [null, { t0: 0 }, { t0: 0, hs: 1 }]) {
+  for (let st = 0; st < 13; st++) for (let s = 0; s < 40; s++) for (const corpse of [null, { t0: 0 }, { t0: 0, hs: 1 }]) {
     if (corpse && st) continue; poses++;
     const e = { k, rx: 5, ry: 1.5, rz: -7, ra: s, st, walk: s * 1.37, speed: s % 4 * 2.2, seed: (s + 0.5) / 40, atk: s % 5 * 0.1 }, p = pose(J, e, s * 0.22, { corpse });
     if (p.B.some(v => !Number.isFinite(v))) { no(`${name} state ${st}: NaN`); continue; }
@@ -32,6 +35,7 @@ const opsrc = fs.readFileSync(new URL('../client/settings.js', import.meta.url),
 for (const name of ops) {
   const m = idx[name]; if (!m) { no(name + ' missing from models.json'); continue; }
   const b = fs.readFileSync(new URL(name + '.bin', dir)), J = m.j; bytes += b.length; for (const e of ['c', 'n', 'm']) bytes += fs.statSync(new URL(`${name}.${e}.webp`, dir)).size;
+  if (m.lods[0].ni / 3 < floorOf(name)) no(`${name}: only ${m.lods[0].ni / 3 | 0} triangles`);
   for (const l of m.lods) { if (l.i + l.ni * 2 > b.length) no(name + ': file too short'); for (let i = 0; i < l.ni; i++) if (b.readUInt16LE(l.i + i * 2) >= l.nv) no(name + ': index out of range'); }
   if (J.headTop[1] > 1.95 || J.uaL[1] < 1.25) no(name + ' no longer fits the player hitbox');
   for (let s = 0; s < 300; s++) for (const lying of [false, true]) {
@@ -45,5 +49,17 @@ const car = fs.readFileSync(new URL('car.bin', dir)); bytes += car.length; if (c
 let y1 = 0, hx = 0, hz = 0; for (let o = 0; o < car.length; o += 20) { hx = Math.max(hx, Math.abs(car.readFloatLE(o))); y1 = Math.max(y1, car.readFloatLE(o + 4)); hz = Math.max(hz, Math.abs(car.readFloatLE(o + 8))); }
 if (hx > 1.12 || hz > 2.25 || y1 > 1.68 || y1 < 1.5) no(`car no longer matches its collision box: ${hx.toFixed(2)} ${y1.toFixed(2)} ${hz.toFixed(2)}`);
 setCar(car.buffer.slice(car.byteOffset, car.byteOffset + car.length));
+const read = (f) => { const b = fs.readFileSync(new URL(f, dir)); bytes += b.length; return b; }, buf = (b) => b.buffer.slice(b.byteOffset, b.byteOffset + b.length);
+for (const f of ['props', 'big']) {
+  const b = read(f + '.bin'), ix = JSON.parse(read(f + '.json')); let end = 0;
+  for (const [n, [first, count, box]] of Object.entries(ix)) {
+    if (first !== end || count % 3 || !count) no(`${f}: ${n} is out of step with its index`); end = first + count;
+    if (box) { const want = SET_PIECES[n]; if (!want) no(n + ' is not used'); else [box[3] - box[0], box[4] - box[1], box[5] - box[2]].forEach((v, a) => { if (Math.abs(v - want[a]) > (a === 2 ? 0.3 : 0.16)) no(`${n}: axis ${a} is ${v.toFixed(2)} m, the map expects ${want[a]}`); }); }
+  }
+  if (end * 20 !== b.length) no(f + '.bin has the wrong length'); setProps(buf(b), ix);
+}
+const TEX = new URL('../client/textures/', import.meta.url); let tex = 0;
+for (const n of ['brick', 'asphalt', 'concrete', 'floor', 'stone', 'wood', 'crate', 'metal', 'rust', 'olive', 'blue', 'red', 'wall']) for (const e of ['c', 'd']) { try { const b = fs.readFileSync(new URL(`${n}.${e}.webp`, TEX)); tex += b.length; if (b.toString('latin1', 8, 12) !== 'WEBP') no(`${n}.${e} is not webp`); } catch { no(`texture ${n}.${e} missing`); } }
+console.log(`${(tex / 1048576).toFixed(1)} MB of surfaces`);
 for (const id of CAMPAIGN_IDS) { const map = CAMPAIGN[id](), t = Date.now(); const g = buildMapMesh(map), cars = (map.decor || []).filter(d => d.k === 'car').length; if (cars && !g.carpaint) no(id + ': cars missing'); console.log(`${id}: ${cars} cars, ${(Object.values(g).reduce((n, a) => n + a.length, 0) / 33000 | 0)}k triangles, built in ${Date.now() - t} ms`); }
 console.log(`${poses} poses, ${(bytes / 1048576).toFixed(1)} MB of models`); console.log(bad ? `Models: ${bad} problems` : 'Models OK'); process.exit(bad ? 1 : 0);

@@ -95,7 +95,8 @@ export function drawFixtures(R, built, cam, t) {
       R.rbox(l.x, l.y + 0.2, l.z, 0.26, 0.06, 0.26, 0, 0, [0.1, 0.1, 0.11], 0.02);
       R.tube(l.x, l.y + 0.22, l.z, l.x, l.y + 0.6, l.z, 0.01, 0.01, [0.05, 0.05, 0.05], 0);
     } else if (l.kind === 'fire') {
-      for (let i = 0; i < 4; i++) { const a = i * 1.6 + t * 2, h = 0.25 + Math.abs(Math.sin(t * 9 + i * 2 + l.ph)) * 0.35; R.sphere(l.x + Math.cos(a) * 0.12, l.y - 0.35 + h * 0.5, l.z + Math.sin(a) * 0.12, 0.13, h * 0.55, 0.13, [1, 0.55 + 0.2 * Math.sin(t * 7 + i), 0.15], 1); }
+      R.flame(l.x, l.y - 0.62, l.z, 0.95, 1.35, l.ph % 1, 1); R.flame(l.x + 0.09, l.y - 0.6, l.z + 0.09, 0.7, 0.95, l.ph % 1 + 0.37, 0.9);
+      R.rbox(l.x, l.y - 0.5, l.z, 0.4, 0.03, 0.4, 0.6, 0, [1, 0.35, 0.06], 0.01, 0.9);                                                          // embers under the rim
     } else if (l.kind === 'floor') {
       R.rbox(l.x, 0.1, l.z, 0.46, 0.2, 0.2, Math.atan2(l.nx, l.nz) * 0 + (l.nx ? Math.PI / 2 : 0), 0, [0.16, 0.17, 0.2], 0.03, 0, 1, 0.5);
       R.rbox(l.x, 0.24, l.z, 0.38, 0.05, 0.14, (l.nx ? Math.PI / 2 : 0), 0, c, 0.02, glow);
