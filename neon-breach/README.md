@@ -65,6 +65,7 @@ shared/campaign.js     the three chapters, authored in lane coordinates (barrica
 shared/outbreak.js     survivor rules, infected classes, items, director tuning, difficulty
 shared/maps.js         map assembly, flow distance; shared/nav.js navigation (links tagged by the dynamic boxes that block them)
 client/outbreak.js     client side: snapshots, controls for both sides, HUD, audio cues, lights (flashlights, fires)
+client/models.js       Blender characters: loading, skeleton, skinning
 client/post.js         ambient shadows, bloom, anti-aliasing, upscaling
 client/infected.js     corpses, items, barricades/gates/doors, panels, claws; client/avatar.js draws the infected bodies
 test/                  validate-campaign, sim-outbreak (four bots vs the Director on every chapter; OB_SEED=n replays a run),
@@ -74,6 +75,18 @@ test/                  validate-campaign, sim-outbreak (four bots vs the Directo
 The original arena modes and maps (deathmatch, CTF, …) are still in the code (`ARENA_IDS`, hidden modes) and their tests still run, but they are no longer offered in the menus.
 
 ## Engine notes (from the arena version)
+
+## 3D models (Blender)
+
+The infected and the parked cars are built by scripts in `art/` that run Blender's Python module, and shipped as small binaries in `client/models/` (about 8 MB in all, streamed in while the menu is up; the game itself never needs Blender).
+
+- `art/infected.py` + `art/specs.py`: body and face morphs -> claw hands -> cloth-simulated clothes -> a ~250k-face sculpt with wounds, veins, dirt and blood -> decimated to ~7-8k triangles (plus a ~1.8k far version), weighted to 17 bones, with colour, normal and mask maps baked from the sculpt. `common_*` cloth, hair and skin are tinted per zombie in the game.
+- `art/car.py`: the sedan, vertex-coloured, sized to the existing collision boxes.
+- `client/models.js`: loads them, works out the skeleton from the server state (run, claw, stagger, pounce, pin, weep, wind-up, dead) and draws each infected in one call with the world's lighting. If a file is missing the old procedural bodies are used.
+
+Rebuild: `pip install bpy numpy pillow` (Python 3.13), clone `makehumancommunity/mpfb2`, then `MPFB_DATA=<clone>/src/mpfb/data ART_TMP=/tmp python3 art/infected.py [name ...]` and `python3 art/car.py`. `node test/models.js` checks the results.
+
+Credits: the base body and morphs are MakeHuman / MPFB assets, released under CC0 (public domain).
 
 ## Post-processing
 

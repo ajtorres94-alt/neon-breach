@@ -6,8 +6,9 @@
 
 import { buildTextures } from './textures.js';
 import { createPost } from './post.js';
+import { createModels } from './models.js';
 import * as G from './geom.js';
-import { buildMapMesh } from './mapmesh.js';
+import { buildMapMesh, setCar } from './mapmesh.js';
 
 // ------------------------------------------------------------------ tiny matrix helpers (column-major)
 export const M4 = {
@@ -54,8 +55,8 @@ export const MATERIALS = {
 
 // strength of the shader micro-relief per map material
 // glossiness per map material (uSpec): sun glint, fresnel reflection of the sky, dynamic-light highlights
-const SPEC = { metal: 0.55, rust: 0.18, marble: 0.5, floor: 0.3, dark: 0.35, accent: 0.4, asphalt: 0.12, stone: 0.12, concrete: 0.08, blue: 0.4, red: 0.4, olive: 0.3, leaf: 0.1, hedge: 0.06, wood: 0.1, brick: 0.06 };
-const MICRO = { rock: 0.7, hedge: 0.6, leaf: 0.6, wood: 0.55, grass: 0.4, dirt: 0.55, sand: 0.45, stone: 0.4, brick: 0.35, concrete: 0.4, marble: 0.2, wall: 0.3, metal: 0.25, rust: 0.4, crate: 0.3, floor: 0.2, asphalt: 0.5, plain: 0.3, hay: 0.5 };
+const SPEC = { carpaint: 0.5, carglass: 1.3, metal: 0.55, rust: 0.18, marble: 0.5, floor: 0.3, dark: 0.35, accent: 0.4, asphalt: 0.12, stone: 0.12, concrete: 0.08, blue: 0.4, red: 0.4, olive: 0.3, leaf: 0.1, hedge: 0.06, wood: 0.1, brick: 0.06 };
+const MICRO = { carpaint: 0, carglass: 0, rock: 0.7, hedge: 0.6, leaf: 0.6, wood: 0.55, grass: 0.4, dirt: 0.55, sand: 0.45, stone: 0.4, brick: 0.35, concrete: 0.4, marble: 0.2, wall: 0.3, metal: 0.25, rust: 0.4, crate: 0.3, floor: 0.2, asphalt: 0.5, plain: 0.3, hay: 0.5 };
 
 const VS = `
 attribute vec3 aPos; attribute vec3 aNor; attribute vec3 aCol; attribute vec2 aUV;
@@ -381,21 +382,36 @@ export function createRenderer(canvas, opts = {}) {
       const l = list[i]; LP.set([l.x, l.y, l.z, l.r], i * 4); LC.set(l.c, i * 3);
       if (l.dir) LD.set([l.dir[0], l.dir[1], l.dir[2], l.cone ?? 0.8], i * 4);
     }
-    gl.useProgram(main.p); uploadLights(false);
+    gl.useProgram(main.p); uploadLights(false); commonRev++;
   }
-  function setCommon(dim) {
-    const t = state.theme, light = t.light * dim;
+  /** Sun, sky, fog and camera uniforms for a program (the world's, or the character one). */
+  function common(U, dim) {
+    const t = state.theme;
     gl.uniform3fv(U.uSun, t.sun);
     gl.uniform3fv(U.uSunCol, [0.82 * (dim < 1 ? 0.55 : 1), 0.76 * (dim < 1 ? 0.6 : 1), 0.62 * (dim < 1 ? 0.7 : 1)]);
     gl.uniform3fv(U.uSky, t.sky.map(c => 0.34 + c * 0.55));
     gl.uniform3fv(U.uGnd, t.fog.map(c => 0.2 + c * 0.32));
     gl.uniform3fv(U.uFog, t.fog.map(c => c * dim * 0.88));
     gl.uniform2f(U.uFogRange, t.fogNear * (dim < 1 ? 0.7 : 1) * state.fogScale, t.fogFar * (dim < 1 ? 0.7 : 1) * state.fogScale);
-    gl.uniform1f(U.uLight, light); gl.uniform1f(U.uBright, state.bright); gl.uniform1f(U.uDark, 0.8);
-    gl.uniform3fv(U.uCam, state.cam); gl.uniform1f(U.uFlash, 0); gl.uniform1f(U.uSpec, 0); gl.uniform1f(U.uUVMul, 1);
-    gl.uniform3f(U.uInvS, 1, 1, 1);
+    gl.uniform1f(U.uLight, t.light * dim); gl.uniform1f(U.uBright, state.bright); gl.uniform1f(U.uDark, 0.8);
+    gl.uniform3fv(U.uCam, state.cam); gl.uniform1f(U.uFlash, 0);
+    gl.uniform1f(U.uFogOn, 1); gl.uniform1f(U.uShadowOn, shadowOk ? 1 : 0); gl.uniform1f(U.uShadowTexel, 1 / SHADOW_SIZE); gl.uniform1f(U.uShadowQ, state.shadowQ);
+    gl.uniform1i(U.uTex, 0); gl.uniform1i(U.uShadow, 1); gl.uniformMatrix4fv(U.uVP, false, state.vp); gl.uniformMatrix4fv(U.uLightVP, false, state.lightVP);
+  }
+  function setCommon(dim) {
+    common(U, dim); gl.uniform1f(U.uSpec, 0); gl.uniform1f(U.uUVMul, 1); gl.uniform3f(U.uInvS, 1, 1, 1);
     gl.uniform1f(U.uRim, 0.12); gl.uniform1f(U.uOutlineOn, 0); gl.uniform1f(U.uOutline, 0); state.outlineW = 0; state.inVM = false; resetUC();
   }
+
+  // ---- Blender characters: same lighting, their own skinned program (client/models.js)
+  let commonRev = 0, modelRev = -1;
+  const models = createModels({ gl, setCar(b) { setCar(b); const m = state.mapRef; if (m && (m.decor || []).some(d => d.k === 'car')) { state.mapRef = null; setMap(m); boundMesh = null; state.curTex = ''; } }, program: (...a) => program(gl, ...a), FS, state, dirty() { boundMesh = null; state.curTex = ''; },
+    common(MU) {
+      if (modelRev === commonRev) return; modelRev = commonRev; common(MU, state.dim); gl.uniform1f(MU.uMicro, 0); gl.uniform1f(MU.uOutlineOn, 0); gl.uniform1f(MU.uEmit, 0); gl.uniform1f(MU.uRim, 0.22);
+      gl.uniform4fv(MU['uLP[0]'], LP); gl.uniform3fv(MU['uLC[0]'], LC); gl.uniform4fv(MU['uLD[0]'], LD);
+    } });
+  /** Draw an infected with its Blender model; null while the model is still loading (use the simple body then). */
+  function character(e, t, o) { const p = models.draw(e, t, o); if (p) gl.useProgram(main.p); return p; }
 
   // Canvas size and render size are separate: the world renders at `scale` of the canvas and client/post.js upscales it.
   let rw = canvas.width, rh = canvas.height; const NEAR = 0.06, FAR = 400;
@@ -425,7 +441,7 @@ export function createRenderer(canvas, opts = {}) {
     state.hideCeil = !!cam.orbit || cam.y > 10;
     const view = M4.view(M4.ident(), cam.x, cam.y, cam.z, cam.yaw, cam.pitch, cam.roll || 0);
     M4.mul(state.vp, proj, view);
-    state.dim = dim; state.curTex = '';
+    state.dim = dim; state.curTex = ''; commonRev++;
     gl.disable(gl.BLEND); gl.depthMask(true);
     gl.clearColor(0, 0, 0, 1); gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
 
@@ -583,7 +599,7 @@ export function createRenderer(canvas, opts = {}) {
     return { x: (cx / cw * 0.5 + 0.5) * canvas.width, y: (1 - (cy / cw * 0.5 + 0.5)) * canvas.height, w: cw };
   }
 
-  return { gl, setMap, resize, begin, occlude, end, get post() { return post && post.info; }, box, rbox, boxRot, limb, tube, sphere, blob, texture, rotate, drawMesh, meshes, rboxMesh, capsuleMesh,
+  return { gl, setMap, resize, begin, occlude, end, get post() { return post && post.info; }, character, models, box, rbox, boxRot, limb, tube, sphere, blob, texture, rotate, drawMesh, meshes, rboxMesh, capsuleMesh,
     transparent, lines, style, loftMesh, drawBaked, setLights, span, beginViewmodel, endViewmodel, project, state, shadowOk, uploadTextures };
 }
 

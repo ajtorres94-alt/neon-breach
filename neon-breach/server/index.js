@@ -13,7 +13,7 @@ const ROOT = path.resolve(__dirname, '..');
 const PORT = process.env.PORT || 3000;
 const MIME = {
   '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8',
-  '.svg': 'image/svg+xml', '.png': 'image/png', '.json': 'application/json', '.ico': 'image/x-icon', '.wav': 'audio/wav', '.ogg': 'audio/ogg', '.mp3': 'audio/mpeg', '.m4a': 'audio/mp4', '.flac': 'audio/flac',
+  '.svg': 'image/svg+xml', '.webp': 'image/webp', '.bin': 'application/octet-stream', '.png': 'image/png', '.json': 'application/json', '.ico': 'image/x-icon', '.wav': 'audio/wav', '.ogg': 'audio/ogg', '.mp3': 'audio/mpeg', '.m4a': 'audio/mp4', '.flac': 'audio/flac',
 };
 
 // ------------------------------------------------------------------ rooms
@@ -55,7 +55,7 @@ function serveStatic(req, res) {
 }
 // Static files are read once, compressed once (brotli + gzip for text) and answered from memory with an ETag, so repeat loads are 304s and first loads are ~4x smaller.
 const fileCache = new Map();
-const COMPRESSIBLE = new Set(['.html', '.js', '.css', '.svg', '.json', '.wav']);
+const COMPRESSIBLE = new Set(['.html', '.js', '.css', '.svg', '.json', '.wav', '.bin']);
 function sendFile(req, res, file) {
   fs.stat(file, (err, st) => {
     if (err || !st.isFile()) { res.writeHead(404); return res.end('not found'); }

@@ -1,0 +1,186 @@
+// Skinned characters built in Blender (art/infected.py): loads client/models/*, poses a 17-bone skeleton from the
+// server state and draws it with the world's own lighting. Until a model has arrived (or if it can't be loaded)
+// draw() returns null and the caller falls back to the old procedural body.
+//
+// Files per model: .bin (two levels of detail, 20-byte vertices), .c.webp colour, .n.webp object-space normals,
+// .m.webp masks (R = how much the per-zombie tint applies, G = wet/shiny, B = glows).
+
+const BONES = 17, PEL = 0, SPI = 1, CHE = 2, NEC = 3, HEA = 4, ARM = [[5, 6, 7], [8, 9, 10]], LEG = [[11, 12, 13], [14, 15, 16]];
+const KINDS = { common: ['common_a', 'common_b', 'common_c', 'common_d'], lurker: ['lurker'], tether: ['tether'], bloater: ['bloater'], spitter: ['spitter'], brute: ['brute'], weeper: ['weeper'] };
+
+// ---------------------------------------------------------------- small vector / matrix kit (3x3 column-major)
+const sub = (a, b) => [a[0] - b[0], a[1] - b[1], a[2] - b[2]], add = (a, b, k = 1) => [a[0] + b[0] * k, a[1] + b[1] * k, a[2] + b[2] * k];
+const dot = (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2], cross = (a, b) => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
+const len = (a) => Math.hypot(a[0], a[1], a[2]), unit = (a) => { const l = len(a) || 1; return [a[0] / l, a[1] / l, a[2] / l]; };
+const mul = (A, B) => { const o = new Array(9); for (let c = 0; c < 3; c++) for (let r = 0; r < 3; r++) o[c * 3 + r] = A[r] * B[c * 3] + A[3 + r] * B[c * 3 + 1] + A[6 + r] * B[c * 3 + 2]; return o; };
+const mulT = (A, B) => { const o = new Array(9); for (let c = 0; c < 3; c++) for (let r = 0; r < 3; r++) o[c * 3 + r] = A[r] * B[c] + A[3 + r] * B[3 + c] + A[6 + r] * B[6 + c]; return o; };   // A * transpose(B)
+const app = (M, v) => [M[0] * v[0] + M[3] * v[1] + M[6] * v[2], M[1] * v[0] + M[4] * v[1] + M[7] * v[2], M[2] * v[0] + M[5] * v[1] + M[8] * v[2]];
+/** Rotation: yaw about y, then pitch about the character's right axis, then roll. */
+export const ypr = (y, p, r = 0) => {
+  const cy = Math.cos(y), sy = Math.sin(y), cp = Math.cos(p), sp = Math.sin(p), Y = [cy, 0, -sy, 0, 1, 0, sy, 0, cy], P = [1, 0, 0, 0, cp, sp, 0, -sp, cp];
+  if (!r) return mul(Y, P); const cr = Math.cos(r), sr = Math.sin(r); return mul(mul(Y, P), [cr, sr, 0, -sr, cr, 0, 0, 0, 1]);
+};
+/** Frame whose y axis runs along d and whose z axis points as close as possible to `side`. */
+const frame = (d, side) => { const y = unit(d); let x = cross(y, side); if (len(x) < 1e-4) x = cross(y, Math.abs(y[1]) < 0.9 ? [0, 1, 0] : [1, 0, 0]); x = unit(x); const z = cross(x, y); return [...x, ...y, ...z]; };
+/** Two-bone IK; also returns the bend direction so that twist stays put when the limb is straight. */
+function ik(a, b, l1, l2, hint) {
+  let d = sub(b, a), dl = len(d) || 1e-4; const reach = (l1 + l2) * 0.999, near = Math.abs(l1 - l2) + 0.02;
+  const u = [d[0] / dl, d[1] / dl, d[2] / dl]; dl = Math.max(near, Math.min(reach, dl));
+  const al = (dl * dl + l1 * l1 - l2 * l2) / (2 * dl), h = Math.sqrt(Math.max(0, l1 * l1 - al * al)); let p = add(hint, u, -dot(hint, u)); p = len(p) < 1e-4 ? [0, 0, 1] : unit(p);
+  return { mid: add(add(a, u, al), p, h), end: add(a, u, dl), bend: p };
+}
+
+const zh = (n) => { let h = Math.imul((n | 0) + 0x9e3779b9, 2654435761); h ^= h >>> 15; h = Math.imul(h, 2246822519); h ^= h >>> 13; return (h >>> 0) / 4294967296; };
+const mix = (a, b, k) => a + (b - a) * k, clamp01 = (v) => Math.max(0, Math.min(1, v)), ease = (v) => { v = clamp01(v); return v * v * (3 - 2 * v); };
+
+// how each kind carries itself; everything else comes from the skeleton's own proportions
+const GAIT = {
+  common: { hunch: 0.3 }, lurker: { hunch: 0.5, prowl: true }, tether: { hunch: 0.2 }, bloater: { hunch: 0.02, wide: 0.2, out: 0.3 }, spitter: { hunch: 0.34 }, brute: { hunch: 0.42, wide: 0.24, out: 0.34 }, weeper: { hunch: 0.22 },
+};
+
+/** Works out every bone for one infected. J = rest joints of the model. Returns { B: Float32Array(17*12), head, wound }. */
+export function pose(J, e, t, o = {}) {
+  const K = GAIT[e.k] || GAIT.common, idx = Math.floor((e.seed || 0.5) * 9973), S = 0.96 + zh(idx) * 0.08, st = e.st, yaw = e.ra;
+  const fwd = [-Math.sin(yaw), 0, -Math.cos(yaw)], right = [Math.cos(yaw), 0, -Math.sin(yaw)], up = [0, 1, 0], L = (n, m) => len(sub(J[n], J[m])) * S;
+  const run = st === 1 || st === 7 || st === 9, amp = Math.min(1.15, (e.speed || 0) / 5.5), ph = (e.walk || 0) * (2.4 + zh(idx + 7) * 0.7);
+  const atk = e.atk == null ? 9 : e.atk, swing = st === 2 ? 0.55 + 0.45 * Math.sin(t * 8 + idx) : atk < 0.45 ? Math.sin(atk / 0.45 * Math.PI) : 0;
+  const lurk = K.prowl && st < 3, sit = st === 6, air = st === 4, pin = st === 5, stun = st === 3, wind = st === 8, body = o.corpse, ankH = J.ftL[1] * S;
+  const legL = L('thL', 'caL') + L('caL', 'ftL'), standH = J.pelvis[1] * S, breath = Math.sin(t * 1.7 + idx) * 0.012;
+  let hipH = standH * (0.975 - 0.02 * amp) + Math.abs(Math.sin(ph)) * 0.035 * amp, pit = -(K.hunch + amp * 0.2) + breath, sway = Math.sin(ph) * 0.045 * amp, roll = Math.sin(ph) * 0.05 * amp + (zh(idx + 5) - 0.5) * 0.14, twist = Math.sin(ph) * 0.16 * amp;
+  if (lurk) { hipH = standH * 0.56; pit = -1.0 + breath; }
+  if (pin && K.prowl) { hipH = standH * 0.58; pit = -1.1; }
+  if (sit) { hipH = 0.17 * standH + 0.03; pit = -0.62 + Math.sin(t * 5.2) * 0.02; }
+  if (air) { hipH = standH; pit = -1.15; }
+  if (stun) pit = 0.3; if (wind) pit = 0.14;
+  let sink = 0, lie = 0, face = 1;
+  if (body) { const age = t - body.t0; lie = Math.min(1, age / 0.5); lie = lie * lie * (3 - 2 * lie); face = zh(idx + 3) < 0.5 ? 1 : -1; const depth = Math.abs(J.chest[2] - J.pelvis[2]) + (K.wide ? 0.24 : 0.13); hipH = mix(standH * 0.97, depth * S, lie); pit = face * 1.53 * lie; roll = (zh(idx + 6) - 0.5) * 0.3 * lie; twist = 0; sway = 0; sink = age > 9 ? (age - 9) * 0.22 : 0; }
+  const floor = e.ry - sink, R = new Array(BONES), T = new Array(BONES);                      // R = world rotation of each bone, T = where its rest joint goes
+  const k1 = body ? 1 : lurk || pin ? 0.8 : sit ? 0.55 : 0.45, k3 = body ? 1 : lurk || pin ? 1.12 : 1.3;                          // the spine curls: hips tilt less than the shoulders
+  R[PEL] = ypr(yaw + twist, pit * k1, roll); T[PEL] = [e.rx + right[0] * sway, floor + hipH, e.rz + right[2] * sway];
+  const child = (b, p, jb, jp) => { T[b] = add(T[p], app(R[p], sub(J[jb], J[jp])), S); };
+  R[SPI] = ypr(yaw, pit * (body ? 1 : 0.9), roll * 0.3); child(SPI, PEL, 'spine', 'pelvis');
+  R[CHE] = ypr(yaw - twist * 1.4 + (body ? 0 : swing * 0.22), pit * k3, -roll * 0.8); child(CHE, SPI, 'chest', 'spine');
+  const twitch = body ? 0 : Math.sin(t * 7.3 + idx) > 0.93 ? 0.12 : 0;
+  const hp = body ? pit + 0.12 * face : sit ? -1.05 : lurk || pin ? -0.12 : air ? -0.2 : stun ? 0.45 : pit * 0.25 + 0.05, hy = yaw + (body ? (zh(idx + 8) - 0.5) * 1.2 * lie : twitch + Math.sin(t * 0.9 + idx) * 0.09), hr = body ? 0 : (zh(idx + 9) - 0.5) * 0.4 + twitch;
+  R[NEC] = ypr((yaw + hy) / 2, (pit * k3 + hp) / 2, hr * 0.5); child(NEC, CHE, 'neck', 'chest');
+  R[HEA] = ypr(hy, hp, hr); child(HEA, NEC, 'head', 'neck');
+  // ---- limbs: joints from IK, then a frame per bone built the same way at rest and in the pose
+  const limb = (ids, root, names, target, hint, l1, l2, restHint, endR) => {
+    const [ja, jb, jc] = names, q = ik(root, target, l1, l2, hint), r1 = frame(sub(J[jb], J[ja]), restHint), r2 = frame(sub(J[jc], J[jb]), restHint);
+    T[ids[0]] = root; T[ids[1]] = q.mid; T[ids[2]] = q.end;
+    R[ids[0]] = mulT(frame(sub(q.mid, root), q.bend), r1); R[ids[1]] = mulT(frame(sub(q.end, q.mid), q.bend), r2); R[ids[2]] = endR || R[ids[1]]; return q;
+  };
+  for (let i = 0; i < 2; i++) {
+    const s = i ? 1 : -1, sd = i ? 'R' : 'L', f = ph + i * Math.PI, stp = Math.sin(f), lift = Math.max(0, Math.cos(f)) * (run ? 0.2 : 0.1) * amp;
+    const hip = add(T[PEL], app(R[PEL], sub(J['th' + sd], J.pelvis)), S), at = (sideM, fw, y) => [e.rx + right[0] * s * sideM + fwd[0] * fw, floor + ankH + y, e.rz + right[2] * s * sideM + fwd[2] * fw];
+    let ank, hint = add(fwd, right, s * (K.wide ? 0.3 : 0.1)), toe = 0, fy = yaw - s * (0.12 + zh(idx + i * 3) * 0.2);
+    if (body) { ank = add(add(T[PEL], app(R[PEL], [s * (0.13 + zh(idx + i) * 0.14), -1, 0]), 1), app(R[PEL], [0, -1, 0]), mix(standH, legL * 0.97, lie) - 1 - ankH * 0.6 * (1 - lie)); ank[1] = Math.max(ank[1], floor + 0.07); hint = add(app(R[PEL], [s * 0.5, 0, -1]), [0, 0.4, 0]); }
+    else if (sit) { ank = at(0.13, 0.3 * standH, 0); hint = add([0, 1, 0], right, s * 0.25); }
+    else if (air) { ank = add(add(T[PEL], fwd, -0.5 * standH), right, s * 0.15); ank[1] -= 0.3 * standH; toe = -1.1; }
+    else if (lurk || (pin && K.prowl)) { ank = at(0.24 * S, (0.02 + stp * 0.34 * amp) * S, lift); hint = add(add(fwd, right, s * 0.8), up, 0.3); toe = -lift * 2; }
+    else { const stride = (run ? 0.46 : 0.24) * standH * 1.05, idle = amp < 0.2 ? (zh(idx + 12) - 0.5) * 0.24 * s : 0; ank = at((K.wide || 0.1) * S, stp * stride * Math.min(1, amp) + idle - 0.03, lift + Math.max(0, -stp) * 0.07 * amp); toe = -Math.max(0, -stp) * 0.75 * amp + Math.max(0, stp) * 0.28 * amp; }
+    const footR = body ? mul(R[PEL], ypr(-s * 0.35, -0.55 * lie)) : ypr(fy, toe);
+    limb(LEG[i], hip, ['th' + sd, 'ca' + sd, 'ft' + sd], ank, hint, L('th' + sd, 'ca' + sd), L('ca' + sd, 'ft' + sd), [0, 0, -1], footR);
+  }
+  for (let i = 0; i < 2; i++) {
+    const s = i ? 1 : -1, sd = i ? 'R' : 'L', sh = add(T[CHE], app(R[CHE], sub(J['ua' + sd], J.chest)), S), l1 = L('ua' + sd, 'la' + sd), l2 = L('la' + sd, 'ha' + sd), A = l1 + l2, bob = Math.sin(ph + i * Math.PI);
+    const want = (fw, y, out) => [sh[0] + fwd[0] * fw * A + right[0] * s * out * A, sh[1] + y * A, sh[2] + fwd[2] * fw * A + right[2] * s * out * A];
+    const reach = zh(idx + 30), out = K.out || 0.12; let hand, hint = [right[0] * s * 0.7 - fwd[0] * 0.3, -1, right[2] * s * 0.7 - fwd[2] * 0.3];
+    if (body) { const a = 0.35 + zh(idx + i + 40) * 1.5; hand = add(sh, app(R[CHE], [s * Math.sin(a), -Math.cos(a), 0]), A * 0.9); hand[1] = mix(hand[1], floor + 0.05, lie); hint = app(R[CHE], [s, 0, 0.2]); }
+    else if (sit) { const h = T[HEA]; hand = [h[0] + fwd[0] * 0.13 * S + right[0] * s * 0.05, h[1] + 0.035 * S, h[2] + fwd[2] * 0.13 * S + right[2] * s * 0.05]; hint = [right[0] * s * 0.6 + fwd[0] * 0.4, -1, right[2] * s * 0.6 + fwd[2] * 0.4]; }   // face buried in her hands
+    else if (wind) { hand = want(0.12, 0.82, -0.08); hint = add(fwd, right, s * 1.2); }
+    else if (air) hand = want(0.86, 0.12, 0.05);
+    else if (pin && K.prowl) { const sl = Math.sin(t * 15 + i * 2); hand = want(0.55 + sl * 0.22, -0.55 + sl * 0.1, 0.05); }
+    else if (stun) { hand = want(0.15, 0.42, 0.62); hint = [0, -1, 0]; }
+    else if (lurk) hand = amp < 0.15 ? want(0.42, -0.78, 0.14) : want(0.45 - Math.sin(ph + (i ? Math.PI : 0)) * 0.42 * amp, -0.72 + Math.max(0, bob) * 0.16, 0.16);
+    else if (run) hand = want(0.72 + reach * 0.14 + swing * 0.12, -0.12 - reach * 0.26 + bob * 0.09 * amp + swing * 0.3 * (s > 0 ? 1 : 0.5), out * 0.7 - swing * 0.2);          // sprinting: arms out, grabbing
+    else hand = want(0.22 + reach * 0.3 * (s > 0 ? 1 : 0.5) + swing * 0.55 + bob * 0.18 * amp, -0.86 + reach * 0.25 + swing * 0.7, out + 0.05 - swing * 0.25);
+    const q = ik(sh, hand, l1, l2, hint), fr = frame(sub(q.end, q.mid), q.bend), rest = frame(sub(J['ha' + sd], J['la' + sd]), [0, 0, 1]);
+    const droop = body || lurk ? 0.1 : sit ? -0.3 : 0.35 - swing * 0.9, cR = Math.cos(droop), sR = Math.sin(droop);
+    limb(ARM[i], sh, ['ua' + sd, 'la' + sd, 'ha' + sd], hand, hint, l1, l2, [0, 0, 1], mulT(mul(fr, [1, 0, 0, 0, cR, -sR, 0, sR, cR]), rest));
+  }
+  // ---- skinning matrices: x' = R*(x - rest)*S + T, packed as three vec4 rows per bone
+  const NAMES = ['pelvis', 'spine', 'chest', 'neck', 'head', 'uaL', 'laL', 'haL', 'uaR', 'laR', 'haR', 'thL', 'caL', 'ftL', 'thR', 'caR', 'ftR'], B = new Float32Array(BONES * 12);
+  for (let b = 0; b < BONES; b++) {
+    const k = b === HEA && body && body.hs ? 0.02 : S, M = R[b], off = sub(T[b], app(M, J[NAMES[b]]).map(v => v * k));
+    for (let r = 0; r < 3; r++) { B[b * 12 + r * 4] = M[r] * k; B[b * 12 + r * 4 + 1] = M[3 + r] * k; B[b * 12 + r * 4 + 2] = M[6 + r] * k; B[b * 12 + r * 4 + 3] = off[r]; }
+  }
+  const eye = add(T[HEA], app(R[HEA], sub(J.headTop, J.head)), S * 0.5);
+  return { B, head: eye, hands: [T[7], T[10]], S };
+}
+
+// ---------------------------------------------------------------- shaders: the world's fragment shader with baked maps swapped in
+const VS = `
+attribute vec4 aP; attribute vec2 aT; attribute vec4 aJ; attribute vec4 aW;
+uniform mat4 uVP; uniform mat4 uLightVP; uniform vec4 uB[${BONES * 3}]; uniform vec4 uQ; uniform vec3 uTints[5];
+varying vec3 vWorld; varying vec2 vUV; varying vec4 vLP; varying vec3 vCol; varying vec3 vR0; varying vec3 vR1; varying vec3 vR2;
+void main(){
+  vec4 p = vec4(aP.xyz * uQ.w + uQ.xyz, 1.0), r0 = vec4(0.0), r1 = vec4(0.0), r2 = vec4(0.0);
+  for (int k = 0; k < 4; k++) { float w = k == 0 ? aW.x : k == 1 ? aW.y : k == 2 ? aW.z : aW.w; int b = int((k == 0 ? aJ.x : k == 1 ? aJ.y : k == 2 ? aJ.z : aJ.w) + 0.5) * 3; r0 += uB[b] * w; r1 += uB[b + 1] * w; r2 += uB[b + 2] * w; }
+  vec4 w = vec4(dot(r0, p), dot(r1, p), dot(r2, p), 1.0);
+  vWorld = w.xyz; vUV = aT; vLP = uLightVP * w; vCol = uTints[int(aP.w * 65535.0 + 0.5)]; vR0 = r0.xyz; vR1 = r1.xyz; vR2 = r2.xyz;
+  gl_Position = uVP * w;
+}`;
+/** Turn the world fragment shader into the character one (same lights, fog and tone-mapping). */
+export function skinFS(fs) {
+  const swap = (s, a, b) => { if (!s.includes(a)) throw new Error('models.js: shader changed, missing ' + a); return s.replace(a, b); };
+  fs = swap(fs, 'varying vec3 vNor;', 'varying vec3 vR0; varying vec3 vR1; varying vec3 vR2; uniform sampler2D uNrm; uniform sampler2D uMsk; uniform vec3 uBurn;');
+  fs = swap(fs, 'vec3 n = normalize(vNor);', 'vec3 tn = texture2D(uNrm, vUV).xyz * 2.0 - 1.0, mk = texture2D(uMsk, vUV).rgb; vec3 n = normalize(vec3(dot(vR0, tn), dot(vR1, tn), dot(vR2, tn))); float uSpecM = mk.g * 0.85; float uEmitM = max(uEmit, mk.b * uBurn.y);');
+  fs = swap(fs, 'texture2D(uTex, vUV).rgb * mix(vCol, uTint, uUseTint);', 'texture2D(uTex, vUV).rgb * mix(vec3(1.0), vCol, mk.r) * uBurn.x;');
+  const i = fs.indexOf('void main(){\n  if (uOutlineOn'); if (i < 0) throw new Error('models.js: shader main moved');
+  return fs.slice(0, i) + fs.slice(i).replace(/uSpec\b/g, 'uSpecM').replace(/uEmit\)/g, 'uEmitM)').replace('max(uEmitM,', 'max(uEmit,');
+}
+
+const Z = {
+  skin: [[1, 1, 1], [0.9, 0.95, 0.88], [1.08, 1, 0.92], [0.8, 0.84, 0.78], [1.05, 0.9, 0.86]],
+  shirt: [[0.42, 0.12, 0.1], [0.16, 0.22, 0.34], [0.52, 0.5, 0.44], [0.22, 0.28, 0.18], [0.12, 0.12, 0.13], [0.55, 0.42, 0.2], [0.27, 0.15, 0.26], [0.66, 0.66, 0.64], [0.2, 0.3, 0.42], [0.45, 0.35, 0.3]],
+  pants: [[0.15, 0.17, 0.22], [0.25, 0.22, 0.18], [0.12, 0.12, 0.12], [0.3, 0.28, 0.22], [0.2, 0.25, 0.32], [0.35, 0.32, 0.26]],
+  hair: [[0.12, 0.1, 0.08], [0.3, 0.2, 0.11], [0.42, 0.39, 0.36], [0.07, 0.06, 0.06], [0.5, 0.38, 0.2]],
+};
+const DRESS = { lurker: { pants: [0.16, 0.16, 0.19] }, tether: { shirt: [0.34, 0.36, 0.3], pants: [0.2, 0.22, 0.2] }, bloater: { shirt: [0.72, 0.68, 0.56], pants: [0.2, 0.23, 0.3] }, spitter: { hair: [0.09, 0.09, 0.07], shirt: [0.27, 0.24, 0.3], pants: [0.14, 0.14, 0.13] }, brute: { pants: [0.2, 0.19, 0.18] }, weeper: { shirt: [0.8, 0.78, 0.74], hair: [0.86, 0.85, 0.8] } };
+
+/** r: { gl, program, FS, state, uniforms... } supplied by gl.js. */
+export function createModels(r) {
+  const { gl } = r, set = {}; let prog = null, dead = false, index = null, tint = new Float32Array(15);
+  const fail = (e) => { if (!dead) console.warn('character models off, using the simple bodies: ' + (e && e.message || e)); dead = true; };
+  try { if (gl.getParameter(gl.MAX_VERTEX_UNIFORM_VECTORS) < 80) throw new Error('too few shader uniforms'); prog = r.program(VS, skinFS(r.FS), ['aP', 'aT', 'aJ', 'aW']); } catch (e) { fail(e); }
+  const tex = (url, unit) => new Promise((ok, no) => {
+    const im = new Image(); im.onerror = () => no(new Error('missing ' + url));
+    im.onload = () => { const t = gl.createTexture(); gl.activeTexture(gl.TEXTURE0 + unit); gl.bindTexture(gl.TEXTURE_2D, t); gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGB, gl.RGB, gl.UNSIGNED_BYTE, im); gl.generateMipmap(gl.TEXTURE_2D);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR); gl.activeTexture(gl.TEXTURE0); r.dirty(); ok(t); };
+    im.src = url;
+  });
+  async function load(name) {
+    if (set[name] || dead) return; const m = set[name] = { ready: false }, info = index[name];
+    try {
+      const get = fetch(`/models/${name}.bin`).then(q => { if (!q.ok) throw new Error('missing ' + name); return q.arrayBuffer(); });
+      const [buf, c, n, k] = await Promise.all([get, tex(`/models/${name}.c.webp`, 0), tex(`/models/${name}.n.webp`, 2), tex(`/models/${name}.m.webp`, 3)]);
+      m.lods = info.lods.map(l => { const vb = gl.createBuffer(), ib = gl.createBuffer(); gl.bindBuffer(gl.ARRAY_BUFFER, vb); gl.bufferData(gl.ARRAY_BUFFER, new Uint8Array(buf, l.v, l.nv * 20), gl.STATIC_DRAW); gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, ib); gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, new Uint16Array(buf, l.i, l.ni), gl.STATIC_DRAW); return { vb, ib, n: l.ni }; });
+      r.dirty(); Object.assign(m, { c, n, k, J: info.j, q: [...info.min, info.ext], ready: true });
+    } catch (e) { m.failed = true; console.warn('model ' + name + ': ' + e.message); }
+  }
+  /** Start downloading everything (call once, e.g. when the lobby opens). */
+  async function preload() {
+    if (index) return; index = {};
+    fetch('/models/car.bin').then(q => q.ok && q.arrayBuffer()).then(b => b && r.setCar(b)).catch(e => console.warn('car model: ' + e.message));       // maps keep the simple car then
+    if (dead) return;
+    try { const q = await fetch('/models/models.json'); if (!q.ok) throw new Error('no models.json'); index = await q.json(); } catch (e) { return fail(e); } for (const n of Object.keys(index)) await load(n); }
+
+  function draw(e, t, o = {}) {
+    if (dead || !index) return null;
+    const idx = Math.floor((e.seed || 0.5) * 9973), list = KINDS[e.k] || KINDS.common, m = set[list[(idx >> 2) % list.length]];
+    if (!m || !m.ready) return null;
+    const p = pose(m.J, e, t, o), cam = r.state.cam, dist = Math.hypot(e.rx - cam[0], e.ry - cam[1], e.rz - cam[2]), l = m.lods[dist > (r.state.fov < 0.7 ? 34 : 17) ? 1 : 0], U = prog.u;
+    const D = DRESS[e.k] || {}, pick = (a, k) => a[k % a.length], T = [D.skin || (e.k === 'common' ? pick(Z.skin, idx) : [1, 1, 1]), D.shirt || pick(Z.shirt, idx >> 3), D.pants || pick(Z.pants, idx >> 5), D.hair || pick(Z.hair, idx >> 4), [1, 1, 1]];
+    T.forEach((c, i) => tint.set(c, i * 3));
+    gl.useProgram(prog.p); r.common(U);                                                       // camera, sun, fog and dynamic lights, same as the world
+    gl.uniform4fv(U['uB[0]'], p.B); gl.uniform4fv(U.uQ, m.q); gl.uniform3fv(U['uTints[0]'], tint); gl.uniform1i(U.uNrm, 2); gl.uniform1i(U.uMsk, 3);
+    gl.uniform3f(U.uBurn, o.corpse && o.corpse.fire ? 0.2 : 0.8, o.corpse ? 0.15 : e.k === 'weeper' && e.st === 6 ? 0.2 : 1, 0); gl.uniform1f(U.uAlpha, o.ghost ? 0.35 : 1);
+    gl.activeTexture(gl.TEXTURE2); gl.bindTexture(gl.TEXTURE_2D, m.n); gl.activeTexture(gl.TEXTURE3); gl.bindTexture(gl.TEXTURE_2D, m.k); gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, m.c);
+    gl.bindBuffer(gl.ARRAY_BUFFER, l.vb); for (let i = 0; i < 4; i++) gl.enableVertexAttribArray(i);
+    gl.vertexAttribPointer(0, 4, gl.UNSIGNED_SHORT, true, 20, 0); gl.vertexAttribPointer(1, 2, gl.UNSIGNED_SHORT, true, 20, 8); gl.vertexAttribPointer(2, 4, gl.UNSIGNED_BYTE, false, 20, 12); gl.vertexAttribPointer(3, 4, gl.UNSIGNED_BYTE, true, 20, 16);
+    gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, l.ib); gl.drawElements(gl.TRIANGLES, l.n, gl.UNSIGNED_SHORT, 0); r.state.tris += l.n / 3; r.dirty();
+    return p;
+  }
+  return { draw, preload, get info() { return { off: dead, ready: Object.keys(set).filter(n => set[n].ready), failed: Object.keys(set).filter(n => set[n].failed) }; } };
+}

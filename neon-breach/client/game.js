@@ -88,7 +88,8 @@ function resizeAll() {
 
 export function initGame() {
   try { R = createRenderer(canvas); } catch (e) { game.emit('fatal', e.message); return false; }
-  bindCanvas(canvas); buildWheel(); S.rinfo = () => R.post;
+  R.models.preload();                                                         // Blender characters stream in while the menu is up
+  bindCanvas(canvas); buildWheel(); S.models = () => R.models.info; S.rinfo = () => R.post;
   OB.init({ R, S, game, send, spark: (...a) => spark(...a), toast: (...a) => toast(...a), banner: (...a) => banner(...a), spatial: (...a) => spatial(...a),
     project: (x, y, z) => { const p = R.project(x, y, z); return p ? { x: p.x * S.W / canvas.width, y: p.y * S.H / canvas.height } : null; },
     los: (x, y, z) => { const e = eyePos(), d = [x - e[0], y - e[1], z - e[2]], L = Math.hypot(d[0], d[1], d[2]); return !raycast(game.map.boxes, e, [d[0] / L, d[1] / L, d[2] / L], L - 0.3); } });
