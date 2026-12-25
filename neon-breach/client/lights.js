@@ -10,6 +10,10 @@ export function buildLights(map) {
   const roofY = map.roofY || 9, id = map.id || 'x', pal = PAL[Math.floor(hash(id) * PAL.length)], fc = [FLOORC[Math.floor(hash(id + 'f') * 4)], FLOORC[Math.floor(hash(id + 'g') * 4)]];
   const dim = Math.max(0.55, 1.35 - map.theme.light * 0.4);
   const L = [];
+  if (map.campaign && map.lights) {                                                   // Outbreak chapters: sparse street lamps, bulbs and burning barrels
+    map.lights.forEach((l, i) => L.push({ kind: l.kind, x: l.x, y: l.y, z: l.z, r: l.r, c: l.c.map(v => v * (l.kind === 'fire' ? 1 : 0.9)), dir: null, flick: l.flick || (l.kind === 'fire' ? 2 : 0), ph: hash(id + i) * 40 }));
+    return { list: L, roofY };
+  }
   let i = 0;
   if (!map.open) for (const x of [-18, -6, 6, 18]) for (const z of [-21, -7, 7, 21]) {   // fluorescent tube fixtures (covered halls only) where the ceiling light strips are (see enclose() in shared/maps.js)
     const r = hash(id + 'o' + i++);
@@ -35,6 +39,7 @@ export function buildLights(map) {
 }
 
 function intensity(l, t) {
+  if (l.flick === 2) return 0.75 + Math.sin(t * 13 + l.ph) * 0.12 + Math.sin(t * 31 + l.ph * 2) * 0.1;   // fire
   if (l.flick) { const s = Math.sin(t * 31 + l.ph) * Math.sin(t * 7.3 + l.ph * 2); return s > 0.55 ? 0.15 : s < -0.8 ? 0.5 : 1; }
   if (l.kind === 'floor') return 0.8 + 0.2 * Math.sin(t * 2.2 + l.ph);
   return 1;
@@ -85,6 +90,12 @@ export function drawFixtures(R, built, cam, t) {
       for (let f = -2; f <= 2; f++) R.rbox(hx + rx * f * 0.17 - d[0] * 0.07, hy + 0.34 - d[1] * 0.07, hz + rz * f * 0.17 - d[2] * 0.07, 0.05, 0.07, 0.34, yaw, pit, [0.07, 0.08, 0.09], 0.005);   // cooling fins on top
       R.rbox(hx + d[0] * 0.254, hy + d[1] * 0.254, hz + d[2] * 0.254, 0.56 * K, 0.36 * K, 0.04, yaw, pit, hot, 0.015, 0.95 * glow + 0.05);      // lens
       R.rbox(hx + d[0] * 0.232, hy + d[1] * 0.232, hz + d[2] * 0.232, 0.68 * K, 0.48 * K, 0.04, yaw, pit, [0.06, 0.06, 0.07], 0.012);          // bezel
+    } else if (l.kind === 'bulb') {
+      R.sphere(l.x, l.y + 0.05, l.z, 0.09, 0.11, 0.09, c.map(v => 0.6 + v * 0.4), glow);
+      R.rbox(l.x, l.y + 0.2, l.z, 0.26, 0.06, 0.26, 0, 0, [0.1, 0.1, 0.11], 0.02);
+      R.tube(l.x, l.y + 0.22, l.z, l.x, l.y + 0.6, l.z, 0.01, 0.01, [0.05, 0.05, 0.05], 0);
+    } else if (l.kind === 'fire') {
+      for (let i = 0; i < 4; i++) { const a = i * 1.6 + t * 2, h = 0.25 + Math.abs(Math.sin(t * 9 + i * 2 + l.ph)) * 0.35; R.sphere(l.x + Math.cos(a) * 0.12, l.y - 0.35 + h * 0.5, l.z + Math.sin(a) * 0.12, 0.13, h * 0.55, 0.13, [1, 0.55 + 0.2 * Math.sin(t * 7 + i), 0.15], 1); }
     } else if (l.kind === 'floor') {
       R.rbox(l.x, 0.1, l.z, 0.46, 0.2, 0.2, Math.atan2(l.nx, l.nz) * 0 + (l.nx ? Math.PI / 2 : 0), 0, [0.16, 0.17, 0.2], 0.03, 0, 1, 0.5);
       R.rbox(l.x, 0.24, l.z, 0.38, 0.05, 0.14, (l.nx ? Math.PI / 2 : 0), 0, c, 0.02, glow);

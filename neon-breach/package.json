@@ -1,15 +1,17 @@
 {
   "name": "neon-breach",
   "version": "0.1.0",
-  "description": "Neon Breach - an original browser multiplayer tactical arena shooter",
+  "description": "Neon Breach: Outbreak - a co-op zombie shooter in the browser with an AI Director, and a Versus mode as the special infected",
   "type": "module",
   "main": "server/index.js",
   "scripts": {
     "start": "node server/index.js",
-    "test": "node test/validate-maps.js && node test/physics-walk.js && node test/sim-bots.js && node test/vote-call.js && node test/combat.js && node test/streaks.js && node test/visuals.js && node test/cameras.js",
+    "test": "node test/validate-campaign.js && node test/sim-outbreak.js all 12 normal && node test/versus.js && node test/validate-maps.js && node test/physics-walk.js && node test/sim-bots.js && node test/vote-call.js && node test/combat.js && node test/streaks.js && node test/visuals.js && node test/cameras.js",
     "dev": "node --watch server/index.js"
   },
-  "engines": { "node": ">=18" },
+  "engines": {
+    "node": ">=18"
+  },
   "dependencies": {
     "ws": "^8.18.0"
   }

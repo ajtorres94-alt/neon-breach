@@ -1,0 +1,41 @@
+// Campaign chapters: every route variant is walkable start -> goal, the crescendo panel is reachable before the gate
+// opens, every item / weapon spot can be reached (within use range), closets open onto the route, spawns are clear.
+import { getMap, MAP_IDS } from '../shared/maps.js';
+import { hitBox, floorAt, P } from '../shared/physics.js';
+import { nearestNode, findPath } from '../shared/nav.js';
+
+let problems = 0;
+const bad = (m, msg) => { problems++; console.log(`  ✗ [${m.id}] ${msg}`); };
+for (const id of MAP_IDS) {
+  const m = getMap(id), nav = m.nav;
+  console.log(`${m.name} (chapter ${m.chapter}): ${m.boxes.length} boxes, ${nav.nodes.length} nav nodes, route ${m.routeLen.toFixed(0)} m`);
+  for (const [i, s] of m.spawns.t0.entries()) {
+    const b = hitBox(m.boxes, s.x, s.y + 0.02, s.z, P.r, P.h); if (b) bad(m, `survivor spawn ${i} overlaps geometry`);
+    if (!(s.x > m.start.x0 && s.x < m.start.x1 && s.z > m.start.z0 && s.z < m.start.z1)) bad(m, `survivor spawn ${i} is outside the start safe room`);
+  }
+  const start = nearestNode(nav, m.spawns.t0[0].x, m.spawns.t0[0].y, m.spawns.t0[0].z);
+  const g = m.goal, goal = nearestNode(nav, (g.x0 + g.x1) / 2, 0, (g.z0 + g.z1) / 2);
+  const variants = m.routes.length ? m.routes[0].map(x => [x]) : [[]];
+  for (const v of variants) {
+    const closed = new Set([...v, ...m.dyn.filter(d => d.kind === 'closet').map(d => d.id)]);
+    const p = findPath(nav, start.i, goal.i, closed);
+    if (!p) bad(m, `no route to the goal with ${v.join(',') || 'nothing'} closed`); else console.log(`  route with ${v.join(',') || '-'} closed: ${p.length} nodes`);
+    if (m.crescendo) {
+      const cl = new Set([...closed, m.crescendo.gate]);
+      if (findPath(nav, start.i, goal.i, cl)) bad(m, 'the goal is reachable while the crescendo gate is shut');
+      const panel = nearestNode(nav, m.crescendo.x, 0, m.crescendo.z);
+      if (!findPath(nav, start.i, panel.i, cl)) bad(m, 'the crescendo panel is not reachable with the gate shut');
+    }
+  }
+  if (m.finale) { const r = nearestNode(nav, m.finale.radio.x, 0, m.finale.radio.z); if (!findPath(nav, start.i, r.i)) bad(m, 'the finale radio is unreachable'); }
+  // every pickup: some reachable ground node within use range
+  const reachable = new Set(); { const q = [start.i]; reachable.add(start.i); while (q.length) { const i = q.pop(); for (const j of nav.nodes[i].links) if (!reachable.has(j)) { reachable.add(j); q.push(j); } } }
+  for (const pk of m.pickups) {
+    const near = nav.nodes.some(n => reachable.has(n.i) && Math.hypot(n.x - pk.x, n.z - pk.z) < 1.8 && Math.abs(n.y - pk.y) < 1.5);
+    if (!near) bad(m, `pickup ${pk.id} (${pk.kinds ? pk.kinds.join('/') : pk.kind}) at ${pk.x.toFixed(1)},${pk.z.toFixed(1)} is out of reach`);
+  }
+  for (const c of m.closets) { const n = nearestNode(nav, c.out.x, 0, c.out.z); if (!n || !reachable.has(n.i)) bad(m, `closet ${c.door} opens onto an unreachable spot`); if (hitBox(m.boxes, c.x, 0.02, c.z, P.r, P.h)) bad(m, `closet ${c.door} interior is blocked`); }
+  console.log(`  ${m.pickups.length} item spots, ${m.closets.length} closet(s), ${m.dyn.length} dynamic pieces${m.crescendo ? ', crescendo' : ''}${m.finale ? ', finale' : ''}`);
+}
+console.log(problems ? `\n${problems} problem(s)` : '\nAll chapters OK');
+process.exit(problems ? 1 : 0);

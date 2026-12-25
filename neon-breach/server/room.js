@@ -9,6 +9,8 @@ import {
 } from '../shared/weapons.js';
 import { makeBot, botThink, BOT_NAMES } from './bots.js';
 import { Streaks, UNIT_WIDS } from './streaks.js';
+import { Outbreak } from './outbreak.js';
+import { SURVIVOR_NAMES, DIFFICULTY } from '../shared/outbreak.js';
 
 const DT = 1 / TICK_RATE;
 const nowS = () => Date.now() / 1000;
@@ -42,6 +44,7 @@ export class Room {
     this.rotation = 0;
     this.vote = null; this.callAt = new Map();
     this.streaks = new Streaks(this);
+    this.ob = null; this.vsHalf = 1; this.vsScore = [0, 0]; this.vsSurvSquad = 0; this.lastBoss = null;
     this.interval = setInterval(() => { try { this.update(); } catch (e) { console.error('room update error', this.code, e); } }, 1000 / TICK_RATE);
     if (this.isPublic) { this.fillBots(); this.startMatch(); }
   }
@@ -53,6 +56,7 @@ export class Room {
   send(p, obj) { if (p.ws && p.ws.readyState === 1) p.ws.send(JSON.stringify(obj)); }
   broadcast(obj) { const s = JSON.stringify(obj); for (const p of this.humans) if (p.ws.readyState === 1) p.ws.send(s); }
   eyeY(p) { return p.y + (p.crouch ? P.eyec : P.eye); }
+  get outbreak() { return !!(MODES[this.settings.mode] && MODES[this.settings.mode].outbreak); }
 
   newPlayer(name, ws, bot) {
     const p = {
@@ -62,6 +66,7 @@ export class Room {
       mines: 0, minesOut: 0, lasers: 0, laserOut: 0, knives: GADGETS.knife.start, lastMelee: 0, lastThrow: 0, kills: 0, deaths: 0, assists: 0, caps: 0, returns: 0, score: 0,
       lastFire: {}, dmgBy: new Map(), carrying: -1, lastIn: nowS(), joined: nowS(),
     };
+    p.carryKey = bot ? 'bot:' + name : 'p' + p.id;
     return p;
   }
 
@@ -75,7 +80,7 @@ export class Room {
   roomInfo() {
     return {
       t: 'room', code: this.code, host: this.hostId, phase: this.phase, settings: this.settings, public: this.isPublic,
-      players: [...this.players.values()].map(p => ({ id: p.id, name: p.name, team: p.team, bot: !!p.bot, op: p.op })),
+      players: [...this.players.values()].map(p => ({ id: p.id, name: p.name, team: p.team, bot: !!p.bot, op: p.op, sq: p.squad })),
       max: MAX_PLAYERS,
     };
   }
@@ -87,16 +92,22 @@ export class Room {
       if (!bots.length) return null;
       this.removePlayer(bots[bots.length - 1], true); // bots step aside for people
     }
+    if (this.outbreak && this.settings.mode === 'campaign' && this.humans.length >= 4) return null;
     const p = this.newPlayer(name, ws, false);
-    p.op = op | 0; p.team = this.smallerTeam();
+    p.op = op | 0; p.team = this.outbreak ? this.outbreakTeamFor() : this.smallerTeam();
+    p.squad = p.team === 0 ? this.vsSurvSquad : 1 - this.vsSurvSquad;
     this.players.set(p.id, p);
+    if (this.ob && p.team === 0 && (this.phase === 'play' || this.phase === 'countdown')) {
+      const bot = this.bots.find(b => b.team === 0);
+      if (bot) { this.takeOver(p, bot); this.idleSince = null; this.send(p, { t: 'welcome', id: p.id, room: this.code }); this.send(p, this.matchMsg()); this.sendTakeover(p); this.fillBots(true); this.pushRoom(); return p; }
+    }
     if (this.hostId == null) this.hostId = p.id;
     this.idleSince = null;
     this.fillBots(true);
     this.send(p, { t: 'welcome', id: p.id, room: this.code });
     if (this.phase !== 'lobby') {
       this.send(p, this.matchMsg());
-      if (this.phase === 'play' || this.phase === 'countdown') this.spawn(p);
+      if (this.phase === 'play' || this.phase === 'countdown') { if (this.ob && p.team === 0) { this.spawn(p); this.ob.die(p, null, 'late'); p.deadAt = nowS() - 30; } else this.spawn(p); }
     }
     this.pushRoom();
     return p;
@@ -105,6 +116,11 @@ export class Room {
   removePlayer(p, silent) {
     if (!this.players.has(p.id)) return;
     if (p.alive) this.dropCarried(p);
+    if (this.ob && p.pinV) this.ob.release(p.pinV, 'left');
+    if (this.ob && p.team === 0 && !p.bot && this.phase !== 'lobby') {     // a bot takes over the survivor that was left behind
+      const name = (SURVIVOR_NAMES.filter(n => ![...this.players.values()].some(q => q.name === n))[0]) || 'Bot' + this.nextId;
+      const b = this.newPlayer(name, null, true); b.team = 0; b.op = p.op; this.takeOver(b, p); this.players.set(b.id, b);
+    }
     this.players.delete(p.id);
     if (this.hostId === p.id) { const h = this.humans[0]; this.hostId = h ? h.id : null; }
     if (!this.humans.length) this.idleSince = nowS();
@@ -112,7 +128,41 @@ export class Room {
   }
 
   /** Keep the roster at the "fill to N" target: bots hold empty slots and step aside when people join. */
+  outbreakTeamFor() {
+    if (this.settings.mode !== 'versus') return 0;
+    const c = [0, 0]; for (const p of this.humans) c[p.team]++;
+    return c[1] < c[0] ? 1 : 0;
+  }
+  /** Copy a survivor's body (position, health, items, state) to another player: a joining human replaces a bot, a bot replaces a leaver. */
+  takeOver(to, from) {
+    const keys = ['x', 'y', 'z', 'vx', 'vy', 'vz', 'yaw', 'pitch', 'hp', 'tmp', 'downs', 'downHp', 'down', 'dead', 'closet', 'alive', 'kit', 'pills', 'thr', 'wpn', 'maxFlow', 'deadAt', 'bileUntil', 'spawnI', 'kills', 'ck', 'sk', 'int', 'grounded', 'crouch'];
+    for (const k of keys) if (from[k] !== undefined) to[k] = from[k];
+    to.owned = new Set(from.owned || ['pistol']); to.team = 0; to.squad = from.squad; to.carryKey = from.carryKey;
+    to.pinBy = from.pinBy || null; if (to.pinBy) to.pinBy.pinV = to;
+    to.use = null; to.lock = false; to.ghost = false; to.cls = null; to.lastShove = 0;
+    if (this.ob) for (const e of this.ob.ents) if (e.tgt === from.id) e.tgt = to.id;
+    this.players.delete(from.id);
+  }
+  sendTakeover(p) {
+    this.send(p, { t: 'spawn', x: p.x, y: p.y, z: p.z, yaw: p.yaw, mines: 0, ob: { primary: [...p.owned].find(w => w !== 'pistol') || null, takeover: 1 } });
+  }
+
   fillBots(silent) {
+    if (this.outbreak) {                                               // Outbreak: always four survivors; bots fill the empty survivor slots
+      let changed = false;
+      for (const b of this.bots) if (b.team !== 0) { this.players.delete(b.id); changed = true; }
+      let surv = [...this.players.values()].filter(p => p.team === 0);
+      while (surv.length > 4) { const b = surv.filter(p => p.bot).pop(); if (!b) break; this.players.delete(b.id); surv = surv.filter(p => p !== b); changed = true; }
+      while (surv.length < 4 && this.players.size < MAX_PLAYERS) {
+        const used = new Set([...this.players.values()].map(p => p.name));
+        const name = SURVIVOR_NAMES.filter(n => !used.has(n))[0] || 'Bot' + this.nextId;
+        const b = this.newPlayer(name, null, true); b.op = (Math.random() * 6) | 0; b.team = 0; b.squad = this.vsSurvSquad;
+        this.players.set(b.id, b); surv.push(b); changed = true;
+        if (this.ob && (this.phase === 'play' || this.phase === 'countdown')) this.spawn(b);
+      }
+      if (changed && !silent) this.pushRoom();
+      return;
+    }
     const target = this.settings.bots | 0;
     const want = target > 0 ? Math.max(0, target - this.humans.length) : 0;
     let bots = this.bots;
@@ -148,14 +198,20 @@ export class Room {
     if (['clear', 'rain'].includes(msg.weather)) s.weather = msg.weather;
     if (['random', 'classic'].includes(msg.items)) s.items = msg.items;
     if (['arsenal', 'tactical'].includes(msg.loadout)) s.loadout = msg.loadout;
+    if (DIFFICULTY[msg.difficulty]) s.difficulty = msg.difficulty;
     if (Array.isArray(msg.teamNames)) s.teamNames = [0, 1].map(i => cleanTeamName(msg.teamNames[i]));
     this.map = getMap(s.map); this.mode = MODES[s.mode]; this.teamMode = this.mode.team;
+    if (this.outbreak) for (const p of this.players.values()) { if (!p.bot) p.team = 0; }
+    if (s.mode === 'versus') { const hs = this.humans; hs.forEach((p, i) => { p.team = i % 2; p.squad = p.team; }); }
+    this.vsHalf = 1; this.vsScore = [0, 0]; this.vsSurvSquad = 0;
     this.fillBots(true);
     this.pushRoom();
   }
 
   handleTeam(p, team) {
     if (this.phase !== 'lobby' || (team !== 0 && team !== 1)) return;
+    if (this.outbreak && this.settings.mode !== 'versus') return;
+    if (this.settings.mode === 'versus') { const c = [0, 0]; for (const q of this.humans) if (q !== p) c[q.team]++; if (c[team] >= 4) return; p.team = team; p.squad = team; this.fillBots(true); this.pushRoom(); return; }
     const c = [0, 0]; for (const q of this.players.values()) if (q !== p) c[q.team]++;
     if (c[team] > c[1 - team]) return; // keep squads within one player of each other
     p.team = team; this.pushRoom();
@@ -163,11 +219,51 @@ export class Room {
 
   // ------------------------------------------------------------ match lifecycle
   matchMsg() {
-    return { t: 'match', map: this.settings.map, mode: this.settings.mode, settings: this.settings, pk: this.pickups.map(s => s.kind), phase: this.phase, cams: this.cams || [], camSeed: this.camSeed || 0 };
+    return { t: 'match', map: this.settings.map, mode: this.settings.mode, settings: this.settings, pk: this.pickups.map(s => s.kind), phase: this.phase, cams: this.cams || [], camSeed: this.camSeed || 0,
+      ob: this.ob ? { half: this.vsHalf, vs: this.vsScore, sq: this.vsSurvSquad, chapter: this.ob.base.chapter, name: this.ob.base.name } : null };
+  }
+
+  /** Outbreak chapter start. carry: survivor state from the last chapter; layout: same barricades/items/boss (Versus second half). */
+  startOutbreak(carry, layout) {
+    const s = this.settings;
+    this.mode = MODES[s.mode]; this.teamMode = true;
+    this.fillBots(true);
+    this.mines = []; this.tokens = []; this.projs = []; this.lasers = []; this.winner = null; this.cams = []; this.flags = null;
+    this.streaks.reset();
+    this.ob = new Outbreak(this, carry || new Map(), layout || null);
+    this.chapterCarry = carry || new Map(); this.chapterLayout = this.ob.layout;
+    this.ob.begin();
+    for (const p of this.players.values()) { p.kills = p.deaths = p.assists = p.caps = p.returns = p.score = 0; p.ck = 0; p.sk = 0; p.carrying = -1; p.streak = 0; p.offers = []; p.helmet = false; p.wall = false; p.exposedUntil = 0; p.lastFire = {}; }
+    this.phase = 'countdown'; this.countdownEnd = nowS() + 3; this.timeLeft = 0;
+    this.broadcast(this.matchMsg());
+    for (const p of this.players.values()) this.spawn(p);
+    this.pushRoom();
+  }
+  /** Called by the Outbreak when a chapter is over (made it, or wiped). */
+  outbreakNext(ob) {
+    const res = ob.result || { ok: false };
+    if (this.settings.mode === 'versus') {
+      this.vsScore[this.vsSurvSquad] += res.score || 0;
+      if (this.vsHalf === 1) {
+        this.vsHalf = 2; this.vsSurvSquad = 1 - this.vsSurvSquad;
+        for (const p of this.players.values()) if (!p.bot) p.team = p.squad === this.vsSurvSquad ? 0 : 1;
+        return this.startOutbreak(null, this.chapterLayout);
+      }
+      const w = this.vsScore[0] === this.vsScore[1] ? { type: 'draw' } : { type: 'team', id: this.vsScore[0] > this.vsScore[1] ? 0 : 1, squads: true };
+      this.ob = null; this.teamScore = [...this.vsScore];
+      this.endMatch(w); return;
+    }
+    if (!res.ok) return this.startOutbreak(this.chapterCarry, null);         // wiped: try the chapter again from its start
+    if (res.final) { this.ob = null; this.endMatch({ type: 'team', id: 0, campaign: true }); return; }
+    const carry = ob.collectCarry();
+    this.settings.map = ob.base.next;
+    this.startOutbreak(carry, null);
   }
 
   startMatch() {
     const s = this.settings;
+    if (MODES[s.mode] && MODES[s.mode].outbreak) { this.vsHalf = 1; this.vsScore = [0, 0]; this.vsSurvSquad = 0; for (const p of this.players.values()) if (!p.bot) { if (s.mode !== 'versus') p.team = 0; p.squad = p.team; } return this.startOutbreak(null, null); }
+    this.ob = null;
     this.map = getMap(s.map); this.mode = MODES[s.mode]; this.teamMode = this.mode.team;
     this.fillBots(true);
     // rebalance teams
@@ -203,6 +299,7 @@ export class Room {
   }
 
   spawn(p) {
+    if (this.ob) return this.ob.spawn(p);
     const m = this.map;
     let list = this.teamMode ? (p.team === 0 ? m.spawns.t0 : m.spawns.t1) : m.spawns.ffa;
     // pick the spawn farthest from living enemies
@@ -227,6 +324,7 @@ export class Room {
 
   endMatch(winner) {
     if (this.phase === 'ended') return;
+    this.ob = null;
     this.phase = 'ended'; this.winner = winner; this.endAt = nowS() + 12;
     this.vote = { options: this.pickVoteOptions(), votes: new Map() };
     this.broadcast({ t: 'end', winner, teamScore: this.teamScore, mode: this.settings.mode, players: this.playerStats(), teams: this.teamMode,
@@ -235,7 +333,7 @@ export class Room {
   }
 
   playerStats() {
-    return [...this.players.values()].map(p => ({ id: p.id, name: p.name, team: p.team, bot: !!p.bot, pn: p.bot ? p.bot.pers.name : '', k: p.kills, d: p.deaths, a: p.assists, cp: p.caps, rt: p.returns, sc: p.score }));
+    return [...this.players.values()].map(p => ({ id: p.id, name: p.name, team: p.team, sq: p.squad, bot: !!p.bot, pn: p.bot ? (this.outbreak ? 'Survivor' : p.bot.pers.name) : '', k: p.kills, d: p.deaths, a: p.assists, cp: p.caps, rt: p.returns, sc: p.score, ck: p.ck || 0, sk: p.sk || 0 }));
   }
 
   checkWin() {
@@ -267,6 +365,12 @@ export class Room {
       case 'laser': return this.onLaser(p, msg);
       case 'throw': return this.onThrow(p, msg);
       case 'melee': return this.onMelee(p);
+      case 'use': if (this.ob && this.phase === 'play') this.ob.onUse(p, msg.h ? 1 : 0); return;
+      case 'heal': if (this.ob && this.phase === 'play') this.ob.onHeal(p, msg.h ? 1 : 0); return;
+      case 'pills': if (this.ob && this.phase === 'play') this.ob.onPills(p); return;
+      case 'throwi': { if (!this.ob || this.phase !== 'play') return; const o = Array.isArray(msg.o) ? msg.o : null, d = Array.isArray(msg.d) ? msg.d : null; if (!o || !d || ![...o, ...d].every(Number.isFinite)) return; const eye = [p.x, this.eyeY(p), p.z]; this.ob.onThrowItem(p, Math.hypot(o[0] - eye[0], o[1] - eye[1], o[2] - eye[2]) < 2.2 ? o : eye, norm3(d)); return; }
+      case 'ab': { if (!this.ob || this.phase !== 'play' || p.team !== 1) return; const d = Array.isArray(msg.d) ? msg.d : null; if (!d || !d.every(Number.isFinite)) return; this.ob.ability(p, d); return; }
+      case 'spawnme': if (this.ob && p.team === 1) this.ob.materialize(p); return;
       case 'ks': return this.streaks.pick(p, msg.k);
       case 'cfg': return this.handleCfg(p, msg);
       case 'team': return this.handleTeam(p, msg.team | 0);
@@ -281,17 +385,21 @@ export class Room {
   }
 
   onInput(p, m) {
-    if (!p.alive || this.phase === 'ended') return;
+    if (this.ob) {
+      if (this.phase === 'ended') return;
+      if (!this.ob.acceptInput(p)) { p.yaw = +m.a || 0; p.pitch = Math.max(-1.6, Math.min(1.6, +m.p || 0)); p.lastIn = nowS(); if (WEAPONS[m.w] && p.owned.has(m.w)) p.wpn = m.w; return; }
+    } else if (!p.alive || this.phase === 'ended') return;
     const t = nowS(); const dt = Math.min(0.5, Math.max(0.001, t - p.lastIn)); p.lastIn = t;
     const x = +m.x, y = +m.y, z = +m.z;
     if (![x, y, z].every(Number.isFinite)) return;
     const dist = Math.hypot(x - p.x, z - p.z);
-    const allowed = P.sprint * 1.5 * dt + 1.2;
+    const allowed = (this.ob ? this.ob.speedCap(p) : P.sprint * 1.5) * dt + 1.2;
     if (dist > allowed + 3 || Math.abs(y - p.y) > 14 * dt + 4) { this.send(p, { t: 'tp', x: p.x, y: p.y, z: p.z }); return; }
     p.x = Math.max(-28, Math.min(28, x)); p.z = Math.max(-28, Math.min(28, z)); p.y = Math.max(-10, Math.min(30, y));
     p.yaw = +m.a || 0; p.pitch = Math.max(-1.6, Math.min(1.6, +m.p || 0));
     p.crouch = !!m.c; p.lean = Math.max(-1, Math.min(1, +m.l || 0)); p.ads = !!m.ad;
     if (WEAPONS[m.w] && p.owned.has(m.w)) p.wpn = m.w;
+    if (this.ob) { p.vx = +m.vx || 0; p.vz = +m.vz || 0; p.flash = !!m.fl; }
     if (p.y < -9) this.damage(p, 999, null, 'fall', false);
   }
 
@@ -306,6 +414,7 @@ export class Room {
   /** Authoritative hitscan. Shared by humans and bots. */
   fire(p, wid, origin, dir, ads) {
     if (!p.alive || this.phase !== 'play') return;
+    if (this.ob && (p.team !== 0 || p.pinBy || p.use || (p.down && wid !== 'pistol') || this.ob.state !== 'play')) return;
     const w = WEAPONS[wid] || (wid === 'sentry' ? SENTRY_W : null);
     if (!w || !p.owned.has(wid)) return;
     const t = nowS();
@@ -332,12 +441,22 @@ export class Room {
       let maxT = wh ? wh.t : w.range, victim = null, vhead = false, uhit = null;
       const uh = this.streaks.hitUnits(origin, d, maxT, p);
       if (uh) { maxT = uh.t; uhit = uh.unit; }
+      let ehit = null;
+      if (this.ob) { const eh = this.ob.hitEnts(origin, d, maxT); if (eh) { maxT = eh.t; ehit = eh; vhead = eh.head; } }
       for (const o of this.players.values()) {
         if (o === p || !o.alive || o.id === p.ownerId) continue;
         if (this.teamMode && o.team === p.team) continue;
-        const h = o.crouch ? P.hc : P.h, R = 0.45; // slightly generous hitbox to forgive network latency
+        const hd = this.ob && this.ob.hitDims(o);
+        const h = hd ? hd[1] : o.crouch ? P.hc : P.h, R = hd ? hd[0] : 0.45; // slightly generous hitbox to forgive network latency
         const tt = rayAABB(origin[0], origin[1], origin[2], d[0], d[1], d[2], o.x - R, o.y, o.z - R, o.x + R, o.y + h, o.z + R);
-        if (tt >= 0 && tt < maxT) { maxT = tt; victim = o; uhit = null; vhead = (origin[1] + d[1] * tt) > o.y + h - 0.36; }
+        if (tt >= 0 && tt < maxT) { maxT = tt; victim = o; uhit = null; ehit = null; vhead = (origin[1] + d[1] * tt) > o.y + h - 0.36; }
+      }
+      if (ehit && !victim) {
+        let dmg = w.dmg * (ehit.head ? (ehit.e.k === 'common' ? 3 : w.hs) : 1);
+        if (!w.nofall) dmg *= 1 - 0.5 * Math.pow(maxT / w.range, 2);
+        ends.push([r2(origin[0] + d[0] * maxT), r2(origin[1] + d[1] * maxT), r2(origin[2] + d[2] * maxT), 1]);
+        this.ob.damageEnt(ehit.e, dmg, p, wid, ehit.head);
+        continue;
       }
       ends.push([r2(origin[0] + d[0] * maxT), r2(origin[1] + d[1] * maxT), r2(origin[2] + d[2] * maxT)]);
       if (victim && vhead && victim.helmet) { vhead = false; victim.helmet = false; this.emit({ e: 'helmet', id: victim.id, x: r2(victim.x), y: r2(victim.y + 1.7), z: r2(victim.z) }); }
@@ -351,9 +470,11 @@ export class Room {
       }
     }
     this.emit({ e: 'shot', id: p.id, w: wid, o: [r2(origin[0]), r2(origin[1]), r2(origin[2])], ends });
+    if (this.ob) this.ob.noise(p);
   }
 
   damage(v, amt, att, wid, head, pierce = false) {
+    if (this.ob) return this.ob.damagePlayer(v, amt, att, wid, head);
     if (!v.alive) return;
     if (att && att.unit) { wid = att.unit.type; att = this.players.get(att.unit.owner) || null; if (!att) att = { id: 0, team: -1, unitOnly: true, kills: 0, score: 0, assists: 0 }; }
     const t = nowS();
@@ -557,6 +678,7 @@ export class Room {
   }
 
   onMelee(p) {
+    if (this.ob) { if (this.phase !== 'play') return; return p.team === 0 ? this.ob.shove(p) : this.ob.claw(p); }
     const G = GADGETS.melee, t = nowS();
     if (!p.alive || this.phase !== 'play' || t - p.lastMelee < G.cooldown) return;
     p.lastMelee = t;
@@ -628,6 +750,10 @@ export class Room {
       }
       this.snapshot(t); return;
     }
+    if (this.ob) {
+      if (this.phase === 'play' && (this.humans.length || !this.isPublic || this.simulateEmpty)) this.ob.tick(DT, t);   // an empty public room holds still until someone joins
+      this.snapshot(t); return;
+    }
     if (this.phase === 'play') this.timeLeft = Math.max(0, this.matchEnd - t);
 
     for (const p of this.players.values()) {
@@ -695,6 +821,7 @@ export class Room {
 
   nextPublicMatch(win) {
     this.rotation++;
+    if (this.outbreak) { this.settings.map = win && MAP_IDS.includes(win) ? win : MAP_IDS[0]; this.startMatch(); return; }
     const maps = MAP_IDS, modes = ['dm', 'tdm', 'ctf', 'koth', 'kc', 'gg'];
     const mode = modes[this.rotation % modes.length];
     this.settings.map = win && MAP_IDS.includes(win) ? win : maps[this.rotation % maps.length];
@@ -788,6 +915,7 @@ export class Room {
         h: Math.round(p.hp), r: Math.round(p.armor), w: p.wpn, al: p.alive ? 1 : 0, ad: p.ads ? 1 : 0, pr: t < p.protectUntil ? 1 : 0,
         k: p.kills, d: p.deaths, as: p.assists, cp: p.caps, rt: p.returns, sc: p.score, tm: p.team,
         ex: p.exposedUntil > t ? 1 : 0, cr: p.carrying, gd: p.owned.has('golden') ? 1 : 0, mi: p.mines, lm: p.lasers, kn: p.knives, st: p.streak || 0, hm: p.helmet ? 1 : 0, ww: p.wall ? 1 : 0,
+        ...(this.ob ? { o: this.ob.playerExtra(p, t) } : null),
       });
     }
     const snap = {
@@ -803,6 +931,7 @@ export class Room {
     if (this.settings.mode === 'koth') snap.h = this.hillOwner;
     if (this.settings.mode === 'kc') snap.tk = this.tokens.map(k => [k.id, r2(k.x), r2(k.y), r2(k.z), k.team]);
     if (this.settings.mode === 'gg') snap.g = [this.golden.holder, r2(this.golden.x), r2(this.golden.y), r2(this.golden.z)];
+    if (this.ob) Object.assign(snap, this.ob.snapshot(t, this.tick % 2 === 0));
     const base = JSON.stringify(snap).slice(0, -1);
     for (const p of this.humans) {
       if (p.ws.readyState !== 1) continue;
@@ -813,7 +942,7 @@ export class Room {
   }
 
   info() {
-    return { code: this.code, map: this.settings.map, mode: this.settings.mode, players: this.humans.length, total: this.players.size, max: MAX_PLAYERS, phase: this.phase, time: Math.ceil(this.timeLeft), public: this.isPublic };
+    return { code: this.code, map: this.settings.map, mode: this.settings.mode, players: this.humans.length, total: this.players.size, max: this.settings.mode === 'campaign' ? 4 : MAX_PLAYERS, phase: this.phase, time: Math.ceil(this.timeLeft), public: this.isPublic, chapter: this.ob ? this.ob.base.chapter : 0, diff: this.settings.difficulty };
   }
 
   destroy() { clearInterval(this.interval); }

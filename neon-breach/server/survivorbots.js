@@ -1,0 +1,188 @@
+// Survivor bots: stay with the team, shoot threats (pinners first, then specials, then the horde in reach),
+// shove commons off, free pinned teammates, revive the downed, heal when it's quiet, grab what they need on the way.
+import { P, stepBody, raycast, dirFromAngles, norm3 } from '../shared/physics.js';
+import { nearestNode, findPath } from '../shared/nav.js';
+import { SURV, INF } from '../shared/outbreak.js';
+import { WEAPONS } from '../shared/weapons.js';
+
+const angDiff = (a, b) => { let d = b - a; while (d > Math.PI) d -= 2 * Math.PI; while (d < -Math.PI) d += 2 * Math.PI; return d; };
+const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
+const RANK = { rifle: 5, m4: 5, aug: 5, spas: 4, sniper: 3, smg: 2, mp5: 2, mossberg: 2, shotgun: 2, p90: 2, pistol: 0 };
+
+function state(p) {
+  return p.sb ||= { scanAt: 0, threat: null, threats: [], path: null, pi: 1, pathAt: 0, goal: null, errAt: 0, ey: 0, ep: 0, stuckAt: 0, lx: 0, lz: 0, stuck: 0, jumpUntil: 0, reactAt: 0, lastTgt: null, wait: 0 };
+}
+
+/** Visible threats around the bot, nearest first. Entities and player-controlled infected alike. */
+function scan(ob, p, t) {
+  const eye = [p.x, p.y + (p.down ? 0.6 : P.eye), p.z], out = [];
+  const consider = (a, k, hy) => {
+    const dx = a.x - p.x, dz = a.z - p.z, d = Math.hypot(dx, dz);
+    if (d > (k === 'common' ? 16 : 32)) return;
+    const ty = a.y + hy, dir = [a.x - eye[0], ty - eye[1], a.z - eye[2]], L = Math.hypot(dir[0], dir[1], dir[2]);
+    if (raycast(ob.map.boxes, eye, [dir[0] / L, dir[1] / L, dir[2] / L], L - 0.3)) return;
+    out.push({ a, k, d, hy });
+  };
+  for (const e of ob.ents) { if (e.delay > t || e.dead) continue; if (e.k === 'weeper' && e.st === 'sit') continue; if (e.k === 'common' && e.st === 'idle' && Math.hypot(e.x - p.x, e.z - p.z) > 7) continue; consider(e, e.k, e.k === 'brute' ? 1.5 : e.k === 'common' ? 1.35 : 1.1); }
+  for (const q of ob.infectedPlayers()) if (q.alive && !q.ghost) consider(q, q.cls, q.cls === 'brute' ? 1.5 : 1.0);
+  out.sort((a, b) => a.d - b.d);
+  return out;
+}
+
+function pickTarget(ob, p, threats) {
+  const pinners = threats.filter(x => x.a.pinV);
+  if (pinners.length) return pinners[0];
+  const sp = threats.filter(x => x.k !== 'common' && x.k !== 'weeper' && x.k !== 'brute');
+  if (sp.length) return sp[0];
+  const br = threats.find(x => x.k === 'brute' || x.k === 'weeper'); if (br && br.d < 26) return br;
+  const cm = threats.find(x => x.k === 'common'); return cm || null;
+}
+
+function goTo(ob, p, b, goal, t) {
+  const nav = ob.map.nav;
+  if (!goal) return null;
+  if (!b.path || t >= b.pathAt || b.goalKey !== goal.key) {
+    b.pathAt = t + 0.7; b.goalKey = goal.key;
+    const a = ob.node(p.x, p.y, p.z), g = ob.node(goal.x, goal.y || 0, goal.z);
+    b.path = a && g ? findPath(nav, a.i, g.i, ob.closed) : null; b.pi = 1;
+  }
+  if (!b.path) { const dg = Math.hypot(goal.x - p.x, goal.z - p.z); if (dg < 5) { const d = dg || 1; return [(goal.x - p.x) / d, (goal.z - p.z) / d, dg]; } return [0, 0, 0]; }
+  while (b.pi < b.path.length) { const n = nav.nodes[b.path[b.pi]]; if (Math.hypot(n.x - p.x, n.z - p.z) < 0.9 && Math.abs(n.y - p.y) < 1.2) b.pi++; else break; }
+  const dg = Math.hypot(goal.x - p.x, goal.z - p.z);
+  if (b.pi >= b.path.length) { const dx = goal.x - p.x, dz = goal.z - p.z, d = Math.hypot(dx, dz) || 1; return [dx / d, dz / d, dg]; }
+  const n = nav.nodes[b.path[b.pi]], dx = n.x - p.x, dz = n.z - p.z, d = Math.hypot(dx, dz) || 1;
+  return [dx / d, dz / d, dg];
+}
+
+/** Where the team is heading: a node a little further along the route than the bot. */
+function advanceGoal(ob, p) {
+  const m = ob.base, goal = m.goal, gx = (goal.x0 + goal.x1) / 2, gz = (goal.z0 + goal.z1) / 2;
+  // finale before the rescue arrives: hold near the radio
+  if (ob.fin && ob.fin.started && !ob.fin.rescue) { const r = m.finale.radio; return { x: r.x, y: r.y, z: r.z, key: 'radio' }; }
+  if (ob.cresc && !ob.cresc.opened) {                           // the route is shut until the gate opens: head for the panel and hold there
+    const cr = m.crescendo, humans = ob.survivorsUp().filter(q => !q.bot);
+    return { x: cr.x, y: 0, z: cr.z, key: 'panel', panel: !ob.cresc.started && !humans.length };
+  }
+  if (ob.fin && !ob.fin.started) {
+    const r = m.finale.radio, f = ob.flowOf(r.x, 0, r.z), myF = ob.flowOf(p.x, p.y, p.z);
+    if (myF > f - 25) return { x: r.x, y: 0, z: r.z, key: 'radio', radio: !ob.survivorsUp().some(q => !q.bot) };
+  }
+  return { x: gx, y: 0, z: gz, key: 'goal' };
+}
+
+export function survivorBotThink(ob, p, dt, t) {
+  const room = ob.room, b = state(p);
+  if (!p.alive || p.dead || room.phase !== 'play') return;
+  if (p.closet) return;
+  const eyeY = p.y + (p.down ? 0.6 : P.eye), eye = [p.x, eyeY, p.z];
+  // ---- threats
+  if (t >= b.scanAt) {
+    b.scanAt = t + 0.15 + Math.random() * 0.05;
+    b.threats = scan(ob, p, t);
+    const nt = pickTarget(ob, p, b.threats);
+    if (nt && (!b.threat || nt.a !== b.threat.a)) b.reactAt = t + 0.22 + Math.random() * 0.2;
+    b.threat = nt;
+  }
+  const primary = [...p.owned].filter(w => w !== 'pistol' && WEAPONS[w]).sort((a, c) => (RANK[c] || 1) - (RANK[a] || 1))[0];
+  p.wpn = p.down ? 'pistol' : (primary || 'pistol');
+  const tgt = b.threat && !b.threat.a.dead && (b.threat.a.ent || b.threat.a.alive) ? b.threat : null;
+
+  // ---- shooting (also from the ground while incapacitated; not while pinned or busy)
+  let wantYaw = p.yaw, wantPitch = 0, aiming = false;
+  if (tgt && !p.pinBy && !(p.use && p.use.kind === 'heal')) {
+    const a = tgt.a, ty = a.y + tgt.hy;
+    if (t >= b.errAt) { b.errAt = t + 0.3; const e = tgt.k === 'common' ? 0.035 : 0.025; b.ey = (Math.random() - 0.5) * e * 2; b.ep = (Math.random() - 0.5) * e * 2; }
+    const dx = a.x - p.x, dz = a.z - p.z, hd = Math.hypot(dx, dz) || 1;
+    wantYaw = Math.atan2(-dx, -dz) + b.ey; wantPitch = Math.atan2(ty - eyeY, hd) + b.ep; aiming = true;
+  }
+  const turn = 9 * dt;
+  const dyaw = angDiff(p.yaw, wantYaw);
+  if (aiming || !p.use) { p.yaw += clamp(dyaw, -turn, turn); p.pitch += clamp(wantPitch - p.pitch, -turn, turn); }
+  if (aiming && t >= b.reactAt && Math.abs(dyaw) < 0.14 && !p.pinBy && !p.use) {
+    const w = WEAPONS[p.wpn] || WEAPONS.pistol;
+    if (t >= (b.nextShot || 0)) { room.fire(p, p.wpn, eye, dirFromAngles(p.yaw, p.pitch), false); b.nextShot = t + 1 / w.rate + (w.auto ? 0 : 0.08 + Math.random() * 0.12); }
+  }
+  if (p.down || p.pinBy) return;
+  const hazard = ob.areas.some(a => (a.kind === 'acid' || a.kind === 'fire') && Math.hypot(p.x - a.x, p.z - a.z) < a.r + 0.6);
+  if (p.use && hazard) ob.endUse(p, false);
+  if (p.use) { if (p.use.kind === 'revive' && t - p.use.start > 0.2) return; if (p.use.kind === 'heal') return; }
+
+  // ---- shove commons hugging us, and specials pinning someone next to us
+  const close = b.threats.find(x => x.d < 1.5 && (x.k === 'common' || (x.k !== 'brute' && x.k !== 'weeper')));
+  const pinnedMate = ob.survivors().find(q => q !== p && q.pinBy && !q.dead && Math.hypot(q.x - p.x, q.z - p.z) < 2);
+  if ((close || pinnedMate) && t - p.lastShove > SURV.shoveCd + 0.1) { if (pinnedMate) p.yaw = Math.atan2(-(pinnedMate.x - p.x), -(pinnedMate.z - p.z)); ob.shove(p); }
+
+  // ---- what to do next
+  const mates = ob.survivors().filter(q => q !== p && q.alive && !q.dead && !q.closet);
+  let goal = null, stopAt = 1.6, act = null;
+  const pinned = mates.filter(q => q.pinBy).sort((a, c) => Math.hypot(a.x - p.x, a.z - p.z) - Math.hypot(c.x - p.x, c.z - p.z))[0];
+  const downed = mates.filter(q => q.down && !q.pinBy && !ob.survivors().some(o => o !== p && o.use && o.use.tgt === q)).sort((a, c) => Math.hypot(a.x - p.x, a.z - p.z) - Math.hypot(c.x - p.x, c.z - p.z))[0];
+  const nearCommons = b.threats.filter(x => x.k === 'common' && x.d < 4.5).length;
+  const calm = b.threats.filter(x => x.d < 12).length === 0;
+  if (pinned && Math.hypot(pinned.x - p.x, pinned.z - p.z) < 32) { goal = { x: pinned.x, y: pinned.y, z: pinned.z, key: 'pin' + pinned.id }; stopAt = 1.2; }
+  else if (downed && Math.hypot(downed.x - p.x, downed.z - p.z) < 30 && nearCommons < 3) { goal = { x: downed.x, y: downed.y, z: downed.z, key: 'rev' + downed.id }; stopAt = 1.4; act = 'revive'; }
+  else if (p.kit && p.hp + p.tmp < 40 && calm) { ob.onHeal(p, 1); return; }
+  else {
+    if (p.pills && p.hp + p.tmp < 55 && calm) ob.onPills(p);
+    // closets with a survivor inside
+    const cl = ob.base.closets.find(c => ob.closed.has(c.door) && ob.survivors().some(q => q.closet === c) && Math.hypot(c.out.x - p.x, c.out.z - p.z) < 22);
+    if (cl) { goal = { x: cl.out.x, y: 0, z: cl.out.z, key: 'closet' }; stopAt = 1.2; act = 'use'; }
+    // pick up what is useful within a few metres
+    if (!goal && calm || !goal && nearCommons === 0) {
+      let best = null, bd = 7;
+      for (const s of room.pickups) {
+        if (!s.active) continue;
+        const d = Math.hypot(s.x - p.x, s.z - p.z); if (d > bd || Math.abs(s.y - p.y) > 1.5) continue;
+        const k = s.kind, useful = WEAPONS[k] ? (RANK[k] || 1) > (RANK[primary] || 0) + (primary ? 0.5 : -1) : k === 'medkit' ? !p.kit : k === 'pills' ? !p.pills : (k === 'pipe' || k === 'molotov' || k === 'bile') ? !p.thr : false;
+        if (useful && !(b.skip && b.skip.has(s.id))) { bd = d; best = s; }
+      }
+      if (best) {
+        if (b.pkId !== best.id) { b.pkId = best.id; b.pkSince = t; }
+        if (t - b.pkSince > 5) (b.skip ||= new Set()).add(best.id);                      // can't get to it: forget it
+        else { goal = { x: best.x, y: best.y, z: best.z, key: 'pk' + best.id }; stopAt = 1.6; act = { pick: best }; }
+      }
+    }
+    if (!goal) {
+      // follow the most advanced human, or lead the way (without running off from the team)
+      const humans = mates.filter(q => !q.bot && !q.down);
+      if (humans.length) {
+        const lead = humans.sort((a, c) => (c.maxFlow || 0) - (a.maxFlow || 0))[0], dl = Math.hypot(lead.x - p.x, lead.z - p.z);
+        const off = ((p.id % 3) - 1) * 1.6;
+        goal = { x: lead.x + Math.cos(lead.yaw) * off + Math.sin(lead.yaw) * 1.5, y: lead.y, z: lead.z - Math.sin(lead.yaw) * off + Math.cos(lead.yaw) * 1.5, key: 'lead' }; stopAt = dl < 6 ? 99 : 3.5;
+        if (dl > 5) stopAt = 3;
+      } else {
+        goal = advanceGoal(ob, p);
+        if (goal.panel && Math.hypot(goal.x - p.x, goal.z - p.z) < 2) { ob.onUse(p, 1); }
+        if (goal.radio && Math.hypot(goal.x - p.x, goal.z - p.z) < 2) { ob.onUse(p, 1); }
+        // keep the group together: wait for the rearmost teammate
+        const myF = ob.flowOf(p.x, p.y, p.z), minF = Math.min(myF, ...mates.map(q => ob.flowOf(q.x, q.y, q.z)));
+        if (myF - minF > 9 && goal.key === 'goal') stopAt = 99;
+        if (goal.key === 'panel' || goal.key === 'radio') stopAt = (goal.panel || goal.radio) ? 1.3 : 3 + (p.id % 3);
+      }
+    }
+  }
+  // ---- move
+  let wx = 0, wz = 0, moving = false;
+  if (goal) {
+    const r = goTo(ob, p, b, goal, t);
+    if (r && r[2] > stopAt) { wx = r[0]; wz = r[1]; moving = true; }
+    else if (r && act === 'revive') { if (!p.use) ob.onUse(p, 1); }
+    else if (r && act === 'use') ob.onUse(p, 1);
+    else if (r && act && act.pick) { const ok = ob.takePickup(p, act.pick); if (!ok) (b.skip ||= new Set()).add(act.pick.id); }
+  }
+  // get out of acid and fire
+  for (const a of ob.areas) {
+    if ((a.kind !== 'acid' && a.kind !== 'fire') || Math.hypot(p.x - a.x, p.z - a.z) > a.r + 0.6) continue;
+    const dx = p.x - a.x, dz = p.z - a.z, d = Math.hypot(dx, dz) || 1; wx = dx / d; wz = dz / d; moving = true; b.pathAt = 0;
+    if (p.use && p.use.kind === 'revive') ob.endUse(p, false);
+  }
+  // back off a little from a crowd while shooting
+  if (nearCommons >= 3 && tgt && !pinned) { const dx = tgt.a.x - p.x, dz = tgt.a.z - p.z, d = Math.hypot(dx, dz) || 1; wx = wx * 0.4 - dx / d * 0.8; wz = wz * 0.4 - dz / d * 0.8; moving = true; }
+  // stuck recovery
+  if (t >= b.stuckAt) { b.stuckAt = t + 0.6; if (moving && Math.hypot(p.x - b.lx, p.z - b.lz) < 0.2) { b.stuck++; b.jumpUntil = t + 0.25; b.pathAt = 0; } else b.stuck = 0; b.lx = p.x; b.lz = p.z; }
+  if (!aiming && moving) { const wy = Math.atan2(-wx, -wz); p.yaw += clamp(angDiff(p.yaw, wy), -turn, turn); p.pitch *= 0.9; }
+  let f = 0, r = 0;
+  if (moving) { const sy = Math.sin(p.yaw), cy = Math.cos(p.yaw); f = wx * -sy + wz * -cy; r = wx * cy + wz * -sy; }
+  const speed = (p.hp + p.tmp < SURV.limpBelow) ? SURV.limp : SURV.run;
+  stepBody(ob.map.boxes, p, { f, r, yaw: p.yaw, jump: t < b.jumpUntil, crouch: false, ads: false, speed }, dt);
+}

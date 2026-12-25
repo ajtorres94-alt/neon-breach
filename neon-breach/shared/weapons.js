@@ -79,22 +79,26 @@ export const TEAMS = [
 ];
 
 export const MODES = {
-  dm:   { id: 'dm',   name: 'Deathmatch',       team: false, limits: [20, 30, 50],  def: 30,  limitLabel: 'Kill limit',
+  campaign: { id: 'campaign', name: 'Campaign', team: true, outbreak: true, limits: [1], def: 1, limitLabel: 'Chapters',
+          desc: 'Four survivors against the horde and an AI Director that reads how you are doing. Reach the next safe room; survive the finale.' },
+  versus:   { id: 'versus', name: 'Versus', team: true, outbreak: true, versus: true, limits: [1], def: 1, limitLabel: 'Halves',
+          desc: 'Survivors vs. player-controlled special infected. Each squad plays both sides of the chapter; distance and survivors make the score.' },
+  dm:   { hidden: true, id: 'dm',   name: 'Deathmatch',       team: false, limits: [20, 30, 50],  def: 30,  limitLabel: 'Kill limit',
           desc: 'Free-for-all. First operator to the kill limit wins, or the most kills when the clock runs out.' },
-  tdm:  { id: 'tdm',  name: 'Team Deathmatch',  team: true,  limits: [30, 50, 75],  def: 50,  limitLabel: 'Team kill limit',
+  tdm:  { hidden: true, id: 'tdm',  name: 'Team Deathmatch',  team: true,  limits: [30, 50, 75],  def: 50,  limitLabel: 'Team kill limit',
           desc: 'Two squads. First team to the kill limit wins.' },
-  ctf:  { id: 'ctf',  name: 'Capture the Flag', team: true,  limits: [1, 3, 5],     def: 3,   limitLabel: 'Captures to win',
+  ctf:  { hidden: true, id: 'ctf',  name: 'Capture the Flag', team: true,  limits: [1, 3, 5],     def: 3,   limitLabel: 'Captures to win',
           desc: 'Carry the enemy flag to your own base while your flag is home. Touch your dropped flag to return it.' },
-  koth: { id: 'koth', name: 'King of the Hill', team: true,  limits: [60, 100, 200], def: 100, limitLabel: 'Hill points to win',
+  koth: { hidden: true, id: 'koth', name: 'King of the Hill', team: true,  limits: [60, 100, 200], def: 100, limitLabel: 'Hill points to win',
           desc: 'Hold the marked zone alone to earn a point every second.' },
-  gg:   { id: 'gg',   name: 'Golden Gun',       team: false, limits: [10, 20, 30],  def: 20,  limitLabel: 'Points to win',
+  gg:   { hidden: true, id: 'gg',   name: 'Golden Gun',       team: false, limits: [10, 20, 30],  def: 20,  limitLabel: 'Points to win',
           desc: 'One golden gun, one-hit kills. Kill its holder to take it. Golden kills score double.' },
-  kc:   { id: 'kc',   name: 'Intel Recovery',   team: true,  limits: [15, 25, 40],  def: 25,  limitLabel: 'Intel to win',
+  kc:   { hidden: true, id: 'kc',   name: 'Intel Recovery',   team: true,  limits: [15, 25, 40],  def: 25,  limitLabel: 'Intel to win',
           desc: 'Fallen operators drop intel. Collect the enemy\'s to score, grab your own squad\'s to deny them.' },
 };
 
 export const DEFAULT_SETTINGS = {
-  map: 'foundry', mode: 'dm', limit: 30, time: 480, bots: 0, weather: 'clear', items: 'random', loadout: 'arsenal', teamNames: ['', ''],
+  map: 'blackout', mode: 'campaign', limit: 30, time: 480, bots: 3, weather: 'clear', items: 'random', loadout: 'tactical', teamNames: ['', ''], difficulty: 'normal',
 };
 
 export const MAX_PLAYERS = 8;

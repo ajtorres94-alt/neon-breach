@@ -26,9 +26,9 @@ function newCode() {
   }
 }
 function makePublic(code, settings) { const r = new Room(code, { isPublic: true, settings }); rooms.set(code, r); return r; }
-makePublic('PUB1', { map: 'foundry', mode: 'dm', limit: 30, bots: 6, time: 420 });
-makePublic('PUB2', { map: 'atrium', mode: 'ctf', limit: 3, bots: 6, time: 540, items: 'classic' });
-makePublic('PUB3', { map: 'courtyard', mode: 'tdm', limit: 50, bots: 6, time: 480 });
+makePublic('PUB1', { map: 'blackout', mode: 'campaign', difficulty: 'normal' });
+makePublic('PUB2', { map: 'underpass', mode: 'campaign', difficulty: 'normal' });
+makePublic('PUB3', { map: 'blackout', mode: 'versus', difficulty: 'normal' });
 
 setInterval(() => { // reap empty private rooms
   const t = Date.now() / 1000;
@@ -99,7 +99,7 @@ wss.on('connection', (ws) => {
       let target = null;
       if (msg.create) { const code = newCode(); target = new Room(code, {}); rooms.set(code, target); }
       else if (msg.quick) {
-        const pub = [...rooms.values()].filter(r => r.isPublic && (r.humans.length < 8))
+        const pub = [...rooms.values()].filter(r => r.isPublic && (r.humans.length < (r.settings.mode === 'campaign' ? 4 : 8)))
           .sort((a, b) => b.humans.length - a.humans.length);
         target = pub[0] || null;
       } else target = rooms.get(String(msg.room || '').toUpperCase().trim()) || null;
@@ -120,4 +120,4 @@ setInterval(() => {
   for (const ws of wss.clients) { if (!ws.isAlive) { ws.terminate(); continue; } ws.isAlive = false; ws.ping(); }
 }, 25000);
 
-server.listen(PORT, '0.0.0.0', () => console.log(`Neon Breach server listening on :${PORT}`));
+server.listen(PORT, '0.0.0.0', () => console.log(`Neon Breach: Outbreak server listening on :${PORT}`));

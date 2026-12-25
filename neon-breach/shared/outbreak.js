@@ -1,0 +1,88 @@
+// Outbreak: co-op survival against an AI Director (Campaign) and survivors vs. player-controlled infected (Versus).
+// Everything that both the server and the client need to agree on lives here: survivor rules, infected classes, items, director tuning.
+
+/** Survivor rules. Speeds are metres per second (the arena game ran at 8 m/s; survivors are slower so the horde can catch them). */
+export const SURV = {
+  hp: 100, run: 6.2, walkCrouch: 2.6, limp: 4.3, limpBelow: 40,
+  downHp: 300, downBleed: 3,            // incapacitated: a second health pool that bleeds out
+  downsToDie: 2,                        // the third time you go down you die ("black and white" after the second)
+  reviveTime: 4, reviveHp: 30,          // revived with 30 temporary health
+  healTime: 4.5, healFrac: 0.8,         // medkit heals 80% of missing health, removes black and white
+  pillsTemp: 50, tempDecay: 1 / 3,      // temporary health from pills/revives bleeds away at 1 hp every 3 s
+  shoveCd: 0.7, shoveRange: 2.2, shoveStun: 1.1,
+  useRange: 2.1,
+  ffScale: 0,                           // friendly fire (0 = off)
+};
+
+/** Infected classes. hp / speed / damage, and how the director treats them.
+ *  kind: 'common' (horde), 'special' (playable in Versus), 'boss'. */
+export const INF = {
+  common:  { name: 'Infected', hp: 50,   speed: 6.9, walk: 1.2, dmg: 2,  hitEvery: 0.9, r: 0.32, h: 1.75, reach: 1.15 },
+  lurker:  { name: 'Lurker',   hp: 250,  speed: 7.6, dmg: 5, hitEvery: 0.5, r: 0.36, h: 1.2, reach: 1.3, kind: 'special',
+             ability: 'pounce', cd: 1.6, pinDps: 10, leap: 17, range: 18, color: '#7fb7ff',
+             desc: 'Crouch-stalks the team, then leaps on one survivor and pins them. Shove or shoot it off.' },
+  tether:  { name: 'Tether',   hp: 250,  speed: 6.4, dmg: 4, hitEvery: 0.6, r: 0.36, h: 1.9, reach: 1.3, kind: 'special',
+             ability: 'tongue', cd: 14, pinDps: 5, range: 24, pull: 3.2, color: '#a9f07a',
+             desc: 'Hooks a survivor from range with a long tongue and drags them away. Shoot the tongue-thrower to cut it.' },
+  bloater: { name: 'Bloater',  hp: 50,   speed: 4.6, dmg: 3, hitEvery: 0.8, r: 0.5, h: 1.8, reach: 1.3, kind: 'special',
+             ability: 'bile', cd: 25, range: 5.5, splash: 4, color: '#d6c35a',
+             desc: 'Slow and fragile. Spews bile that blinds survivors and calls the horde on them. Bursts when shot.' },
+  spitter: { name: 'Spitter',  hp: 120,  speed: 6.4, dmg: 3, hitEvery: 0.6, r: 0.34, h: 1.85, reach: 1.3, kind: 'special',
+             ability: 'spit', cd: 18, range: 26, pool: 7, poolR: 2.6, color: '#8cff4a',
+             desc: 'Lobs a glob of acid that leaves a burning pool. Breaks up a team holding a corner.' },
+  brute:   { name: 'Brute',    hp: 4000, speed: 6.6, dmg: 24, hitEvery: 1.4, r: 0.75, h: 2.5, reach: 2.2, kind: 'boss',
+             ability: 'rock', cd: 7, range: 32, rockDmg: 24, color: '#ff7a5a', playable: true,
+             desc: 'A walking wall of muscle. Punches survivors across the room and hurls slabs of concrete.' },
+  weeper:  { name: 'Weeper',   hp: 1000, speed: 9.5, dmg: 100, hitEvery: 0.8, r: 0.38, h: 1.5, reach: 1.4, kind: 'boss',
+             color: '#ffb3c7', desc: 'Sits sobbing in the dark. Startle her and she will tear one survivor down. Leave her alone.' },
+};
+export const SPECIALS = ['lurker', 'tether', 'bloater', 'spitter'];
+
+/** Items a survivor carries: one primary, a pistol, one throwable, one medkit, one pills. */
+export const ITEMS = {
+  medkit: { name: 'MEDKIT',    slot: 'kit',   color: '#ff5d73' },
+  pills:  { name: 'PILLS',     slot: 'pills', color: '#7dffb0' },
+  pipe:   { name: 'PIPE BOMB', slot: 'throw', color: '#ffb35c', fuse: 6, radius: 6, dmg: 400, lure: 18 },
+  molotov:{ name: 'MOLOTOV',   slot: 'throw', color: '#ff6b2a', burn: 12, radius: 3.4, dps: 60 },
+  bile:   { name: 'BILE JAR',  slot: 'throw', color: '#c8d44a', lure: 20, time: 14 },
+  ammo:   { name: 'AMMO',      slot: null,    color: '#ffe66d' },
+};
+export const THROWABLES = ['pipe', 'molotov', 'bile'];
+
+/** Weapon tiers: the start safe room holds tier 1, weapon caches deeper in hold tier 2. */
+export const TIER1 = ['smg', 'mp5', 'mossberg', 'shotgun'];
+export const TIER2 = ['rifle', 'm4', 'aug', 'spas', 'sniper'];
+
+/** AI Director tuning (after Valve's GDC 2009 talk on Left 4 Dead: intensity per survivor, build up / sustain peak / peak fade / relax). */
+export const DIRECTOR = {
+  peak: 0.85,                       // team intensity that ends Build Up
+  sustain: [3, 5],                  // seconds the full population keeps coming after the peak
+  relax: [30, 45],                  // seconds of minimal population
+  relaxFlow: 45,                    // ...or until the team has moved this far along the route
+  calmBelow: 0.35,                  // peak fade waits for intensity to drop under this with no infected engaging
+  decay: 0.09,                      // intensity lost per second while nothing is attacking
+  mobEvery: [55, 95],               // seconds between mobs (scaled by difficulty)
+  mobSize: [8, 22],                 // grows from min to max the longer the mob timer has run
+  mobBehind: 0.75,                  // share of mobs that come from behind the team
+  specialEvery: [18, 34],           // per-class respawn timer
+  maxSpecials: 3,
+  maxCommons: 46,
+  wanderDensity: 1 / 7,             // wandering infected per metre of route
+  spawnMin: 14, spawnMax: 42,       // spawn distance from the nearest survivor (out of sight)
+};
+
+export const DIFFICULTY = {
+  easy:   { name: 'Easy',   dmg: 0.5, hp: 0.8, mob: 1.35, spec: 1.3, ff: 0 },
+  normal: { name: 'Normal', dmg: 1,   hp: 1,   mob: 1,    spec: 1,   ff: 0 },
+  hard:   { name: 'Hard',   dmg: 1.6, hp: 1.15, mob: 0.8, spec: 0.8, ff: 0.1 },
+  expert: { name: 'Expert', dmg: 2.4, hp: 1.3, mob: 0.65, spec: 0.65, ff: 0.2 },
+};
+
+/** Survivor names for bots (players keep their codenames). */
+export const SURVIVOR_NAMES = ['Rook', 'Dace', 'Marla', 'Juno', 'Tobin', 'Vee', 'Hollis', 'Price'];
+
+/** Snapshot codes for a survivor's state. */
+export const ST = { OK: 0, DOWN: 1, PINNED: 2, DEAD: 3, GHOST: 4, CLOSET: 5 };
+
+/** Ids for the infected kinds in snapshots (compact). */
+export const KIND_IDS = ['common', 'lurker', 'tether', 'bloater', 'spitter', 'brute', 'weeper'];

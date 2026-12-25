@@ -1,71 +1,77 @@
-# Neon Breach
+# Neon Breach: Outbreak
 
-An original browser multiplayer tactical arena shooter. Node server (`ws`) + a dependency-free WebGL client — no build step, no CDN, no asset files.
+A co-op zombie shooter in the browser, built as a spiritual successor to Left 4 Dead. Four survivors fight from one safe room to the next through linear, choke-pointed chapters while an **AI Director** reads how the team is doing and decides what comes at them, and when. In **Versus**, one squad plays the survivors while the other plays the special infected, then they swap.
+
+Node server (`ws`) + a dependency-free WebGL client. No build step, no CDN, no asset files: every model, texture and sound is generated in code.
 
 ## Run it
 
 ```bash
 npm install
 npm start          # http://localhost:3000   (PORT env var overrides)
-npm test           # map validation, bot navigation walks, full bot match simulations, vote/callout and combat tests
+npm test           # chapter validation, bot campaign runs, Versus, plus the engine tests
 ```
 
 Deploy anywhere that runs Node ≥ 18 (Railway, Fly, Render…): the start command is `npm start`, it listens on `$PORT`, and `/healthz` returns `ok`. WebSockets are served on `/ws` of the same origin.
 
-## What's in it
+## The game
 
-- **6 modes** – Deathmatch, Team Deathmatch, Capture the Flag, King of the Hill, Golden Gun, Intel Recovery
-- **7 arenas** – Foundry, Atrium, Courtyard, Reactor, plus **Crosswire** (ruined city street with shops, alleys and a central plaza), **Wildwood** (overgrown farmland: hedgerows, barns with hay lofts, a ruined hill) and **Wreckage** (crash site: downed helicopter, gas station, containers, overhead walkway). Each has its own lighting/fog theme; optional rain
-- **Rooms** – always-on public rooms (PUB1–3, rotating map and mode), server browser, private rooms with 4-letter codes and invite links (`/?room=ABCD`), host-controlled staging area, team switching
-- **Bots** – fill empty slots (2/4/6/8), step aside when people join; A* navigation, line-of-sight combat, mode-aware goals
-- **Combat** – 15 weapons, armor, medkits, ammo, spawn protection, headshots, assists, killcam
-  - Sidearms: PP9 pistol, **revolver** (2-shot kill, 6 rounds), **Desert-Eagle-style** (1-shot kill, 7 rounds). Both ignore armor
-  - SMGs: VX, MK-5 (MP5-style), PD-90 (P90-style, 50-round mag). Rifles: KR-7, AUR-6 (AUG-style, scoped), CR-4 (M4-style)
-  - Shotguns: Breacher (12 × 10 pellets, range 40), Ranger Pump (Mossberg-style), Spartan 12 (SPAS-12-style, semi-auto)
-  - Heavy: Longshot sniper, **RL-7 rocket launcher** (splash damage, hurts you too)
-  - Gadgets: proximity mines (`F`), **laser mines** (`T`; pickups come in pairs, max 3 placed per player), **throwing knives** (`X`), **melee** (`V`, 55 damage, instant kill from behind)
-  - Weapon names live in `shared/weapons.js` so they are easy to rename
-- **Map vote** – when a match ends, players vote between 3 random maps (live tallies); the winner is used for the next match in public rooms and the staging area in private ones
-- **Callout wheel** – in team modes, hold `G` (D-pad up on a controller), flick towards Attack / Enemy spotted / Need help / Going here / Defend / Ping and release: teammates see a marker, beam, minimap blip and hear a chime. Tap for a plain ping.
-- **Loadouts** – Arsenal (carry everything) or Tactical (sidearm + 2 primaries)
-- **Player options** – rebindable keys, mouse + controller sensitivity, FOV, brightness, quality, 4 reticle shapes (red/green), 4 audio buses, 6 operator skins, minimap size/rotation, colour-vision palettes and shape cues, reduced camera motion
-- **Controller support** via the Gamepad API
-- Synthesised audio (no sound files), end-of-match scoreboard with screenshot
+- **Campaign**: four survivors (bots fill empty slots; a player who joins mid-chapter takes over a bot's body). Three chapters: **Blackout** (city streets at night), **Underpass** (a dead subway station and its maintenance tunnels), **Harbor** (the docks, ending in a finale). Health, weapons and items carry between chapters. A wipe restarts the chapter. Difficulty: Easy / Normal / Hard / Expert.
+- **Versus**: squad A plays survivors while squad B plays the special infected, then they swap on the same layout (same barricades, items and boss). Score per half = how far each survivor got (up to 100 each) + 25 per survivor who reaches the safe room. Infected players wait as ghosts, pick a spot out of every survivor's sight (at least 9 m away) and spawn; the Director hands the Brute to an infected player.
+- **Survivors**: 100 health, limp below 40. At 0 you go down (300 bleed-out health, you can still fire your pistol); a teammate holds Use for 4 s to revive you with 30 temporary health. The third time you go down you die ("black and white" after the second). Dead survivors wait in a **rescue closet** further along the route until the team opens the door. Carry one primary, a pistol, a medkit (4.5 s to heal 80% of missing health and clear black-and-white), pills (+50 temporary health that bleeds away) and one throwable: **pipe bomb** (beeps, draws the horde, explodes), **molotov** (fire area), **bile jar** (the horde attacks wherever it lands). **Shove** knocks infected back and frees a pinned teammate.
+- **The infected**: the **horde** (fast, weak, dangerous in numbers) and four **specials**, each with a sound cue you learn to hear coming:
+  - **Lurker**: stalks crouched, then leaps on one survivor and pins them, slashing until someone shoves or shoots it off.
+  - **Tether**: hooks a survivor with a long tongue from 24 m and drags them away; breaking line of sight or killing it frees them.
+  - **Bloater**: slow and fragile; its bile blinds survivors and calls a mob onto them. Bursts (and splashes bile) when shot up close.
+  - **Spitter**: lobs acid that leaves a burning pool, to break up a team holding a corner.
+  - Bosses: the **Brute** (4000 health, punches survivors across the room, throws slabs of concrete) and the **Weeper** (sits sobbing in the dark; startle her and she incapacitates one survivor instantly).
+- **Choke points and events**: every chapter is one route snaking through four lanes with narrow gaps, doorways, an overpass corridor and a stairwell. Each chapter has a **route the Director closes** (one of two paths is barricaded each run), a **crescendo** (an alarm gate / flood shutter: start it and hold out until it opens) and, in Harbor, a **finale** (radio the boat, survive the waves and two Brutes, then get everyone onto the pier).
+
+## How the AI Director works
+
+The Director is modelled on Michael Booth's description of Left 4 Dead's director ("The AI Systems of Left 4 Dead", GDC 2009). `server/director.js`.
+
+| Left 4 Dead | Here |
+|---|---|
+| Each survivor has an **intensity** value; it rises in proportion to damage taken, when incapacitated or pinned, and when infected die nearby (less the further away); it decays when no infected are attacking that survivor. The director tracks the highest of the four. | `bump / onHurt / onDown / onPinned / onInfectedDied`; decay `DIRECTOR.decay` per second, only once 2.5 s have passed without an attack. Team intensity = max. |
+| **Adaptive pacing**: Build Up (full threat population until intensity peaks) → Sustain Peak (3–5 s more) → Peak Fade (minimal population until intensity drops and the fighting lulls) → Relax (30–45 s, or until the team has travelled far enough), then Build Up again. | Same four phases (`peak` 0.85, `sustain` 3–5 s, fade until intensity < 0.35 with nobody engaged, `relax` 30–45 s or 45 m of progress). |
+| Pacing changes **frequency**, not amplitude. Full population = wanderers, mobs, specials; minimal = none of those (bosses are unaffected). | Mob and special timers keep running but spawns are held during Fade/Relax; bosses ignore pacing. |
+| **Flow distance**: travel distance from the start along the route, used to tell ahead from behind and to place things. | `computeFlow` in `shared/maps.js` (Dijkstra over the nav graph). |
+| **Active Area Set**: spawns only near the team and never where a survivor can see. Mobs come mostly (75%) from behind; Boomers spawn ahead; Smokers prefer high ground. | `pickSpawn`: 14–42 m of walking from the nearest survivor, hidden from every survivor (line-of-sight to head and feet), 75% of mobs from behind, the Bloater ahead, the Tether on raised spots when it can. |
+| **Wandering infected** placed along the route by escape-route length and density; **mobs** every 90–180 s growing from a minimum to 20–30; a Boomer's vomit forces a mob on its victim. | Wanderers at chapter start (`wanderDensity`); mobs every 55–95 s (scaled by difficulty) growing 8 → 22; bile triggers a mob "near the vomit victim". Wanderers wake on sight, being shot at, or nearby gunfire. Far-behind commons are recycled. |
+| **Specials** on individually randomised timers, in hidden areas suited to their class. | Per-class timers (18–34 s), at most 3 alive (in Versus the AI only fills slots no player holds). |
+| **Bosses** placed along the escape route; Tank / Witch / nothing shuffled so the same event doesn't repeat back to back. | Brute / Weeper / nothing, never the same as the previous chapter; the Brute triggers when the team reaches its flow position, the Weeper sits waiting. |
+| **Items**: designers place candidate spots, the director picks which ones hold items each game. | Every item spot lists possible items; the Director decides which spots are filled and with what (more medkits when the team arrives hurt). Weapon caches are fixed. |
+| Crescendos and finales are scripted panic events. | `startPanic` waves (natural mobs are held off around them); the finale is a stage list: waves → quiet → Brute → waves → quiet → last push with a Brute → escape. |
+
+The horde itself is cheap: every common walks downhill on one **flow field** (a multi-source Dijkstra from all survivors, rebuilt a few times a second, `server/fields.js`), steering straight at its target once it's close with line of sight, spreading out from its neighbours, and getting unstuck on corners.
+
+## Controls
+
+**Mouse & keyboard**: WASD move · mouse aim · click fire · right-click aim · R reload · **E** use / pick up / hold to revive · **F** hold to use a medkit · **Q** pills · **G** throw · **V** shove · C crouch · Space jump · 1 primary, 2 pistol · hold Z for callouts · Tab scoreboard. As the infected: click to claw, right-click (or E) for your ability; as a ghost, click to spawn. Everything is rebindable in Settings.
+
+**Controller**: left stick move · right stick aim · LT aim · RT fire · A jump · B crouch · X reload · Y switch weapon · RB shove · LB throw · D-pad down use / revive · D-pad left medkit · D-pad right pills · D-pad up callouts.
 
 ## Layout
 
 ```
-server/index.js   HTTP static + /api/rooms + WebSocket entry
-server/room.js    lobby, match lifecycle, authoritative combat, pickups, mines, mode rules
-server/bots.js    bot AI
-shared/maps.js    map definitions (used by server physics, bots AND the client renderer)
-shared/physics.js player movement, ray queries
-shared/nav.js     navigation graph built from map geometry
-shared/weapons.js weapons, pickups, modes, defaults
-client/           index.html, style.css, gl.js (renderer), game.js (sim/HUD), ui.js (menus), input.js, audio.js, settings.js
-test/             validate-maps, physics-walk, sim-bots, vote-call, combat, mapview (ASCII map viewer: `node test/mapview.js wildwood`)
+server/index.js        HTTP static + /api/rooms + WebSocket entry (three public rooms: two Campaign, one Versus)
+server/room.js         lobby, match lifecycle, hitscan; hands Campaign/Versus to the Outbreak
+server/outbreak.js     Outbreak rules: survivors (downs, revives, items, closets, safe rooms), infected AI + abilities, pins, projectiles, chapters, Versus halves
+server/director.js     the AI Director (intensity, pacing, spawns, bosses, items, crescendo, finale)
+server/fields.js       flow fields for the horde
+server/survivorbots.js survivor bots: follow the team, shoot (pinners first), shove, free pins, revive, heal, pick up
+shared/campaign.js     the three chapters, authored in lane coordinates (barricades, gates, closets, item spots, lights)
+shared/outbreak.js     survivor rules, infected classes, items, director tuning, difficulty
+shared/maps.js         map assembly, flow distance; shared/nav.js navigation (links tagged by the dynamic boxes that block them)
+client/outbreak.js     client side: snapshots, controls for both sides, HUD, audio cues, lights (flashlights, fires)
+client/infected.js     corpses, items, barricades/gates/doors, panels, claws; client/avatar.js draws the infected bodies
+test/                  validate-campaign, sim-outbreak (four bots vs the Director on every chapter), versus, plus the engine tests
 ```
 
-## Adding a map
+The original arena modes and maps (deathmatch, CTF, …) are still in the code (`ARENA_IDS`, hidden modes) and their tests still run, but they are no longer offered in the menus.
 
-Maps are lists of axis-aligned boxes, so the same data drives rendering, collision, bullets and bot navigation. In `shared/maps.js`:
-
-1. Copy one of the builder functions (e.g. `courtyard`) and rename it. Use `mb.b(x, z, w, d, y0, y1, material)` for boxes and `mb.stairs(...)` for stairs. Maps are 56×56 (x, z ∈ [−28, 28]); team 0 defends z = +22, team 1 defends z = −22.
-2. Return `pickups`, `golden`, `hill`, `base`, `spawnX`, a `theme` (sky/fog colours, fog range, light level) and register it in `BUILDERS`.
-3. `npm test` — it checks that bots can path base-to-base and that every pickup, flag and hill is reachable with real player physics.
-
-Helpers: `mb.wx / mb.wz` build walls with door and window gaps, `mb.car`, `mb.tree`. Materials: `floor wall metal crate accent marble stone grass hedge dark glow asphalt sand brick wood rust concrete olive blue red dirt leaf` (colours in `client/gl.js`).
-
-## Adding a weapon or mode
-
-- Weapons: add an entry in `shared/weapons.js` (`WEAPONS`, with a `cat`egory), optionally add it to `PICKUP_VARIANTS` so an existing map pickup can spawn it, then a view-model in `VIEWMODELS` (`client/game.js`) and a sound in `client/audio.js`.
-- Modes: add to `MODES` in `shared/weapons.js`, then handle scoring in `kill()` / `tickMode()` in `server/room.js` and the HUD text in `client/game.js`.
-
-## Known limits
-
-- Player movement is client-authoritative (the server validates speed and bounds, and hits are server-authoritative). Fine for friends; a public game would want stricter movement validation.
-- No accounts, persistence or matchmaking beyond the public rooms.
-- Single server process — rooms live in memory.
+## Engine notes (from the arena version)
 
 ## Rendering
 

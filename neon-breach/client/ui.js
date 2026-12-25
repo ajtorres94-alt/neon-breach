@@ -21,7 +21,7 @@ let audioStarted = false;
 function startAudio() {
   if (audioStarted) return; audioStarted = true;
   audio.initAudio(); audio.setVolumes(settings.audio);
-  audio.setMusic(game.view === 'match' ? 'match' : 'menu');
+  audio.setMusic(game.view === 'match' ? ((MODES[game.mode] || {}).outbreak ? 'dread' : 'match') : 'menu');
 }
 window.addEventListener('pointerdown', startAudio, { once: false });
 window.addEventListener('keydown', startAudio);
@@ -109,12 +109,12 @@ $('browser-body').addEventListener('click', (e) => { const b = e.target.closest(
 // ------------------------------------------------------------------ staging area
 const cfg = {
   map: $('cf-map'), mode: $('cf-mode'), limit: $('cf-limit'), time: $('cf-time'), bots: $('cf-bots'),
-  weather: $('cf-weather'), items: $('cf-items'), loadout: $('cf-loadout'), tn0: $('cf-tn0'), tn1: $('cf-tn1'),
+  weather: $('cf-weather'), items: $('cf-items'), loadout: $('cf-loadout'), tn0: $('cf-tn0'), tn1: $('cf-tn1'), diff: $('cf-diff'),
 };
 const BOT_LABELS = { 0: 'Off — humans only', 2: 'Fill to 2 operators', 4: 'Fill to 4 operators', 6: 'Fill to 6 operators', 8: 'Fill to 8 operators' };
 function fillSelect(sel, opts) { sel.innerHTML = opts.map(([v, l]) => `<option value="${v}">${esc(l)}</option>`).join(''); }
 fillSelect(cfg.map, mapList().map(m => [m.id, m.name]));
-fillSelect(cfg.mode, Object.values(MODES).map(m => [m.id, m.name]));
+fillSelect(cfg.mode, Object.values(MODES).filter(m => !m.hidden).map(m => [m.id, m.name]));
 fillSelect(cfg.time, [180, 300, 480, 600, 900].map(s => [s, `${s / 60} minutes`]));
 fillSelect(cfg.bots, [0, 2, 4, 6, 8].map(n => [n, BOT_LABELS[n]]));
 
@@ -126,6 +126,7 @@ cfg.bots.addEventListener('change', () => sendCfg({ bots: +cfg.bots.value }));
 cfg.weather.addEventListener('change', () => sendCfg({ weather: cfg.weather.value }));
 cfg.items.addEventListener('change', () => sendCfg({ items: cfg.items.value }));
 cfg.loadout.addEventListener('change', () => sendCfg({ loadout: cfg.loadout.value }));
+cfg.diff.addEventListener('change', () => sendCfg({ difficulty: cfg.diff.value }));
 for (const el of [cfg.tn0, cfg.tn1]) el.addEventListener('change', () => sendCfg({ teamNames: [cfg.tn0.value, cfg.tn1.value] }));
 
 $('btn-start').addEventListener('click', () => { startAudio(); startMatch(); });
@@ -159,14 +160,26 @@ function renderLobby(m) {
   if (cfg.limit.dataset.mode !== s.mode) { cfg.limit.dataset.mode = s.mode; fillSelect(cfg.limit, lim.map(v => [v, String(v)])); }
   $('cf-limitlabel').textContent = mode.limitLabel;
   setIf(cfg.limit, s.limit); setIf(cfg.time, s.time); setIf(cfg.bots, s.bots); setIf(cfg.weather, s.weather); setIf(cfg.items, s.items); setIf(cfg.loadout, s.loadout);
-  setTeamNames(s.teamNames); setIf(cfg.tn0, (s.teamNames || [])[0] || ''); setIf(cfg.tn1, (s.teamNames || [])[1] || ''); show('cf-teamnames', mode.team);
+  setTeamNames(s.teamNames); setIf(cfg.tn0, (s.teamNames || [])[0] || ''); setIf(cfg.tn1, (s.teamNames || [])[1] || ''); show('cf-teamnames', mode.team && !mode.outbreak);
+  setIf(cfg.diff, s.difficulty || 'normal');
+  for (const k of ['limit', 'time', 'bots', 'weather', 'items', 'loadout']) { const el = cfg[k].closest('label'); if (el) el.classList.toggle('hidden', !!mode.outbreak); }
+  { const two = cfg.weather.closest('.two'); if (two) two.classList.toggle('hidden', !!mode.outbreak); }
+  show('cf-diffrow', !!mode.outbreak && s.mode !== 'versus');
   for (const el of Object.values(cfg)) el.disabled = !host;
   $('cf-mapdesc').textContent = getMap(s.map).desc; $('cf-modedesc').textContent = mode.desc;
   show('btn-start', host); $('btn-start').disabled = m.phase !== 'lobby';
   // roster
   const teams = $('lb-teams'); teams.classList.toggle('two', mode.team);
   const member = (p) => `<div class="member ${p.id === game.myId ? 'me' : ''}"><i class="dot" style="background:rgb(${OPERATORS[p.op % 6].trim.map(v => Math.round(v * 255)).join(',')})"></i>${esc(p.name)}${p.bot ? ' <em>BOT</em>' : ''}${p.id === m.host ? ' <span class="crown" title="Host">★</span>' : ''}</div>`;
-  if (mode.team) {
+  if (mode.outbreak) {
+    const vs = s.mode === 'versus';
+    const groups = vs ? [[0, 'SQUAD A', '#7fe0ff'], [1, 'SQUAD B', '#ff7a5a']] : [[0, 'SURVIVORS', '#e8d9b0']];
+    teams.classList.toggle('two', vs);
+    teams.innerHTML = groups.map(([t, label, css]) => {
+      const list = m.players.filter(p => vs ? (p.sq ?? p.team) === t && !p.bot : p.team === 0), mine = (m.players.find(p => p.id === game.myId) || {}).team === t;
+      return `<div class="squad" style="--tc:${css}"><header><b>${label}</b><span class="dim">${list.length} / 4</span>${vs && !mine ? `<button class="btn" data-team="${t}">Join ${label}</button>` : ''}</header>${list.map(member).join('')}${!vs ? '<p class="hint">Bots take any empty survivor slot. Up to 4 players.</p>' : '<p class="hint">Squads swap sides at half time. Bots only play survivors.</p>'}</div>`;
+    }).join('');
+  } else if (mode.team) {
     teams.innerHTML = [0, 1].map(t => {
       const ti = teamInfo(t), list = m.players.filter(p => p.team === t), mine = (m.players.find(p => p.id === game.myId) || {}).team === t;
       return `<div class="squad" style="--tc:${ti.css}"><header><b>${ti.shape} ${ti.name}</b><span class="dim">${list.length}</span>${mine ? '' : `<button class="btn" data-team="${t}">Join ${ti.name}</button>`}</header>${list.map(member).join('')}</div>`;
@@ -184,7 +197,9 @@ game.on('match', () => { show('end', false); stopVote(); });
 game.on('end', (m) => {
   const mine = game.roster.get(game.myId) || {};
   let title = 'DRAW', cls = '', sub = '';
-  if (m.winner.type === 'team') { const won = mine.team === m.winner.id; title = won ? 'VICTORY' : 'DEFEAT'; cls = won ? 'win' : 'lose'; sub = teamInfo(m.winner.id).name + ' wins'; }
+  if (m.winner.campaign) { title = 'RESCUED'; cls = 'win'; sub = 'The boat pulls away from the pier. Campaign complete.'; }
+  else if (m.winner.squads) { const ms = (game.roster.get(game.myId) || {}).sq; const won = ms === m.winner.id; title = won ? 'VICTORY' : 'DEFEAT'; cls = won ? 'win' : 'lose'; sub = `Squad ${'AB'[m.winner.id]} wins ${m.teamScore[m.winner.id]} to ${m.teamScore[1 - m.winner.id]}`; }
+  else if (m.winner.type === 'team') { const won = mine.team === m.winner.id; title = won ? 'VICTORY' : 'DEFEAT'; cls = won ? 'win' : 'lose'; sub = teamInfo(m.winner.id).name + ' wins'; }
   else if (m.winner.type === 'player') { const won = m.winner.id === game.myId; title = won ? 'VICTORY' : 'DEFEAT'; cls = won ? 'win' : 'lose'; const w = m.players.find(p => p.id === m.winner.id); sub = w ? w.name + ' wins' : ''; }
   $('end-title').textContent = title; $('end-title').className = cls;
   const players = m.players.map(p => ({ ...p, a: p.a, cp: p.cp, rt: p.rt, op: (game.roster.get(p.id) || {}).op || 0 }));

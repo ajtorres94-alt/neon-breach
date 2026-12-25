@@ -53,12 +53,14 @@ function stepOnce(boxes, s, inp, dt) {
   if (len > 1) { wx /= len; wz /= len; }
   let sp = s.crouch ? P.crouchSpeed : P.walk;
   if (inp.sprint && inp.f > 0.1 && !s.crouch && !inp.ads) sp = P.sprint;       // sprint: +30% over walking, forward only
+  if (inp.speed) sp = s.crouch ? Math.min(inp.speed, inp.crouchSpeed || P.crouchSpeed) : inp.speed;   // per-body speed (Outbreak survivors / infected)
   if (inp.ads) sp *= 0.7;
-  const acc = (s.grounded ? 60 : 14) * dt;
+  let acc = (s.grounded ? 60 : 14) * dt;
+  if (inp.air && !s.grounded) acc = 0;                                           // ballistic (a pouncing Lurker keeps its launch velocity)
   s.vx = approach(s.vx, wx * sp, acc);
   s.vz = approach(s.vz, wz * sp, acc);
 
-  if (inp.jump && s.grounded && !s.crouch) { s.vy = P.jump; s.grounded = false; }
+  if (inp.jump && s.grounded && !s.crouch) { s.vy = inp.jumpV || P.jump; s.grounded = false; }
   s.vy = Math.max(s.vy - P.gravity * dt, -50);
 
   // --- vertical

@@ -3,7 +3,7 @@ let clock = 1_000_000_000;
 const realNow = Date.now;
 Date.now = () => clock;
 const { Room } = await import('../server/room.js');
-const { MAP_IDS } = await import('../shared/maps.js');
+const { ARENA_IDS: MAP_IDS, MAP_IDS: VOTE_IDS } = await import('../shared/maps.js');
 
 let fails = 0;
 const ok = (cond, msg) => { if (!cond) { fails++; console.log('  ✗', msg); } else console.log('  ✓', msg); };
@@ -47,7 +47,7 @@ console.log('Map vote (private room)');
   room.endMatch({ type: 'draw' });
   const end = wa.sent.find(m => m.t === 'end');
   ok(end && end.vote && end.vote.options.length === 3 && new Set(end.vote.options).size === 3, 'end message carries 3 distinct map options');
-  ok(end.vote.options.every(o => MAP_IDS.includes(o)), 'options are real maps');
+  ok(end.vote.options.every(o => VOTE_IDS.includes(o)), 'options are real maps');
   const [o1, o2] = end.vote.options;
   room.handle(A, { t: 'vote', map: o2 }); room.handle(B, { t: 'vote', map: o2 }); room.handle(C, { t: 'vote', map: o1 });
   room.handle(C, { t: 'vote', map: 'not-a-map' });

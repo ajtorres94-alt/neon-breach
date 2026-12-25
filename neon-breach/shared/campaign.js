@@ -1,0 +1,338 @@
+// Campaign chapters. Each chapter is one linear route that snakes through the 56 x 56 m footprint in four lanes:
+// lane 0 runs away from the start safe room, the lanes link up at alternate ends through narrow gaps, and lane 3 ends
+// at the next safe room (or, in the last chapter, at the rescue point). Every lane has its own choke points.
+//
+// Content is authored in lane coordinates: u = metres across the lane (-6.5 .. 6.5, +u is +x before the chapter's
+// transform), v = metres along the direction of travel (0 .. 56). The chapter transform then rotates or mirrors the
+// whole route so the three chapters don't share a silhouette.
+
+import { MB, W } from './mb.js';
+import { floorAt } from './physics.js';
+
+const LANE_C = [-21, -7, 7, 21];
+const DIR = [-1, 1, -1, 1];                       // lane 0 travels towards -z, lane 1 towards +z, ...
+const LW = 6.5;                                   // half width of a lane
+
+const TF = {
+  id: (x, z) => [x, z],
+  rot: (x, z) => [z, -x],
+  mir: (x, z) => [-x, z],
+};
+
+/** Builder in lane coordinates with a world transform. */
+class Lanes {
+  constructor(tf) { this.mb = new MB(); this.tf = TF[tf]; this.swap = tf === 'rot'; this.lights = []; this.dyn = []; this.items = []; this.weapons = []; this.closets = []; }
+  base(l, u, v) { return [LANE_C[l] + u, DIR[l] > 0 ? -W + v : W - v]; }
+  pt(l, u, v) { const [x, z] = this.base(l, u, v); return this.tf(x, z); }
+  /** world box from base-space rectangle */
+  rect(x0, x1, z0, z1) {
+    const a = this.tf(x0, z0), b = this.tf(x1, z1);
+    return [Math.min(a[0], b[0]), Math.max(a[0], b[0]), Math.min(a[1], b[1]), Math.max(a[1], b[1])];
+  }
+  lrect(l, u0, u1, v0, v1) { const a = this.base(l, u0, v0), b = this.base(l, u1, v1); return this.rect(Math.min(a[0], b[0]), Math.max(a[0], b[0]), Math.min(a[1], b[1]), Math.max(a[1], b[1])); }
+  raw(r, y0, y1, mat, extra) { const [x0, x1, z0, z1] = r; const b = { x0, x1, z0, z1, y0, y1, mat, ...(extra || {}) }; this.mb.boxes.push(b); return b; }
+  /** box centred at (u, v): wu across, dv along */
+  box(l, u, v, wu, dv, y0, y1, mat, extra) { return this.raw(this.lrect(l, u - wu / 2, u + wu / 2, v - dv / 2, v + dv / 2), y0, y1, mat, extra); }
+  /** wall across the lane at v, from u0 to u1, with door gaps [[a, b], ...] in u */
+  across(l, v, h, mat, gaps = [], t = 0.6, u0 = -LW, u1 = LW) {
+    let cur = u0;
+    for (const [a, b] of [...gaps].sort((p, q) => p[0] - q[0])) { if (a > cur) this.box(l, (cur + a) / 2, v, a - cur, t, 0, h, mat); cur = b; }
+    if (cur < u1) this.box(l, (cur + u1) / 2, v, u1 - cur, t, 0, h, mat);
+  }
+  /** wall along the lane at u, from v0 to v1, with gaps in v */
+  along(l, u, v0, v1, h, mat, gaps = [], t = 0.6) {
+    let cur = v0;
+    for (const [a, b] of [...gaps].sort((p, q) => p[0] - q[0])) { if (a > cur) this.box(l, u, (cur + a) / 2, t, a - cur, 0, h, mat); cur = b; }
+    if (cur < v1) this.box(l, u, (cur + v1) / 2, t, v1 - cur, 0, h, mat);
+  }
+  roof(l, u0, u1, v0, v1, y, mat = 'concrete') { return this.raw(this.lrect(l, u0, u1, v0, v1), y, y + 0.35, mat); }
+  /** a parked car (solid body + roof, drawn by the 'car' decor). along = parallel to the lane. */
+  car(l, u, v, along = true, paint = 'rust') {
+    const alongZ = along !== this.swap;
+    const [x, z] = this.pt(l, u, v), w = alongZ ? 1.9 : 4.2, d = alongZ ? 4.2 : 1.9;
+    this.raw([x - w / 2, x + w / 2, z - d / 2, z + d / 2], 0.15, 1.05, paint, { vis: false });
+    this.raw([x - (alongZ ? 0.85 : 1.1), x + (alongZ ? 0.85 : 1.1), z - (alongZ ? 1.1 : 0.85), z + (alongZ ? 1.1 : 0.85)], 1.05, 1.65, 'dark', { vis: false });
+    this.mb.deco({ k: 'car', x, z, alongZ, paint });
+  }
+  /** big vehicle / container: a plain solid with a rounded skin */
+  block(l, u, v, wu, dv, h, mat, tint) {
+    const r = this.lrect(l, u - wu / 2, u + wu / 2, v - dv / 2, v + dv / 2);
+    this.raw(r, 0, h, mat, { vis: false });
+    this.mb.deco({ k: 'rbox', x0: r[0], x1: r[1], y0: 0, y1: h, z0: r[2], z1: r[3], mat: tint ? 'plain' : mat, tint, r: 0.12, uv: 0.5 });
+  }
+  deco(l, u, v, d) { const [x, z] = this.pt(l, u, v); this.mb.deco({ ...d, x, z }); }
+  lamp(l, u, v, h = 5, c = [1, 0.78, 0.45], r = 12) { this.deco(l, u, v, { k: 'lamp', h }); const [x, z] = this.pt(l, u, v); this.lights.push({ kind: 'bulb', x, y: h - 0.3, z, r, c }); }
+  fire(l, u, v) { const [x, z] = this.pt(l, u, v); this.raw([x - 0.34, x + 0.34, z - 0.34, z + 0.34], 0, 0.95, 'crate', { vis: false }); this.mb.deco({ k: 'barrel', x, z, y: 0, mat: 'rust' }); this.lights.push({ kind: 'fire', x, y: 1.4, z, r: 9, c: [1.3, 0.6, 0.2] }); }
+  bulb(l, u, v, y, c = [0.9, 0.95, 1], r = 10, flick = 0) { const [x, z] = this.pt(l, u, v); this.lights.push({ kind: 'bulb', x, y, z, r, c, flick }); }
+  item(l, u, v, kinds) { const [x, z] = this.pt(l, u, v); this.items.push({ x, z, kinds }); }
+  weapon(l, u, v, tier, fixed) { const [x, z] = this.pt(l, u, v); this.weapons.push({ x, z, tier, fixed }); }
+  /** dynamic geometry: a barricade, gate or closet door that the server opens/closes */
+  dynBox(id, kind, l, u, v, wu, dv, h, mat) {
+    const r = this.lrect(l, u - wu / 2, u + wu / 2, v - dv / 2, v + dv / 2);
+    const b = { x0: r[0], x1: r[1], z0: r[2], z1: r[3], y0: 0, y1: h, mat, vis: false, dyn: id };
+    this.dyn.push({ id, kind, box: b });
+    return b;
+  }
+  /** the four lane dividers (with the three link gaps) and the outer shell */
+  frame(floorMat, wallMat, h = 7, gapLen = 3.6) {
+    const mb = this.mb;
+    mb.b(0, 0, 2 * W + 2, 2 * W + 2, -1, 0, floorMat);
+    for (const [x, z, w, d] of [[0, -(W + 0.5), 2 * W + 2, 1], [0, W + 0.5, 2 * W + 2, 1], [-(W + 0.5), 0, 1, 2 * W], [W + 0.5, 0, 1, 2 * W]]) {
+      const r = this.rect(x - w / 2, x + w / 2, z - d / 2, z + d / 2); this.raw(r, 0, h + 1, wallMat);
+    }
+    // dividers at x = -14 (open at the -z end), 0 (open at +z), 14 (open at -z)
+    for (const [x, open] of [[-14, -1], [0, 1], [14, -1]]) {
+      const a = open < 0 ? -W + gapLen : -W, b = open < 0 ? W : W - gapLen;
+      this.raw(this.rect(x - 0.5, x + 0.5, a, b), 0, h, wallMat);
+    }
+  }
+}
+
+function finish(L, o) {
+  const mb = L.mb, boxes = mb.boxes;
+  const fy = (x, z) => Math.max(0, floorAt(boxes.filter(b => !b.dyn), x, z, 2.2));
+  const spawns = o.spawns.map(([l, u, v]) => { const [x, z] = L.pt(l, u, v), [fx, fz] = L.pt(l, u, v + 3); return { x, z, y: fy(x, z), yaw: Math.atan2(-(fx - x), -(fz - z)) }; });
+  const pickups = [];
+  for (const w of L.weapons) pickups.push({ x: w.x, z: w.z, y: fy(w.x, w.z), kind: w.tier === 2 ? 'rifle' : 'smg', tier: w.tier, fixed: w.fixed, spot: 'weapon' });
+  for (const it of L.items) pickups.push({ x: it.x, z: it.z, y: fy(it.x, it.z), kind: it.kinds[0], kinds: it.kinds, spot: 'item' });
+  pickups.forEach((p, i) => { p.id = i; });
+  const zone = (z) => z && { x0: z[0], x1: z[1], z0: z[2], z1: z[3] };
+  const m = {
+    id: o.id, name: o.name, desc: o.desc, campaign: true, chapter: o.chapter, next: o.next || null, open: o.open,
+    theme: o.theme, boxes, decor: mb.decor, pickups, lights: L.lights, dyn: L.dyn,
+    start: zone(o.start), end: zone(o.end), closets: L.closets, crescendo: o.crescendo || null, finale: o.finale || null,
+    routes: o.routes || [], roofY: o.roofY || 9,
+    spawns: { t0: spawns, t1: spawns, ffa: spawns },
+    // fields the arena code expects
+    base: { x: 0, z: 0 }, spawnX: [], ffa: [], golden: { x: 0, z: 0, y: 0 }, hill: { x: 0, z: 0, r: 1, y: 0 }, flags: [],
+  };
+  if (!o.open) {
+    boxes.push({ x0: -W - 1, x1: W + 1, z0: -W - 1, z1: W + 1, y0: m.roofY, y1: m.roofY + 0.6, mat: 'dark', roof: true });
+  }
+  return m;
+}
+
+// =============================================================== CHAPTER 1: BLACKOUT (city streets at night)
+function blackout() {
+  const L = new Lanes('id');
+  L.frame('asphalt', 'brick', 7);
+  // ---- lane 0: start safe room, street, a fence choke, a gutted diner to pass through
+  L.across(0, 8.5, 3.2, 'concrete', [[-1.7, 1.7]]);            // safe room front wall, door in the middle
+  L.roof(0, -LW, LW, 0, 8.5, 3.2);
+  L.bulb(0, 0, 4, 2.8, [0.95, 1, 0.9], 9);
+  L.box(0, -4.5, 2.5, 3, 1, 0, 0.9, 'wood');                   // weapon table
+  L.weapon(0, -5.2, 2.5, 1, 'smg'); L.weapon(0, -3.8, 2.5, 1, 'mossberg');
+  L.weapon(0, 4.8, 2.4, 1, 'mp5'); L.weapon(0, 3.4, 2.4, 1, 'shotgun');
+  L.box(0, 4.1, 2.4, 3, 1, 0, 0.9, 'wood');
+  for (const u of [-5, -3.4, 3.4, 5]) L.item(0, u, 6.6, ['medkit']);
+  L.item(0, 0, 1.4, ['ammo']);
+  L.car(0, -3.5, 14, true, 'blue'); L.car(0, 3.8, 19.5, false, 'rust'); L.car(0, -4.2, 26.5, true, 'olive');
+  L.lamp(0, 5.6, 13); L.lamp(0, -5.6, 24, 5, [1, 0.6, 0.35], 11);
+  L.fire(0, 2.2, 27);
+  L.item(0, 5.5, 22, ['pills', 'pipe', 'molotov']); L.item(0, -6, 18, ['pills', 'medkit']);
+  L.across(0, 31, 3.2, 'brick', [[1.6, 5]]);                   // fence line: one gap
+  L.box(0, -2, 33.5, 4, 1, 0, 1.2, 'concrete');
+  L.across(0, 38, 3.4, 'brick', [[-5.2, -1.8]]);               // diner: in through the north door...
+  L.across(0, 46, 3.4, 'brick', [[1.8, 5.2]]);                 // ...out through the south door
+  L.roof(0, -LW, LW, 38, 46, 3.4, 'concrete');
+  L.box(0, 2.5, 41, 7, 1.2, 0, 1.1, 'wood');                   // counter
+  L.box(0, -4.5, 43.5, 2, 2, 0, 0.8, 'wood');
+  L.bulb(0, 0, 42, 3, [1, 0.85, 0.6], 8, 1);
+  L.item(0, 5.6, 39.5, ['pills', 'molotov', 'medkit']); L.item(0, -5.6, 44.5, ['pipe', 'bile', 'pills']);
+  L.car(0, -3.5, 50.5, false, 'red');
+  L.lamp(0, -5.6, 53);
+  // ---- lane 1: two ways through the block (alley or hardware store) - the director bars one each run
+  L.car(1, 3, 4, false, 'olive');
+  L.along(1, 0, 8, 30, 3.4, 'brick');                          // splits the lane in two
+  L.across(1, 8, 3.4, 'brick', [[2, 5.2]], 0.6, 0.3, LW);      // store front (east half) with a door
+  L.across(1, 30, 3.4, 'brick', [[2, 5.2]], 0.6, 0.3, LW);
+  L.roof(1, 0.3, LW, 8, 30, 3.4);
+  L.box(1, 3.5, 14, 1, 4, 0, 1.6, 'wood'); L.box(1, 5.6, 21, 1.4, 5, 0, 2.2, 'wood'); L.box(1, 2.6, 25, 1, 3, 0, 1.6, 'wood');   // shelves
+  L.bulb(1, 3.5, 18, 3, [0.85, 0.95, 1], 9, 1);
+  L.dynBox('barAlley', 'barricade', 1, -3.4, 19, 6.2, 0.9, 3.4, 'wood');
+  L.dynBox('barStore', 'barricade', 1, 3.4, 19.6, 6.2, 0.9, 3.4, 'wood');
+  L.block(1, -5, 12, 2.2, 5, 1.6, 'olive');                     // dumpster in the alley
+  L.fire(1, -3, 26);
+  L.item(1, 5.5, 11, ['pills', 'pipe', 'medkit']); L.item(1, -5.8, 23, ['molotov', 'pills', 'bile']);
+  // rescue closet off the street, with a door the team opens
+  L.along(1, 3.8, 34, 37.6, 3, 'concrete', [[34.5, 37.1]]); L.across(1, 34, 3, 'concrete', [], 0.5, 3.8, LW); L.across(1, 37.6, 3, 'concrete', [], 0.5, 3.8, LW);
+  L.roof(1, 3.8, LW, 34, 37.6, 3);
+  L.dynBox('closet1', 'closet', 1, 3.8, 35.8, 0.5, 2.6, 2.6, 'wood');
+  { const [x, z] = L.pt(1, 5.2, 35.8), [dx, dz] = L.pt(1, 3.1, 35.8); L.closets.push({ x, z, door: 'closet1', out: { x: dx, z: dz } }); }
+  for (let i = 0; i < 3; i++) L.box(1, 0, 41.2 + i * 0.5, 2 * LW, 0.5, 0, 0.35 * (i + 1), 'concrete');   // steps up to the loading dock
+  L.box(1, 0, 46, 2 * LW, 8.5, 0, 1.05, 'concrete');
+  for (let i = 0; i < 2; i++) L.box(1, -3.2, 50.5 + i * 0.5, 6.6, 0.5, 0, 1.05 - 0.35 * (i + 1), 'concrete');   // steps down (west side only)
+  L.block(1, 4, 45.5, 2.4, 6, 2.6, 'blue');                      // shipping crate on the dock
+  L.lamp(1, -5.6, 44, 5, [1, 0.6, 0.35], 11);
+  L.item(1, -5, 47, ['ammo']);
+  // ---- lane 2: courtyard holdout, then the alarm gate (crescendo), then the truck lot
+  L.car(2, -3.6, 7, true, 'rust'); L.block(2, 3.4, 12, 3, 9, 3, 'red');   // burnt-out bus
+  L.box(2, -4, 18, 3, 0.8, 0, 1.1, 'concrete');
+  L.fire(2, 0, 15);
+  L.across(2, 24, 4.2, 'metal', [[-2, 2]], 0.8);
+  L.dynBox('gate', 'gate', 2, 0, 24, 4, 0.5, 4.2, 'metal');
+  { const [x, z] = L.pt(2, 4.6, 23.2); L.crescendo = { x, y: 1.3, z, gate: 'gate', open: 22, panic: 45, label: 'OPEN THE GATE' }; }
+  L.bulb(2, 0, 22.5, 4.5, [1, 0.25, 0.15], 10);
+  L.item(2, -5.8, 21.5, ['pipe', 'molotov', 'medkit']); L.item(2, 5.8, 3, ['ammo']);
+  L.weapon(2, -0.8, 28.5, 2); L.weapon(2, 0.8, 28.5, 2); L.box(2, 0, 28.5, 3.4, 1, 0, 0.9, 'metal'); L.item(2, 2.6, 28.5, ['ammo']);
+  L.block(2, -3.6, 36, 5.8, 2.6, 3, 'concrete', [0.55, 0.52, 0.45]);   // trucks pinch the lot
+  L.block(2, 4, 40, 5, 2.6, 3, 'concrete', [0.5, 0.18, 0.15]);
+  L.car(2, 3.6, 47, true, 'blue'); L.car(2, -3.8, 50, false, 'olive');
+  L.lamp(2, 5.6, 32); L.lamp(2, -5.6, 45, 5, [1, 0.6, 0.35], 11);
+  L.item(2, 5.6, 51, ['pills', 'bile', 'pipe']);
+  // ---- lane 3: the overpass (a long 3.4 m corridor), the lot, the end safe room
+  L.box(3, -4.2, 18, 4.6, 14, 0, 3.6, 'concrete'); L.box(3, 4.2, 18, 4.6, 14, 0, 3.6, 'concrete');   // overpass walls
+  L.roof(3, -1.9, 1.9, 13, 23, 3.6);
+  L.bulb(3, 0, 18, 3.2, [1, 0.3, 0.2], 7, 1);
+  L.car(3, 2.5, 30, false, 'red'); L.car(3, -3.6, 37, true, 'rust');
+  L.fire(3, 3.5, 40);
+  L.item(3, -5.8, 31, ['medkit', 'pills']); L.item(3, 5.8, 35, ['pipe', 'molotov']);
+  L.across(3, 47.5, 3.2, 'concrete', [[-1.7, 1.7]]);
+  L.roof(3, -LW, LW, 47.5, 56, 3.2);
+  L.bulb(3, 0, 52, 2.8, [0.95, 1, 0.9], 9);
+  for (const u of [-5, -3.4, 3.4, 5]) L.item(3, u, 54.5, ['medkit']);
+  L.item(3, 0, 54.8, ['ammo']);
+  L.weapon(3, -5, 50.2, 1, 'smg'); L.weapon(3, 5, 50.2, 2);
+  return finish(L, {
+    id: 'blackout', chapter: 1, next: 'underpass', open: true, name: 'Blackout',
+    desc: 'Chapter 1 · City streets after the power failed: a diner, a hardware store and the alarm gate on Fifth.',
+    theme: { sky: [0.035, 0.04, 0.055], fog: [0.03, 0.035, 0.045], fogNear: 6, fogFar: 46, sun: [0.35, 0.8, 0.45], light: 0.42 },
+    spawns: [[0, -3, 3.6], [0, 3, 3.6], [0, -1.2, 5.4], [0, 1.2, 5.4]],
+    start: L.lrect(0, -LW, LW, 0, 8.5), end: L.lrect(3, -LW, LW, 47.8, 56),
+    crescendo: L.crescendo, routes: [['barAlley', 'barStore']],
+  });
+}
+
+// =============================================================== CHAPTER 2: UNDERPASS (subway maintenance tunnels, indoors)
+function underpass() {
+  const L = new Lanes('rot');
+  L.frame('floor', 'concrete', 6.5, 3.6);
+  // ---- lane 0: maintenance office (safe room), station platform with pillars, turnstiles
+  L.across(0, 8.5, 3.2, 'concrete', [[-1.7, 1.7]]);
+  L.roof(0, -LW, LW, 0, 8.5, 3.2, 'metal');
+  L.bulb(0, 0, 4, 2.8, [0.95, 1, 0.9], 9);
+  L.box(0, -4.5, 2.5, 3, 1, 0, 0.9, 'metal'); L.weapon(0, -5.2, 2.5, 1, 'mp5'); L.weapon(0, -3.8, 2.5, 1, 'shotgun');
+  L.box(0, 4.1, 2.4, 3, 1, 0, 0.9, 'metal'); L.weapon(0, 4.8, 2.4, 1, 'smg'); L.weapon(0, 3.4, 2.4, 1, 'mossberg');
+  for (const u of [-5, -3.4, 3.4, 5]) L.item(0, u, 6.6, ['medkit']);
+  L.item(0, 0, 1.4, ['ammo']);
+  for (const v of [14, 22, 30, 38]) { L.box(0, -2.5, v, 0.9, 0.9, 0, 6.5, 'stone'); L.box(0, 2.5, v, 0.9, 0.9, 0, 6.5, 'stone'); }
+  L.across(0, 26, 1.15, 'metal', [[-5.2, -1.9], [1.9, 5.2]], 0.5);   // turnstile line: two gaps
+  L.box(0, 0, 26, 2.6, 1.4, 0, 1.15, 'metal');
+  L.box(0, -5.8, 18, 1.2, 6, 0, 1.2, 'wood');                          // benches
+  L.item(0, 5.8, 17, ['pills', 'pipe', 'molotov']); L.item(0, -5.8, 35, ['medkit', 'pills', 'bile']);
+  L.across(0, 44, 3.6, 'concrete', [[-1.7, 1.7]]);                     // ticket hall doorway
+  L.box(0, -4.5, 49, 3, 3, 0, 1.1, 'wood'); L.box(0, 4.4, 50, 3, 1.4, 0, 1.1, 'wood');
+  for (const v of [12, 28, 46]) L.bulb(0, 0, v, 5.5, [0.8, 0.95, 1], 13, v === 28 ? 1 : 0);
+  // ---- lane 1: the derailed train fills the middle of the tunnel; go down either side (the director blocks one)
+  L.block(1, 1, 26, 3.6, 30, 3.3, 'metal', [0.38, 0.4, 0.44]);
+  L.dynBox('barWest', 'barricade', 1, -3.65, 22, 5.7, 0.9, 3.3, 'wood');
+  L.dynBox('barEast', 'barricade', 1, 4.65, 28, 3.7, 0.9, 3.3, 'wood');
+  L.box(1, -5.6, 14, 1.6, 2, 0, 1, 'metal'); L.box(1, 5.7, 36, 1.4, 2.4, 0, 1.2, 'metal');
+  L.item(1, -5.8, 32, ['pills', 'pipe', 'medkit']); L.item(1, 5.9, 18, ['molotov', 'pills']);
+  for (const v of [10, 26, 42]) L.bulb(1, v === 26 ? -4.5 : 4.5, v, 5.5, [1, 0.45, 0.25], 11, v === 26 ? 1 : 0);
+  L.along(1, 3.8, 44, 47.6, 3, 'concrete', [[44.5, 47.1]]); L.across(1, 44, 3, 'concrete', [], 0.5, 3.8, LW); L.across(1, 47.6, 3, 'concrete', [], 0.5, 3.8, LW);
+  L.roof(1, 3.8, LW, 44, 47.6, 3);
+  L.dynBox('closet1', 'closet', 1, 3.8, 45.8, 0.5, 2.6, 2.6, 'metal');
+  { const [x, z] = L.pt(1, 5.2, 45.8), [dx, dz] = L.pt(1, 3.1, 45.8); L.closets.push({ x, z, door: 'closet1', out: { x: dx, z: dz } }); }
+  L.item(1, -5, 52, ['ammo']);
+  // ---- lane 2: pump room holdout, the flood shutter (crescendo), weapon cache
+  for (const [u, v] of [[-3.5, 8], [3.5, 8], [-3.5, 16], [3.5, 16]]) L.box(2, u, v, 1.2, 1.2, 0, 6.5, 'concrete');
+  L.block(2, 0, 12, 2.6, 2.6, 2.2, 'rust');                           // pump housing
+  L.across(2, 23, 6.5, 'concrete', [[-2, 2]], 0.8);
+  L.dynBox('gate', 'gate', 2, 0, 23, 4, 0.5, 4.5, 'metal');
+  { const [x, z] = L.pt(2, -4.4, 22.2); L.crescendo = { x, y: 1.3, z, gate: 'gate', open: 25, panic: 50, label: 'RAISE THE FLOOD SHUTTER' }; }
+  L.bulb(2, 0, 21.5, 5, [1, 0.25, 0.15], 10);
+  L.item(2, 5.8, 4, ['pipe', 'molotov', 'medkit']); L.item(2, -5.8, 19, ['pills', 'bile']);
+  L.box(2, 4.2, 27.5, 3.4, 1, 0, 0.9, 'metal'); L.weapon(2, 5, 27.5, 2); L.weapon(2, 3.4, 27.5, 2); L.item(2, 1.6, 27.5, ['ammo']);
+  L.across(2, 36, 3.4, 'concrete', [[-5.2, -1.8]]);
+  L.across(2, 42, 3.4, 'concrete', [[1.8, 5.2]]);
+  L.block(2, 3.5, 48, 3, 4, 1.8, 'metal', [0.3, 0.33, 0.3]);
+  for (const v of [8, 32, 50]) L.bulb(2, 0, v, 5.5, [0.8, 0.95, 1], 13, v === 32 ? 1 : 0);
+  L.item(2, -5.8, 50, ['medkit', 'pills', 'pipe']);
+  // ---- lane 3: stairwell to the street (a narrow climb), the end safe room
+  L.box(3, -4.2, 16, 4.6, 12, 0, 6.5, 'concrete'); L.box(3, 4.2, 16, 4.6, 12, 0, 6.5, 'concrete');
+  for (let i = 0; i < 6; i++) L.box(3, 0, 11 + i * 0.6, 3.8, 0.6, 0, 0.3 * (i + 1), 'metal');            // up...
+  L.box(3, 0, 16.8, 3.8, 5, 0, 1.8, 'metal');                                                              // landing
+  for (let i = 0; i < 5; i++) L.box(3, 0, 19.6 + i * 0.6, 3.8, 0.6, 0, 1.8 - 0.3 * (i + 1), 'metal');      // ...and down
+  L.bulb(3, 0, 17, 4.5, [1, 0.3, 0.2], 7, 1);
+  L.box(3, -4, 32, 2.6, 4, 0, 1.4, 'wood'); L.box(3, 3.8, 38, 3.2, 2, 0, 1.4, 'wood');
+  L.item(3, -5.8, 28, ['medkit', 'pills']); L.item(3, 5.8, 33, ['pipe', 'molotov', 'bile']);
+  L.across(3, 47.5, 3.2, 'concrete', [[-1.7, 1.7]]);
+  L.roof(3, -LW, LW, 47.5, 56, 3.2, 'metal');
+  L.bulb(3, 0, 52, 2.8, [0.95, 1, 0.9], 9);
+  for (const u of [-5, -3.4, 3.4, 5]) L.item(3, u, 54.5, ['medkit']);
+  L.item(3, 0, 54.8, ['ammo']); L.weapon(3, -5, 50.2, 2); L.weapon(3, 5, 50.2, 1, 'smg');
+  for (const v of [30, 42]) L.bulb(3, 0, v, 5.5, [0.8, 0.95, 1], 13);
+  return finish(L, {
+    id: 'underpass', chapter: 2, next: 'harbor', open: false, roofY: 6.5, name: 'Underpass',
+    desc: 'Chapter 2 · Under the city: a dead station, a derailed train, the flood shutter in the pump room.',
+    theme: { sky: [0.02, 0.025, 0.03], fog: [0.025, 0.03, 0.035], fogNear: 5, fogFar: 40, sun: [0.3, 0.9, 0.3], light: 0.32 },
+    spawns: [[0, -3, 3.6], [0, 3, 3.6], [0, -1.2, 5.4], [0, 1.2, 5.4]],
+    start: L.lrect(0, -LW, LW, 0, 8.5), end: L.lrect(3, -LW, LW, 47.8, 56),
+    crescendo: L.crescendo, routes: [['barWest', 'barEast']],
+  });
+}
+
+// =============================================================== CHAPTER 3: HARBOR (the docks, and the finale)
+function harbor() {
+  const L = new Lanes('mir');
+  L.frame('concrete', 'concrete', 7);
+  // ---- lane 0: harbour master's office (safe room), container stacks
+  L.across(0, 8.5, 3.2, 'concrete', [[-1.7, 1.7]]);
+  L.roof(0, -LW, LW, 0, 8.5, 3.2);
+  L.bulb(0, 0, 4, 2.8, [0.95, 1, 0.9], 9);
+  L.box(0, -4.5, 2.5, 3, 1, 0, 0.9, 'wood'); L.weapon(0, -5.2, 2.5, 2); L.weapon(0, -3.8, 2.5, 1, 'shotgun');
+  L.box(0, 4.1, 2.4, 3, 1, 0, 0.9, 'wood'); L.weapon(0, 4.8, 2.4, 1, 'mp5'); L.weapon(0, 3.4, 2.4, 2);
+  for (const u of [-5, -3.4, 3.4, 5]) L.item(0, u, 6.6, ['medkit']);
+  L.item(0, 0, 1.4, ['ammo']);
+  L.block(0, -3.8, 16, 5.4, 2.5, 2.6, 'blue'); L.block(0, 3.8, 22, 5.4, 2.5, 2.6, 'red'); L.block(0, -3.8, 28, 5.4, 2.5, 2.6, 'olive');   // zig-zag containers
+  L.block(0, 3.8, 34, 5.4, 2.5, 5.2, 'rust');
+  L.fire(0, 3.5, 13); L.lamp(0, 5.6, 27, 6, [1, 0.75, 0.45], 13);
+  L.item(0, 5.8, 17, ['pills', 'pipe', 'molotov']); L.item(0, -5.8, 33, ['medkit', 'bile', 'pills']);
+  L.across(0, 42, 3.4, 'brick', [[-1.7, 1.7]]); L.across(0, 48, 3.4, 'brick', [[-5.2, -1.8]]); L.roof(0, -LW, LW, 42, 48, 3.4);   // gatehouse
+  L.bulb(0, 0, 45, 3, [1, 0.85, 0.6], 8, 1);
+  // ---- lane 1: container yard, two lanes between the stacks (the director closes one)
+  L.block(1, 0, 22, 2.6, 26, 5.2, 'blue');
+  L.dynBox('barWest', 'barricade', 1, -3.9, 20, 5.2, 0.9, 3, 'wood');
+  L.dynBox('barEast', 'barricade', 1, 3.9, 25, 5.2, 0.9, 3, 'wood');
+  L.block(1, -5.5, 12, 2, 3, 1.3, 'rust'); L.block(1, 5.4, 31, 2.2, 3, 1.3, 'rust');
+  L.lamp(1, -5.6, 8, 6, [1, 0.75, 0.45], 13); L.lamp(1, 5.6, 40, 6, [1, 0.75, 0.45], 13);
+  L.item(1, -5.8, 28, ['pills', 'pipe', 'medkit']); L.item(1, 5.8, 16, ['molotov', 'pills']);
+  L.along(1, 3.8, 42, 45.6, 3, 'concrete', [[42.5, 45.1]]); L.across(1, 42, 3, 'concrete', [], 0.5, 3.8, LW); L.across(1, 45.6, 3, 'concrete', [], 0.5, 3.8, LW);
+  L.roof(1, 3.8, LW, 42, 45.6, 3);
+  L.dynBox('closet1', 'closet', 1, 3.8, 43.8, 0.5, 2.6, 2.6, 'wood');
+  { const [x, z] = L.pt(1, 5.2, 43.8), [dx, dz] = L.pt(1, 3.1, 43.8); L.closets.push({ x, z, door: 'closet1', out: { x: dx, z: dz } }); }
+  L.item(1, -5, 52, ['ammo']);
+  // ---- lane 2: fish warehouse (in one door, out another), weapon cache
+  L.across(2, 10, 4, 'metal', [[-5.2, -1.8]]); L.across(2, 30, 4, 'metal', [[1.8, 5.2]]); L.roof(2, -LW, LW, 10, 30, 4, 'metal');
+  for (const v of [15, 20, 25]) L.box(2, v === 20 ? 2.6 : -2.6, v, 7.6, 1.2, 0, 1.6, 'wood');   // racks across the floor
+  L.bulb(2, 0, 14, 3.6, [0.85, 0.95, 1], 9, 1); L.bulb(2, 0, 26, 3.6, [0.85, 0.95, 1], 9);
+  L.box(2, -4.2, 33.5, 3.4, 1, 0, 0.9, 'metal'); L.weapon(2, -5, 33.5, 2); L.weapon(2, -3.4, 33.5, 2); L.item(2, -1.6, 33.5, ['ammo']);
+  L.item(2, 5.8, 18, ['pipe', 'molotov', 'medkit']); L.item(2, -5.8, 27, ['pills', 'bile']);
+  L.block(2, 3.6, 42, 5.6, 2.5, 2.6, 'red'); L.block(2, -3.6, 48, 5.6, 2.5, 2.6, 'olive');
+  L.fire(2, 0, 45);
+  L.item(2, 5.8, 51, ['medkit', 'pills']);
+  // ---- lane 3: the pier, the radio, the boat (finale)
+  L.box(3, -4.6, 12, 3.8, 3, 0, 1.4, 'concrete'); L.box(3, 4.6, 18, 3.8, 3, 0, 1.4, 'concrete');
+  L.block(3, -3.8, 26, 5.4, 2.5, 2.6, 'blue');
+  L.box(3, 0, 34, 2, 1.2, 0, 1.1, 'wood'); L.box(3, 4.6, 34, 3.6, 1.2, 0, 1.1, 'wood');   // sandbag line for the holdout
+  L.box(3, -4.6, 39, 3.6, 1.2, 0, 1.1, 'wood');
+  { const [x, z] = L.pt(3, -5.6, 30); L.box(3, -5.6, 30, 1, 1, 0, 1, 'metal'); L.finale = { radio: { x, y: 1.3, z }, label: 'CALL THE BOAT', zone: L.lrect(3, -LW, LW, 48, 56) }; }
+  L.box(3, 0, 52, 2 * LW, 8, -0.2, 0.25, 'wood');                     // jetty boards
+  L.block(3, 0, 55, 6, 1.6, 1.0, 'metal', [0.85, 0.85, 0.82]);       // the boat's bow at the end of the jetty
+  for (const v of [28, 44]) L.lamp(3, 5.6, v, 6, [1, 0.75, 0.45], 14);
+  L.fire(3, 3, 24);
+  L.item(3, 5.8, 40, ['pipe', 'molotov', 'medkit']); L.item(3, -5.8, 44, ['pills', 'pipe', 'bile']); L.item(3, 0, 31, ['ammo']); L.item(3, 2, 43, ['medkit']);
+  L.weapon(3, -1.5, 31, 2);
+  return finish(L, {
+    id: 'harbor', chapter: 3, open: true, name: 'Harbor',
+    desc: 'Chapter 3 · Finale. Fight through the container yard to the pier, radio the boat and hold out until it arrives.',
+    theme: { sky: [0.05, 0.06, 0.075], fog: [0.05, 0.06, 0.07], fogNear: 7, fogFar: 50, sun: [-0.3, 0.8, 0.5], light: 0.45 },
+    spawns: [[0, -3, 3.6], [0, 3, 3.6], [0, -1.2, 5.4], [0, 1.2, 5.4]],
+    start: L.lrect(0, -LW, LW, 0, 8.5), end: null,
+    finale: L.finale, routes: [['barWest', 'barEast']],
+  });
+}
+
+export const CAMPAIGN = { blackout, underpass, harbor };
+export const CAMPAIGN_IDS = Object.keys(CAMPAIGN);

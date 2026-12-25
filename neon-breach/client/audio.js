@@ -282,6 +282,7 @@ export function setMusic(mode) {
   if (musicTimer) { clearInterval(musicTimer); musicTimer = null; }
   musicMode = mode;
   if (!ctx || !mode) return;
+  if (mode === 'dread') return dreadMusic();
   const menu = mode === 'menu', bpm = menu ? 130 : 170, beat = 60 / bpm, barLen = beat * 4, s16 = beat / 4;
   const prog = menu ? PROG : PROG2;
   const ARP = [0, 2, 1, 3, 2, 1, 3, 2, 0, 3, 1, 2, 3, 1, 2, 3];                         // chord-tone order for the 16th arp
@@ -326,3 +327,67 @@ export function setMusic(mode) {
 }
 
 export function audioCtx() { return ctx; }
+
+// ------------------------------------------------------------------ Outbreak: the infected, the horde and a dread score
+// Every special infected has a sound you learn to listen for (the Lurker's shriek, the Tether's wet cough, the Bloater's
+// gurgle, the Spitter's hiss, the Weeper's sobbing), because in a game like this the ears warn you before the eyes do.
+const growl = (t, v, p, f, dur, rough = 1) => {
+  tone('sfx', t, f, f * 0.7, dur, 0.22 * v, 'sawtooth', p, { a: 0.04, lp: 700 + f * 2, send: 0.35 });
+  tone('sfx', t, f * 0.5, f * 0.4, dur, 0.18 * v, 'square', p, { a: 0.05, lp: 400, send: 0.2 });
+  noise('sfx', t, dur, 0.18 * v * rough, 'bandpass', f * 3, f * 1.6, p, { q: 2.5, a: 0.03, send: 0.35 });
+};
+Object.assign(SOUNDS, {
+  groan:  (t, v, p) => growl(t, v * 0.8, p, 90 + Math.random() * 40, 0.9 + Math.random() * 0.6),
+  snarl:  (t, v, p) => { growl(t, v, p, 140 + Math.random() * 60, 0.45, 1.6); noise('sfx', t + 0.05, 0.3, 0.12 * v, 'highpass', 2500, 1500, p, { a: 0.01 }); },
+  zdie:   (t, v, p) => { growl(t, v * 0.7, p, 120, 0.35, 1.2); tone('sfx', t + 0.05, 160, 60, 0.3, 0.12 * v, 'sine', p); },
+  sdie:   (t, v, p) => { growl(t, v, p, 200, 0.8, 1.4); tone('sfx', t, 520, 120, 0.7, 0.12 * v, 'sawtooth', p, { lp: 1600, send: 0.5 }); },
+  lurker: (t, v, p) => { tone('sfx', t, 900, 1700, 0.35, 0.16 * v, 'sawtooth', p, { a: 0.02, lp: 3000, send: 0.6, slide: 0.25 }); noise('sfx', t, 0.4, 0.2 * v, 'bandpass', 2600, 3800, p, { q: 3, a: 0.02, send: 0.6 }); },
+  tether: (t, v, p) => { for (let i = 0; i < 3; i++) { noise('sfx', t + i * 0.16, 0.12, 0.3 * v, 'bandpass', 600, 300, p, { q: 1.5, a: 0.005, send: 0.4 }); tone('sfx', t + i * 0.16, 180, 110, 0.12, 0.12 * v, 'square', p, { lp: 600 }); } },
+  bloater:(t, v, p) => { for (let i = 0; i < 4; i++) tone('sfx', t + i * 0.12, 70 + Math.random() * 30, 50, 0.22, 0.25 * v, 'sine', p, { a: 0.02, send: 0.3 }); noise('sfx', t, 0.6, 0.14 * v, 'lowpass', 500, 150, p, { a: 0.05, send: 0.3 }); },
+  spitter:(t, v, p) => { noise('sfx', t, 0.7, 0.22 * v, 'highpass', 3500, 6000, p, { a: 0.1, send: 0.4 }); tone('sfx', t, 420, 260, 0.6, 0.1 * v, 'sawtooth', p, { lp: 1800, send: 0.4 }); },
+  sob:    (t, v, p) => { for (let i = 0; i < 3; i++) { const f = 480 + Math.random() * 80; tone('sfx', t + i * 0.55, f, f * 0.78, 0.42, 0.11 * v, 'triangle', p, { a: 0.06, lp: 1800, send: 0.8, slide: 0.35 }); noise('sfx', t + i * 0.55, 0.2, 0.05 * v, 'bandpass', 1500, 1200, p, { q: 3, a: 0.02, send: 0.7 }); } },
+  weeperrage: (t, v, p) => { tone('sfx', t, 700, 1600, 1.0, 0.25 * v, 'sawtooth', p, { a: 0.01, lp: 4000, send: 0.8, slide: 0.4 }); noise('sfx', t, 1.0, 0.25 * v, 'bandpass', 2000, 3500, p, { q: 2, a: 0.01, send: 0.8 }); },
+  brute:  (t, v, p) => { growl(t, v * 1.6, p, 55, 1.8, 1.8); tone('sfx', t, 40, 28, 1.6, 0.6 * v, 'sine', p, { a: 0.05, send: 0.5 }); },
+  horde:  (t, v, p) => { for (let i = 0; i < 6; i++) growl(t + Math.random() * 0.8, v * 0.7, p + (Math.random() - 0.5) * 0.6, 110 + Math.random() * 120, 1.2 + Math.random() * 0.8, 1.6); },
+  hordebig: (t, v, p) => { SOUNDS.horde(t, v, p); SOUNDS.horde(t + 0.6, v * 0.8, -p); tone('music', t, 55, 41, 2.5, 0.35 * v, 'sawtooth', 0, { a: 0.4, lp: 300, send: 0.6 }); },
+  downed: (t, v, p) => { tone('sfx', t, 300, 140, 0.5, 0.2 * v, 'triangle', p, { a: 0.01, send: 0.4 }); noise('sfx', t, 0.3, 0.2 * v, 'lowpass', 900, 200, p, { a: 0.005 }); },
+  heal:   (t, v) => { noise('sfx', t, 0.5, 0.15 * v, 'bandpass', 3000, 1200, 0, { q: 1 }); tone('ui', t + 0.4, 660, 880, 0.3, 0.12 * v, 'sine', 0, { send: 0.4 }); },
+  pills:  (t, v) => { for (let i = 0; i < 5; i++) clack(t + i * 0.05, v * 0.6, 0, 4000 + i * 200); tone('ui', t + 0.3, 520, 780, 0.25, 0.1 * v, 'sine', 0, { send: 0.3 }); },
+  bile:   (t, v, p) => { noise('sfx', t, 0.6, 0.35 * v, 'lowpass', 1200, 200, p, { a: 0.01, send: 0.3 }); tone('sfx', t, 90, 60, 0.5, 0.25 * v, 'sine', p); },
+  pop:    (t, v, p) => { noise('sfx', t, 0.25, 0.6 * v, 'lowpass', 2500, 300, p, { a: 0.002, send: 0.4 }); tone('sfx', t, 120, 40, 0.35, 0.5 * v, 'sine', p, { a: 0.002 }); },
+  acid:   (t, v, p) => noise('sfx', t, 1.2, 0.2 * v, 'highpass', 4000, 2500, p, { a: 0.05, send: 0.2 }),
+  punch:  (t, v, p) => { tone('sfx', t, 110, 40, 0.3, 0.9 * v, 'sine', p, { a: 0.002 }); noise('sfx', t, 0.12, 0.5 * v, 'lowpass', 1800, 300, p, { a: 0.001, send: 0.3 }); },
+  claw:   (t, v, p) => noise('sfx', t, 0.09, 0.25 * v, 'bandpass', 2600, 1400, p, { q: 1.2, a: 0.002 }),
+  alarm:  (t, v) => { for (let i = 0; i < 10; i++) { tone('sfx', t + i * 0.6, 880, 660, 0.3, 0.18 * v, 'square', 0, { lp: 2500, send: 0.6 }); tone('sfx', t + i * 0.6 + 0.3, 660, 880, 0.3, 0.18 * v, 'square', 0, { lp: 2500, send: 0.6 }); } },
+  radio:  (t, v) => { noise('ui', t, 0.4, 0.15 * v, 'bandpass', 2000, 2000, 0, { q: 0.8 }); for (let i = 0; i < 4; i++) tone('ui', t + 0.4 + i * 0.18, 1200, 1200, 0.1, 0.08 * v, 'square', 0, { lp: 2500 }); },
+  rescue: (t, v) => { tone('music', t, 98, 98, 3, 0.3 * v, 'sawtooth', 0, { a: 0.3, lp: 600, send: 0.6, hold: 1 }); tone('music', t + 0.5, 147, 147, 2.5, 0.2 * v, 'sawtooth', 0, { a: 0.3, lp: 800, send: 0.6, hold: 1 }); tone('sfx', t, 60, 60, 3, 0.2 * v, 'sine', 0, { a: 1, hold: 1 }); },
+  door:   (t, v, p) => { noise('sfx', t, 0.5, 0.25 * v, 'lowpass', 600, 200, p, { a: 0.02, send: 0.3 }); clack(t + 0.45, v, p, 1400); },
+  molotov:(t, v, p) => { noise('sfx', t, 0.2, 0.5 * v, 'highpass', 3000, 1500, p, { a: 0.001 }); noise('sfx', t + 0.05, 1.5, 0.25 * v, 'lowpass', 1600, 400, p, { a: 0.1, send: 0.4 }); },
+});
+
+// The dread score: a low minor drone and slow heartbeat. tension (0..1) brings in toms, a string ostinato and stabs;
+// the Brute gets its own brass and drums.
+let tensionLvl = 0, bruteOn = false;
+export function setTension(v, brute) { tensionLvl = Math.max(0, Math.min(1, v)); bruteOn = !!brute; }
+const DREAD = [[38, 41, 45], [36, 39, 43], [34, 38, 41], [37, 40, 44]];
+function dreadMusic() {
+  const beat = 60 / 84, bar = beat * 4;
+  let n = 0, next = ctx.currentTime + 0.1;
+  const schedule = () => {
+    if (musicMode !== 'dread') return;
+    while (next < ctx.currentTime + 1.4) {
+      const t = next, ch = DREAD[Math.floor(n / 2) % DREAD.length], T = tensionLvl;
+      if (n % 2 === 0) for (const m of ch) { const f = mtof(m); tone('music', t, f, f, bar * 2.1, 0.06 + T * 0.03, 'sawtooth', (Math.random() - 0.5) * 0.4, { a: 1.2, lp: 500 + T * 900, send: 0.8, hold: bar * 0.8 }); }
+      tone('music', t, mtof(ch[0] - 12), mtof(ch[0] - 12), bar, 0.25, 'sine', 0, { a: 0.6, hold: bar * 0.4 });
+      for (let b = 0; b < 4; b++) {                                                        // heartbeat
+        if (b % 2 === 0) { tone('music', t + b * beat, 60, 38, 0.25, 0.35 + T * 0.3, 'sine', 0, { a: 0.003, slide: 0.15 }); tone('music', t + b * beat + 0.22, 55, 36, 0.22, 0.25 + T * 0.25, 'sine', 0, { a: 0.003, slide: 0.15 }); }
+        if (T > 0.35) { tone('music', t + b * beat + beat / 2, 110, 70, 0.3, 0.25 * T, 'sine', 0.3, { a: 0.002, slide: 0.12, send: 0.4 }); noise('music', t + b * beat + beat / 2, 0.12, 0.15 * T, 'lowpass', 900, 200, 0.3, { a: 0.001, send: 0.3 }); }
+      }
+      if (T > 0.5) for (let i = 0; i < 8; i++) { const m = ch[i % 3] + 12 + (i % 4 === 3 ? 12 : 0), f = mtof(m); tone('music', t + i * beat / 2, f, f, beat * 0.4, 0.05 * T, 'sawtooth', (i % 2 ? 0.3 : -0.3), { a: 0.005, lp: 1800, send: 0.5 }); }
+      if (bruteOn) { for (let b = 0; b < 4; b++) { tone('music', t + b * beat, 70, 30, 0.4, 0.6, 'sine', 0, { a: 0.002, slide: 0.2 }); noise('music', t + b * beat, 0.25, 0.3, 'lowpass', 600, 120, 0, { a: 0.001, send: 0.4 }); } brass(t, ch[0] + 12, bar * 0.45, 1.2); brass(t + bar / 2, ch[1] + 12, bar * 0.45, 1.1); }
+      if (n % 4 === 3 && Math.random() < 0.4 + T * 0.4) noise('music', t + bar * 0.6, bar * 0.4, 0.08 + T * 0.1, 'bandpass', 300, 5000, 0, { a: bar * 0.35, q: 0.7, send: 0.8 });
+      next += bar; n++;
+    }
+  };
+  schedule(); musicTimer = setInterval(schedule, 300);
+}

@@ -8,6 +8,7 @@ const CELL = 2, HALF = 28;
 const OFF = 0.037; // keeps the lattice off exact box edges (which sit on round numbers)
 
 export function buildNav(map) {
+  const dyn = (map.dyn || []).map(d => d.box);              // barricades / gates / closet doors: links through them are tagged, not removed
   const boxes = map.boxes;
   const nodes = [], grid = new Map();
   const n = (HALF * 2) / CELL;
@@ -57,7 +58,30 @@ export function buildNav(map) {
       }
     }
   }
+  // tag every link (and node) that a dynamic box would block while it is closed
+  if (dyn.length) {
+    const R = 0.34;
+    const inBox = (d, x, y, z) => x > d.x0 - R && x < d.x1 + R && z > d.z0 - R && z < d.z1 + R && y + P.h > d.y0 && y < d.y1;
+    for (const a of nodes) {
+      for (const d of dyn) if (inBox(d, a.x, a.y, a.z)) a.dyn = d.dyn;
+      for (const bi of a.links) {
+        const b = nodes[bi];
+        for (const d of dyn) {
+          let hit = false;
+          for (let k = 0; k <= 10 && !hit; k++) { const t = k / 10; hit = inBox(d, a.x + (b.x - a.x) * t, a.y + (b.y - a.y) * t, a.z + (b.z - a.z) * t); }
+          if (hit) { (a.lb ||= {})[bi] = d.dyn; break; }
+        }
+      }
+    }
+  }
   return { nodes, grid, cell: CELL, half: HALF };
+}
+
+/** true when the link a -> b is passable given the set of closed dynamic boxes */
+export function linkOpen(a, bi, closed) {
+  if (!closed || !closed.size) return true;
+  const id = a.lb && a.lb[bi];
+  return !id || !closed.has(id);
 }
 
 /** Closest node to a world position (height-aware: a node on a crate is not "near" a pickup on the floor). */
@@ -105,10 +129,11 @@ class Heap {
 }
 
 /** A* over nav nodes. Returns array of node indices from start to goal (inclusive) or null. */
-export function findPath(nav, startIdx, goalIdx) {
+export function findPath(nav, startIdx, goalIdx, closed) {
   if (startIdx === goalIdx) return [startIdx];
   const nodes = nav.nodes, goal = nodes[goalIdx];
-  const g = new Map([[startIdx, 0]]), from = new Map(), closed = new Set();
+  const closedDyn = closed; closed = new Set();
+  const g = new Map([[startIdx, 0]]), from = new Map();
   const open = new Heap();
   open.push(startIdx, 0);
   while (open.size) {
@@ -123,7 +148,7 @@ export function findPath(nav, startIdx, goalIdx) {
     closed.add(cur);
     const cn = nodes[cur];
     for (const nb of cn.links) {
-      if (closed.has(nb)) continue;
+      if (closed.has(nb) || !linkOpen(cn, nb, closedDyn)) continue;
       const nn = nodes[nb];
       const cost = g.get(cur) + Math.hypot(nn.x - cn.x, nn.z - cn.z) + Math.abs(nn.y - cn.y) * 1.5;
       if (cost < (g.has(nb) ? g.get(nb) : Infinity)) {

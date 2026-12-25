@@ -383,3 +383,138 @@ function drawDead(R, pl, t, o, wp, skin, camo) {
   const bl = ease((u - (type === 'blast' ? 0.9 : 0.6)) / 1.6);
   if (bl > 0.01 && !(o.noBlood)) { R.transparent(true); R.tube(hp0[0], floorY + 0.012, hp0[2], hp0[0], floorY + 0.02, hp0[2], 0.2 + 0.4 * bl, 0.2 + 0.4 * bl, [0.32, 0.02, 0.03], 0.2, 0, 0.8 * (1 - sink * 2)); R.transparent(false); }
 }
+
+// ======================================================================== Outbreak: the infected
+// Same sculpted body meshes as the soldiers (lofted torso, head, limbs; 2-bone IK), re-proportioned and dressed per class:
+// shambling commons in torn street clothes, the hooded Lurker, the stretched Tether, the bloated Bloater, the Spitter with
+// her burning jaw, the hulking Brute and the pale Weeper. Pose comes from the server state (run, claw, stagger, pounce,
+// pin, sit, wind-up) and a per-infected seed picks skin, clothes and gait.
+const ZSKIN = [[0.56, 0.6, 0.52], [0.5, 0.53, 0.47], [0.62, 0.57, 0.52], [0.44, 0.47, 0.42], [0.5, 0.42, 0.38], [0.38, 0.33, 0.3]];
+const ZSHIRT = [[0.42, 0.12, 0.1], [0.16, 0.22, 0.34], [0.52, 0.5, 0.44], [0.22, 0.28, 0.18], [0.12, 0.12, 0.13], [0.55, 0.42, 0.2], [0.3, 0.16, 0.3], [0.66, 0.66, 0.64], [0.2, 0.3, 0.42], [0.45, 0.35, 0.3]];
+const ZPANTS = [[0.15, 0.17, 0.22], [0.25, 0.22, 0.18], [0.12, 0.12, 0.12], [0.3, 0.28, 0.22], [0.2, 0.25, 0.32], [0.35, 0.32, 0.26]];
+const ZBLOOD = [0.09, 0.008, 0.008];
+const ZK = {
+  common:  { sc: 1.0, tw: 1.0, td: 1.0, th: 1.0, hunch: 0.32, head: 1.0, arm: 1.0, armR: 1.0, legR: 1.0 },
+  lurker:  { sc: 1.0, tw: 0.95, td: 0.95, th: 1.0, hunch: 0.5, head: 0.98, arm: 1.05, armR: 0.95, legR: 0.95, shirt: [0.12, 0.17, 0.3], pants: [0.13, 0.13, 0.15], skin: [0.62, 0.62, 0.64], hood: true },
+  tether:  { sc: 1.16, tw: 0.82, td: 0.8, th: 1.12, hunch: 0.18, head: 0.95, arm: 1.18, armR: 0.8, legR: 0.85, shirt: [0.3, 0.33, 0.29], pants: [0.2, 0.22, 0.2], skin: [0.5, 0.56, 0.42], neck: 0.16, growth: [0.58, 0.64, 0.32] },
+  bloater: { sc: 1.04, tw: 2.15, td: 2.35, th: 1.08, hunch: 0.05, head: 1.12, arm: 0.92, armR: 1.6, legR: 1.7, shirt: [0.62, 0.58, 0.44], pants: [0.2, 0.22, 0.26], skin: [0.66, 0.6, 0.38], fat: true },
+  spitter: { sc: 1.05, tw: 0.82, td: 0.85, th: 1.06, hunch: 0.36, head: 0.95, arm: 1.08, armR: 0.8, legR: 0.85, shirt: [0.17, 0.19, 0.14], pants: [0.14, 0.14, 0.12], skin: [0.52, 0.58, 0.44], glow: [0.55, 1, 0.22] },
+  brute:   { sc: 1.34, tw: 2.5, td: 1.9, th: 1.25, hunch: 0.42, head: 0.95, arm: 1.32, armR: 3.0, legR: 2.1, shirt: null, pants: [0.18, 0.16, 0.14], skin: [0.62, 0.52, 0.46], brute: true },
+  weeper:  { sc: 0.93, tw: 0.8, td: 0.85, th: 1.0, hunch: 0.22, head: 0.98, arm: 1.12, armR: 0.75, legR: 0.8, shirt: [0.8, 0.78, 0.74], pants: [0.8, 0.78, 0.74], skin: [0.86, 0.85, 0.88], dress: true, hairCol: [0.88, 0.88, 0.85] },
+};
+const zh = (n) => { let h = Math.imul((n | 0) + 0x9e3779b9, 2654435761); h ^= h >>> 15; h = Math.imul(h, 2246822519); h ^= h >>> 13; return (h >>> 0) / 4294967296; };
+
+/** e: { k, rx, ry, rz, ra, st, walk, speed, seed, atk (seconds since the last swing, or large) }; o: { ghost, corpse: { t0, hs, fire } } */
+export function drawInfectedBody(R, e, t, o = {}) {
+  const K = ZK[e.k] || ZK.common, idx = Math.floor((e.seed || 0.5) * 9973);
+  const sc = K.sc * (0.95 + zh(idx) * 0.1), skin = K.skin || ZSKIN[idx % ZSKIN.length];
+  const shirt = K.shirt === undefined ? ZSHIRT[(idx >> 3) % ZSHIRT.length] : K.shirt, pants = K.pants || ZPANTS[(idx >> 5) % ZPANTS.length];
+  const alpha = o.ghost ? 0.35 : 1, burnt = o.corpse && o.corpse.fire ? 0.3 : 1, tone = (c) => c.map(v => v * burnt);
+  const st = e.st, yaw = e.ra, cy = Math.cos(yaw), sy = Math.sin(yaw), fwd = [-sy, 0, -cy], right = [cy, 0, -sy];
+  const run = st === 1 || st === 7 || st === 9, amp = Math.min(1.15, (e.speed || 0) / 5.5), ph = (e.walk || 0) * (2.4 + zh(idx + 7) * 0.7);
+  const atk = e.atk == null ? 9 : e.atk, swing = st === 2 ? 0.55 + 0.45 * Math.sin(t * 8 + idx) : atk < 0.45 ? Math.sin(atk / 0.45 * Math.PI) : 0;
+  const lurk = e.k === 'lurker' && (st === 0 || st === 1 || st === 2), sit = st === 6, air = st === 4, pin = st === 5, stun = st === 3, wind = st === 8;
+  // ---- frame: hips and torso pitch (negative = leaning forward)
+  let hipH = 0.93 * sc, pit = -(K.hunch + amp * 0.18), side = Math.sin(ph * 0.5) * 0.05 * amp;
+  if (lurk) { hipH = 0.52 * sc; pit = -1.05; }
+  if (pin && e.k === 'lurker') { hipH = 0.55 * sc; pit = -1.15; }
+  if (sit) { hipH = 0.24 * sc; pit = -0.95; }
+  if (air) { hipH = 0.9 * sc; pit = -1.2; }
+  if (stun) pit = 0.25;
+  if (wind) pit = 0.1;
+  let roll = 0, sink = 0;
+  if (o.corpse) {                                                       // lying on the back or front, slowly sinking away
+    const age = t - o.corpse.t0, f = Math.min(1, age / 0.5), face = zh(idx + 3) < 0.5 ? 1 : -1;
+    hipH = 0.93 * sc * (1 - f) + 0.13 * f; pit = face * (Math.PI / 2 - 0.08) * f; sink = age > 9 ? (age - 9) * 0.22 : 0;
+  }
+  const hp0 = [e.rx + right[0] * side * 0.3, e.ry + hipH - sink, e.rz + right[2] * side * 0.3];
+  const M = Array.from(R.rotate(yaw, pit, roll));
+  const TP = (lx, ly, lz) => [hp0[0] + lx * M[0] + ly * M[3] + lz * M[6], hp0[1] + lx * M[1] + ly * M[4] + lz * M[7], hp0[2] + lx * M[2] + ly * M[5] + lz * M[8]];
+  const floorY = e.ry - sink, limb = mesh(R, 'limb');
+  const L1 = 0.44 * sc, L2 = 0.45 * sc;
+  // ---- legs (IK)
+  R.texture('fabric', 2);
+  const feet = [];
+  for (let i = 0; i < 2; i++) {
+    const s = i ? 1 : -1, f = ph + i * Math.PI, stp = Math.sin(f), lift = Math.max(0, Math.cos(f)) * (run ? 0.2 : 0.09) * amp;
+    const hip = TP(s * 0.1 * Math.min(1.6, K.tw * 0.75), -0.02, 0);
+    let ank;
+    if (o.corpse) { const sp = (0.18 + zh(idx + i) * 0.15) * s; ank = TP(sp, -0.88 * sc, 0.05); ank[1] = Math.max(ank[1], floorY + 0.08); }
+    else if (sit) ank = [e.rx + fwd[0] * 0.35 * sc + right[0] * s * 0.18, floorY + 0.08, e.rz + fwd[2] * 0.35 * sc + right[2] * s * 0.18];
+    else if (air) ank = TP(s * 0.14, -0.55 * sc, 0.4 * sc);
+    else if (lurk || (pin && e.k === 'lurker')) ank = [e.rx + right[0] * s * 0.24 * sc - fwd[0] * (0.1 - stp * 0.25 * amp) * sc, floorY + 0.08 + lift, e.rz + right[2] * s * 0.24 * sc - fwd[2] * (0.1 - stp * 0.25 * amp) * sc];
+    else { const stride = (run ? 0.42 : 0.2) * sc, splay = (K.fat || K.brute ? 0.2 : 0.11) * sc; ank = [e.rx + right[0] * s * splay - fwd[0] * stp * stride * amp, floorY + 0.09 + lift, e.rz + right[2] * s * splay - fwd[2] * stp * stride * amp]; if (!run && amp < 0.2 && zh(idx + i * 3) < 0.5) ank = [ank[0] - fwd[0] * 0.08 * s, ank[1], ank[2] - fwd[2] * 0.08 * s]; }
+    const hint = o.corpse ? [M[3], M[4], M[5]] : (sit || lurk) ? [fwd[0] + right[0] * s * 0.6, 0.6, fwd[2] + right[2] * s * 0.6] : fwd;
+    const knee = ik(hip, ank, L1, L2, hint);
+    R.span(limb, hip[0], hip[1], hip[2], knee[0], knee[1], knee[2], 0.088 * K.legR * sc, tone(K.dress ? skin : pants), 0.05);
+    R.span(limb, knee[0], knee[1], knee[2], ank[0], ank[1] + 0.02, ank[2], 0.066 * K.legR * sc, tone(K.dress ? skin : pants), 0.05);
+    feet.push(ank);
+  }
+  R.texture('plain');
+  for (const a of feet) { const bare = K.dress || K.brute || zh(idx + 11) < 0.25; R.drawMesh(bootMesh(R), a[0] - fwd[0] * 0.07, a[1] - 0.03, a[2] - fwd[2] * 0.07, R.rotate(yaw, o.corpse ? 0.3 : 0), (K.brute ? 1.6 : K.fat ? 1.25 : 1) * sc, 0.85, sc, bare ? tone(skin.map(c => c * 0.8)) : [0.09, 0.08, 0.07], 0, alpha, 0.2); }
+  // ---- torso
+  const hipC = TP(0, -0.04, 0), RM = R.rotate(yaw, pit, roll);
+  R.texture(K.brute ? 'skin' : 'fabric', 2);
+  R.drawMesh(mesh(R, 'torso'), hipC[0], hipC[1], hipC[2], RM, K.tw * sc, K.th * sc, K.td * sc, tone(shirt || skin), 0, alpha, 0.05);
+  R.drawMesh(mesh(R, 'traps'), hipC[0], hipC[1] + (K.th - 1) * 0.5 * sc, hipC[2], RM, Math.min(2.2, K.tw) * sc, sc, Math.min(1.8, K.td) * sc, tone(shirt || skin), 0, alpha, 0.05);
+  R.texture('plain');
+  const rb = (lx, ly, lz, sx, sy_, sz, col, r, em = 0) => { const q = TP(lx, ly, lz); R.rbox(q[0], q[1], q[2], sx, sy_, sz, yaw, pit, col, r, em, alpha, 0.1, roll); };
+  const sph = (lx, ly, lz, r1, r2, r3, col, em = 0) => { const q = TP(lx, ly, lz); R.sphere(q[0], q[1], q[2], r1, r2, r3, col, em, alpha, 0.1, yaw, pit); };
+  if (K.dress) { const a = TP(0, 0.02, 0), b = TP(0, -0.62 * sc, 0.02); R.texture('fabric', 2); R.tube(b[0], b[1], b[2], a[0], a[1], a[2], 0.3 * sc, 0.17 * sc, shirt, 0.05, 0, alpha); R.texture('plain'); }
+  if (K.fat) for (let i = 0; i < 9; i++) { const a = idx * 0.1 + i * 0.7 + 0.6; sph(Math.cos(a) * 0.36 * sc, (0.12 + (i % 3) * 0.13) * sc, Math.abs(Math.sin(a)) * 0.3 * sc + 0.05, 0.065 * sc, 0.055 * sc, 0.065 * sc, [0.72, 0.62, 0.3], 0.06); }   // boils on the flanks and back
+  if (K.growth) for (let i = 0; i < 8; i++) { const a = (i % 2 ? 1 : -1) * (0.15 + (i >> 1) * 0.045); sph(a * sc, (0.52 - (i >> 1) * 0.06) * sc, (0.08 + (i % 3) * 0.02) * sc, (0.045 + (i % 2) * 0.025) * sc, 0.05 * sc, 0.045 * sc, K.growth, 0.1); }   // tumours over the shoulders and back
+  if (!K.brute && shirt) {                                                                   // torn clothes, blood
+    if (zh(idx + 1) < 0.75 && !K.fat) rb(0.04, (0.28 + zh(idx + 2) * 0.15) * sc, -0.12 * K.td * sc, 0.12 * sc, 0.16 * sc, 0.02, [0.22, 0.03, 0.03], 0.02);
+    if (zh(idx + 4) < 0.5) rb(-0.1 * K.tw, 0.15 * sc, -0.11 * K.td * sc, 0.09, 0.07, 0.015, skin.map(c => c * 0.85), 0.02);
+    rb(0, 0.04 * sc, 0, 0.34 * K.tw * sc, 0.06, 0.22 * K.td * sc, tone(pants.map(c => c * 0.7)), 0.02);
+  }
+  if (K.brute) for (let i = 0; i < 6; i++) sph((i % 2 ? 1 : -1) * (0.15 + (i >> 1) * 0.08) * sc, (0.35 + (i >> 1) * 0.06) * sc, -0.18 * sc, 0.09 * sc, 0.06 * sc, 0.05 * sc, skin.map(c => c * 0.88));
+  // ---- neck + head
+  const neckL = (K.neck || 0) * sc, nk = TP(0, 0.55 * K.th * sc, -0.01), head0 = TP(0, (0.64 * K.th + (K.brute ? -0.1 : 0)) * sc + neckL, K.brute ? -0.12 * sc : -0.02 - neckL * 0.4);
+  R.texture('skin', 1);
+  R.span(R.meshes.cyl, nk[0], nk[1], nk[2], head0[0], head0[1] - 0.02, head0[2], 0.052 * sc * (K.brute ? 1.8 : 1), tone(skin), 0.05);
+  const hpit = o.corpse ? pit : (pit * 0.35 + (sit ? -0.6 : 0) + (lurk ? 0.75 : 0) + (stun ? 0.4 : 0));
+  const hp = [head0[0], head0[1] + 0.07 * sc, head0[2]], hsc = K.head * sc;
+  const HP = (dx, dy, dz) => { const c = Math.cos(hpit), s = Math.sin(hpit); const y = dy * c - dz * s, z = dy * s + dz * c; return [hp[0] + cy * dx * hsc + sy * z * hsc, hp[1] + y * hsc, hp[2] - sy * dx * hsc + cy * z * hsc]; };
+  if (!(o.corpse && o.corpse.hs)) {
+    R.drawMesh(mesh(R, 'head'), hp[0], hp[1], hp[2], R.rotate(yaw, hpit), hsc, hsc, hsc, tone(skin), 0, alpha, 0.05);
+    R.texture('plain');
+    const face = (dx, dy, dz, rx, ry, rz, col, em = 0) => { const q = HP(dx, dy, dz); R.sphere(q[0], q[1], q[2], rx * hsc, ry * hsc, rz * hsc, col, em, alpha, 0, yaw, hpit); };
+    const eyeC = e.k === 'common' ? [0.7, 0.66, 0.5] : e.k === 'spitter' ? K.glow : (e.k === 'brute' || st === 7) ? [1, 0.15, 0.1] : e.k === 'weeper' ? [1, 0.55, 0.4] : [0.95, 0.85, 0.3];
+    for (const s of [-1, 1]) { face(s * 0.037, 0.0, -0.09, 0.018, 0.012, 0.012, eyeC, e.k === 'common' ? 0.15 : 0.95); face(s * 0.037, -0.02, -0.088, 0.022, 0.012, 0.01, skin.map(c => c * 0.45)); face(s * 0.065, -0.045, -0.06, 0.02, 0.025, 0.02, skin.map(c => c * 0.75)); }
+    face(0, -0.075, -0.085, 0.032, e.k === 'brute' ? 0.03 : 0.022, 0.02, [0.12, 0.03, 0.03]);           // open mouth
+    if (e.k === 'spitter') face(0, -0.11, -0.07, 0.05, 0.07, 0.05, K.glow, 0.85);
+    if (e.k === 'bloater') face(0, -0.12, -0.03, 0.12, 0.07, 0.1, skin.map(c => c * 0.95));            // jowls
+    const hat = (k, col, s = 1, tex = 'plain') => { R.texture(tex, 2); R.drawMesh(mesh(R, k), hp[0], hp[1], hp[2], R.rotate(yaw, hpit), hsc * s, hsc * s, hsc * s, col, 0, alpha, 0.1); R.texture('plain'); };
+    if (K.hood) { hat('helmet', K.shirt, 1.3, 'fabric'); }
+    else if (K.hairCol) { hat('hair', K.hairCol, 1.06); for (const s of [-1, 1]) { const a = HP(s * 0.07, 0.04, 0.02), b = TP(s * 0.12, 0.42 * sc, -0.05); R.tube(a[0], a[1], a[2], b[0], b[1], b[2], 0.04 * hsc, 0.025 * hsc, K.hairCol, 0.1, 0, alpha); } }
+    else if (!K.brute && zh(idx + 9) < 0.8) hat('hair', [[0.12, 0.1, 0.08], [0.3, 0.22, 0.12], [0.5, 0.45, 0.4], [0.08, 0.07, 0.06]][idx % 4], 1.02);
+  } else R.texture('plain');
+  // ---- arms
+  const shY = 0.5 * K.th * sc, shX = 0.215 * (K.brute ? 1.7 : K.fat ? 1.5 : Math.max(0.85, K.tw)) * sc, l1 = 0.3 * K.arm * sc, l2 = 0.29 * K.arm * sc;
+  for (let i = 0; i < 2; i++) {
+    const s = i ? 1 : -1, sh = TP(s * shX, shY, 0), reachF = (run ? 0.85 : 0.35) + swing * (s > 0 ? 0.55 : 0.3), bob = Math.sin(ph + i * Math.PI) * 0.07 * amp;
+    let hand;
+    if (o.corpse) hand = [sh[0] + right[0] * s * 0.45 * sc + M[3] * 0.1, floorY + 0.06, sh[2] + right[2] * s * 0.45 * sc + M[5] * 0.1];
+    else if (sit) hand = TP(s * 0.05, (0.62 * K.th + 0.05) * sc, -0.2 * sc);                         // face buried in her hands
+    else if (wind) hand = TP(s * 0.25 * sc, (shY + 0.55 * sc), 0.15 * sc);
+    else if (air) hand = [sh[0] + fwd[0] * 0.55 * sc, sh[1] + 0.1, sh[2] + fwd[2] * 0.55 * sc];
+    else if (pin && e.k === 'lurker') { const sl = Math.sin(t * 15 + i * 2); hand = [sh[0] + fwd[0] * (0.35 + sl * 0.15) * sc + right[0] * s * 0.1, sh[1] - 0.35 * sc, sh[2] + fwd[2] * (0.35 + sl * 0.15) * sc + right[2] * s * 0.1]; }
+    else if (stun) hand = [sh[0] + right[0] * s * 0.3 * sc, sh[1] + 0.35 * sc, sh[2] + right[2] * s * 0.3 * sc];
+    else { const out = (K.brute ? 0.35 : 0.1) * sc; hand = [sh[0] + fwd[0] * reachF * (l1 + l2) * 0.9 + right[0] * s * out, sh[1] - (1 - reachF * 0.75) * (l1 + l2) * 0.95 + swing * 0.25 * sc + bob, sh[2] + fwd[2] * reachF * (l1 + l2) * 0.9 + right[2] * s * out]; }
+    const el = ik(sh, hand, l1, l2, [right[0] * s * 0.5, -1, right[2] * s * 0.5]);
+    const sleeve = shirt && !K.brute && zh(idx + i + 20) < 0.65;
+    R.texture(sleeve ? 'fabric' : 'skin', sleeve ? 2 : 1);
+    R.span(limb, sh[0], sh[1], sh[2], el[0], el[1], el[2], 0.058 * K.armR * sc, tone(sleeve ? shirt : skin), 0.05);
+    R.texture('skin', 1);
+    R.span(limb, el[0], el[1], el[2], hand[0], hand[1], hand[2], 0.047 * K.armR * sc * (K.brute ? 1.15 : 1), tone(skin), 0.05);
+    R.texture('plain');
+    const dir = [hand[0] - el[0], hand[1] - el[1], hand[2] - el[2]], dl = Math.hypot(dir[0], dir[1], dir[2]) || 1;
+    if (K.brute) R.sphere(hand[0] + dir[0] / dl * 0.08, hand[1] + dir[1] / dl * 0.08, hand[2] + dir[2] / dl * 0.08, 0.15 * sc, 0.13 * sc, 0.16 * sc, tone(skin), 0, alpha, 0.05, yaw);
+    else drawLooseHand(R, s, tone(skin), tone(skin.map(c => c * 0.85)), hand, [dir[0] / dl, dir[1] / dl, dir[2] / dl], 1);
+    if (e.k === 'weeper') for (let f = -1; f <= 1; f++) { const c = [hand[0] + dir[0] / dl * 0.16 + right[0] * f * 0.02, hand[1] + dir[1] / dl * 0.16, hand[2] + dir[2] / dl * 0.16 + right[2] * f * 0.02]; R.tube(hand[0] + dir[0] / dl * 0.07, hand[1] + dir[1] / dl * 0.07, hand[2] + dir[2] / dl * 0.07, c[0], c[1], c[2], 0.007, 0.002, [0.92, 0.92, 0.88], 0.5); }
+    if (wind && s > 0) { const r0 = TP(0, shY + 0.8 * sc, 0.15 * sc); R.rbox(r0[0], r0[1], r0[2], 0.8, 0.62, 0.7, yaw + 0.4, 0.3, [0.5, 0.48, 0.45], 0.12, 0, alpha); }
+  }
+  if (o.corpse && !o.corpse.fire && t - o.corpse.t0 < 11) R.sphere(e.rx, floorY + 0.012, e.rz, 0.3 + Math.min(0.45, (t - o.corpse.t0) * 0.12), 0.006, 0.28 + Math.min(0.4, (t - o.corpse.t0) * 0.1), ZBLOOD, 0, 0.75);
+  return hp;
+}

@@ -243,3 +243,41 @@ table.board tr.dead td { opacity: 0.55; }
 
 /* cinematic vignette over the 3D view during matches */
 body[data-view='match']::after { content: ''; position: fixed; inset: 0; pointer-events: none; z-index: 1; background: radial-gradient(ellipse at 50% 50%, rgba(0,0,0,0) 58%, rgba(4,6,14,0.34) 100%); }
+
+/* ======================================================================== Outbreak */
+.ob-sub { font-size: 0.55em; letter-spacing: 0.32em; color: #e8b46a; vertical-align: middle; margin-left: 6px; }
+body.outbreak #h-top, body.outbreak #h-objective, body.outbreak #h-mines, body.outbreak #h-dead, body.outbreak #h-prot, body.outbreak #h-vitals .bar.armor, body.outbreak #h-ks { display: none !important; }
+body.outbreak #h-vitals { bottom: 18px; }
+#ob-hud.hidden { display: none; }
+#ob-top { position: absolute; top: 14px; left: 50%; transform: translateX(-50%); min-width: 280px; text-align: center; background: rgba(10, 9, 8, 0.62); border: 1px solid rgba(232, 200, 150, 0.22); border-radius: 10px; padding: 7px 14px 8px; }
+#ob-chap { font-weight: 800; letter-spacing: 0.22em; font-size: 13px; color: #efe3c8; }
+#ob-chap span { font-weight: 600; letter-spacing: 0.16em; font-size: 10px; color: #b8a890; margin-left: 8px; }
+#ob-prog { height: 4px; background: rgba(255, 255, 255, 0.12); border-radius: 3px; margin-top: 6px; overflow: hidden; }
+#ob-prog i { display: block; height: 100%; width: 0; background: linear-gradient(90deg, #c8a060, #f0d39a); transition: width 0.6s; }
+#ob-vs { font-size: 11px; letter-spacing: 0.14em; color: #ddd; margin-top: 5px; }
+#ob-vs:empty, #ob-note:empty { display: none; }
+#ob-vs em { color: #ffb347; font-style: normal; margin-left: 6px; }
+#ob-note { font-size: 11px; font-weight: 700; letter-spacing: 0.18em; color: #ff9a6a; margin-top: 5px; }
+#ob-team { position: absolute; left: 18px; bottom: 96px; display: flex; flex-direction: column; gap: 6px; width: 230px; }
+#ob-team .mate { background: rgba(10, 9, 8, 0.6); border: 1px solid rgba(232, 200, 150, 0.16); border-radius: 8px; padding: 5px 8px 6px; }
+#ob-team .mate.me { border-color: rgba(127, 224, 255, 0.45); }
+#ob-team .mate.dead { opacity: 0.45; }
+#ob-team .nm { font-size: 11px; font-weight: 700; letter-spacing: 0.08em; color: #eee; display: flex; align-items: center; gap: 6px; }
+#ob-team .nm em { font-style: normal; color: #998; font-size: 9px; }
+#ob-team .bd { margin-left: auto; font-size: 9px; letter-spacing: 0.14em; color: #ff6a5a; }
+#ob-team .bar { position: relative; height: 6px; background: rgba(255, 255, 255, 0.1); border-radius: 3px; margin-top: 4px; overflow: hidden; }
+#ob-team .bar i { position: absolute; left: 0; top: 0; bottom: 0; border-radius: 3px; }
+#ob-team .bar s { position: absolute; top: 0; bottom: 0; background: rgba(230, 230, 230, 0.55); text-decoration: none; }
+#ob-team .its { display: flex; gap: 4px; align-items: center; margin-top: 3px; min-height: 10px; font-size: 10px; color: #bbb; }
+#ob-team .its span { margin-left: auto; font-variant-numeric: tabular-nums; }
+.it { width: 10px; height: 10px; border-radius: 2px; display: inline-block; }
+.it.kit { background: #d23a3a; box-shadow: inset 0 0 0 2px #d23a3a, inset 0 0 0 3px #fff; }
+.it.pil { background: #f0c040; border-radius: 5px; }
+.it.thr { background: #ff8a3d; border-radius: 50%; }
+#ob-items { position: absolute; right: 22px; bottom: 112px; display: flex; gap: 6px; }
+#ob-items span { font-size: 10px; letter-spacing: 0.12em; color: rgba(255, 255, 255, 0.3); background: rgba(10, 9, 8, 0.5); border-radius: 6px; padding: 4px 7px; border: 1px solid rgba(255, 255, 255, 0.06); }
+#ob-items span.on { color: #f3e8d0; border-color: rgba(232, 200, 150, 0.35); }
+#ob-items kbd { font: inherit; font-weight: 800; color: #ffb347; margin-right: 5px; }
+#ob-state { position: absolute; top: 33%; left: 0; right: 0; text-align: center; font-size: 26px; font-weight: 900; letter-spacing: 0.2em; color: #ff6a5a; text-shadow: 0 2px 8px #000; pointer-events: none; }
+#ob-state small { display: block; font-size: 13px; font-weight: 600; letter-spacing: 0.08em; color: #eee; margin-top: 6px; }
+body.outbreak #h-banner { color: #f0e0c0; text-shadow: 0 2px 10px #000; }

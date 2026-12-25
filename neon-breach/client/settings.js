@@ -3,7 +3,7 @@
 export const ACTIONS = [
   ['forward', 'Move forward'], ['back', 'Move back'], ['left', 'Strafe left'], ['right', 'Strafe right'],
   ['jump', 'Jump'], ['crouch', 'Crouch (hold)'], ['sprint', 'Sprint (hold)'], ['fire', 'Fire'], ['ads', 'Aim down sights'],
-  ['reload', 'Reload'], ['mine', 'Place proximity mine'], ['laser', 'Place laser mine'], ['knife', 'Throw knife'], ['melee', 'Melee'], ['leanL', 'Lean left'], ['leanR', 'Lean right'],
+  ['reload', 'Reload'], ['use', 'Use · pick up · revive (hold)'], ['heal', 'Use medkit (hold)'], ['pills', 'Take pills'], ['throwi', 'Throw pipe bomb / molotov / bile'], ['melee', 'Shove (infected: claw is Fire)'],
   ['next', 'Next weapon'], ['prev', 'Previous weapon'], ['call', 'Callout wheel (hold)'], ['score', 'Scoreboard (hold)'],
 ];
 
@@ -19,8 +19,9 @@ export const DEFAULTS = {
   access: { colorVision: 'none', shapeCues: false, reduceShake: false },
   keys: {
     forward: 'KeyW', back: 'KeyS', left: 'KeyA', right: 'KeyD', jump: 'Space', crouch: 'KeyC', sprint: 'ShiftLeft',
-    fire: 'Mouse0', ads: 'Mouse2', reload: 'KeyR', mine: 'KeyF', laser: 'KeyT', knife: 'KeyX', melee: 'KeyV', leanL: 'KeyQ', leanR: 'KeyE',
-    next: 'Wheel+', prev: 'Wheel-', call: 'KeyG', score: 'Tab',
+    fire: 'Mouse0', ads: 'Mouse2', reload: 'KeyR', use: 'KeyE', heal: 'KeyF', pills: 'KeyQ', throwi: 'KeyG', melee: 'KeyV',
+    mine: '', laser: '', knife: '', leanL: '', leanR: '',
+    next: 'Wheel+', prev: 'Wheel-', call: 'KeyZ', score: 'Tab',
   },
 };
 
@@ -36,7 +37,11 @@ function merge(base, over) {
 }
 
 export const settings = (() => {
-  try { return merge(DEFAULTS, JSON.parse(localStorage.getItem(KEY) || 'null')); } catch { return merge(DEFAULTS, null); }
+  try {
+    const saved = JSON.parse(localStorage.getItem(KEY) || 'null');
+    if (saved && saved.keys && !saved.keys.use) delete saved.keys;          // bindings from the arena version: start from the Outbreak layout
+    return merge(DEFAULTS, saved);
+  } catch { return merge(DEFAULTS, null); }
 })();
 
 const listeners = new Set();

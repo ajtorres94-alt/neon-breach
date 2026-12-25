@@ -1,6 +1,6 @@
 // Sanity checks for every map: spawns/pickups/flags are standable and not inside geometry,
 // and the bot nav graph connects both bases, flags, the hill and every pickup.
-import { getMap, MAP_IDS } from '../shared/maps.js';
+import { getMap, ARENA_IDS as MAP_IDS } from '../shared/maps.js';
 import { hitBox, floorAt, P } from '../shared/physics.js';
 import { nearestNode, findPath } from '../shared/nav.js';
 

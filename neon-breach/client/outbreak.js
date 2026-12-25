@@ -1,0 +1,491 @@
+// Client side of Outbreak: survivor states, the horde and specials (smoothed between snapshots), corpses, thrown
+// items, acid and fire, dynamic map pieces, the survivor / infected HUD, controls for both sides and the audio cues.
+import { INF, ITEMS, SURV, ST, KIND_IDS, SPECIALS } from '/shared/outbreak.js';
+import { WEAPONS, MODES } from '/shared/weapons.js';
+import { P, raycast, dirFromAngles } from '/shared/physics.js';
+import { drawInfected, drawCorpse, drawObItem, drawDyn, drawPanel, drawClaws } from './infected.js';
+import { actionDown, actionPressed, input } from './input.js';
+import { settings } from './settings.js';
+import * as audio from './audio.js';
+
+const $ = (id) => document.getElementById(id);
+const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
+const lerp = (a, b, t) => a + (b - a) * t;
+const angDiff = (a, b) => { let d = b - a; while (d > Math.PI) d -= 2 * Math.PI; while (d < -Math.PI) d += 2 * Math.PI; return d; };
+const esc = (s) => String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const KNAME = (k) => (INF[k] || {}).name || k;
+
+let C = null;                                   // context from game.js (renderer, state, helpers)
+export const OB = {
+  ents: new Map(), corpses: [], oj: new Map(), ar: [], st: null, dynKey: '',
+  me: null, msgUntil: 0, chapterMsg: null, groanAt: 0, cueAt: {}, tension: 0, hordeAt: -99, bruteOn: false, weeperNear: 0,
+  ghost: false, cls: null, nospawn: '', leap: null, useHeld: false, healHeld: false, lastAtk: new Map(), tongues: new Map(), vomits: [], bileT: 0,
+};
+
+export function init(ctx) { C = ctx; buildDom(); window.__ob = OB; }
+export function active() { return !!(C && C.game.mode && MODES[C.game.mode] && MODES[C.game.mode].outbreak && C.game.view === 'match'); }
+const S = () => C.S;
+const me = () => S().players.get(C.game.myId);
+const myO = () => (me() && me().o) || {};
+export const isInfected = () => active() && S().team === 1;
+
+// ------------------------------------------------------------------ map copy (closed dynamic boxes are added to the client's collision)
+export function mapCopy(base) { const m = Object.create(base); m.boxes = base.boxes.slice(); return m; }
+function syncDyn(key) {
+  if (key === OB.dynKey) return; OB.dynKey = key;
+  const m = C.game.map; if (!m || !m.dyn) return;
+  const set = new Set(key ? key.split(',') : []);
+  for (const d of m.dyn) {
+    const has = m.boxes.includes(d.box), want = set.has(d.id);
+    if (want && !has) m.boxes.push(d.box);
+    if (!want && has) m.boxes.splice(m.boxes.indexOf(d.box), 1);
+  }
+}
+
+export function onMatch(m) {
+  OB.ents.clear(); OB.corpses = []; OB.oj.clear(); OB.ar = []; OB.dynKey = '__'; OB.chapterMsg = null; OB.ghost = false; OB.cls = null; OB.tension = 0; OB.bruteOn = false;
+  OB.info = m.ob || {}; document.body.classList.toggle('outbreak', !!(MODES[m.mode] && MODES[m.mode].outbreak));
+  if (MODES[m.mode] && MODES[m.mode].outbreak) { audio.setMusic('dread'); C.banner(`CHAPTER ${OB.info.chapter || ''} · ${(OB.info.name || '').toUpperCase()}`, '#e8e2d0', 3200); }
+}
+export function onSpawn(m) {
+  const s = S(); OB.ghost = false;
+  if (m.ob && m.ob.primary && WEAPONS[m.ob.primary]) { const w = WEAPONS[m.ob.primary]; s.inv[m.ob.primary] = { mag: w.mag, reserve: w.reserve }; s.cur = m.ob.primary; }
+  if (m.ob && m.ob.closet) C.toast('YOU ARE IN A RESCUE CLOSET - WAIT FOR YOUR TEAM', '#ffd23f');
+  if (m.ob && m.ob.takeover) C.toast('YOU TOOK OVER A SURVIVOR', '#8ef');
+}
+/** Server messages specific to Outbreak. Returns true if handled. */
+export function onMessage(m) {
+  const s = S(), b = s.body;
+  switch (m.t) {
+    case 'kb': b.vx += m.vx; b.vy = Math.max(b.vy, m.vy); b.vz += m.vz; b.grounded = false; s.shake = 1; return true;
+    case 'leap': b.vx = m.vx; b.vy = m.vy; b.vz = m.vz; b.grounded = false; OB.leap = { until: performance.now() / 1000 + 1.4 }; audio.play('lurker'); return true;
+    case 'ghostwait': OB.ghost = false; s.alive = false; return true;
+    case 'ghost': OB.ghost = true; OB.cls = KIND_IDS.includes(m.cls) ? m.cls : m.cls; b.x = m.x; b.y = m.y; b.z = m.z; b.vx = b.vy = b.vz = 0; s.alive = true; s.hp = 0; $('h-dead').classList.add('hidden'); C.toast(`YOU ARE A ${KNAME(m.cls).toUpperCase()} · FIND A SPOT OUT OF SIGHT · FIRE TO SPAWN`, '#ff9a7a'); return true;
+    case 'materialized': OB.ghost = false; OB.cls = m.cls; s.alive = true; s.hp = m.hp; if (m.x != null) { b.x = m.x; b.y = m.y; b.z = m.z; } audio.play(m.cls === 'brute' ? 'brute' : m.cls); if (m.forced) C.banner('YOU ARE THE BRUTE', '#ff7a5a', 2000); return true;
+    case 'nospawn': OB.nospawn = m.why; OB.nospawnAt = performance.now() / 1000; return true;
+  }
+  return false;
+}
+
+// ------------------------------------------------------------------ snapshots
+export function onSnapshot(s) {
+  const t = performance.now() / 1000;
+  if (s.ob) { OB.st = s.ob; syncDyn(s.ob.dyn || ''); }
+  if (s.z) {
+    const seen = new Set();
+    for (const z of s.z) {
+      const [id, ki, x, y, zz, a, st, hp, pin, rage] = z; seen.add(id);
+      let e = OB.ents.get(id);
+      if (!e) { e = { id, k: KIND_IDS[ki], rx: x, ry: y, rz: zz, ra: a, walk: Math.random() * 6, speed: 0, seed: (id * 0.6180339) % 1, born: t }; OB.ents.set(id, e); }
+      if (Math.hypot(x - e.rx, zz - e.rz) > 8) { e.rx = x; e.ry = y; e.rz = zz; }
+      e.tx = x; e.ty = y; e.tz = zz; e.ta = a; e.st = st; e.hp = hp; e.pin = pin; e.rage = rage; e.seenAt = t;
+    }
+    for (const id of [...OB.ents.keys()]) if (!seen.has(id)) OB.ents.delete(id);
+  }
+  const live = new Set();
+  for (const q of s.oj || []) { live.add(q[0]); let o = OB.oj.get(q[0]); if (!o) { o = { id: q[0], k: q[1], rx: q[2], ry: q[3], rz: q[4] }; OB.oj.set(q[0], o); } o.tx = q[2]; o.ty = q[3]; o.tz = q[4]; }
+  for (const id of [...OB.oj.keys()]) if (!live.has(id)) OB.oj.delete(id);
+  OB.ar = s.ar || [];
+  const mine = s.p.find(e => e.i === C.game.myId);
+  if (mine && mine.o) {
+    const o = mine.o, prev = OB.me;
+    OB.me = o;
+    if (S().team === 1) { OB.cls = o.cl >= 0 ? KIND_IDS[o.cl] : OB.cls; if (o.st === ST.GHOST) OB.ghost = true; else if (mine.al) OB.ghost = false; }
+    if (prev && prev.st !== o.st && o.st === ST.DOWN) C.banner('INCAPACITATED', '#ff5050', 1600);
+  }
+}
+
+export function update(dt, t) {
+  const k = 1 - Math.exp(-dt * 12);
+  for (const e of OB.ents.values()) {
+    const ox = e.rx, oz = e.rz;
+    e.rx = lerp(e.rx, e.tx, k); e.ry = lerp(e.ry, e.ty, k); e.rz = lerp(e.rz, e.tz, k); e.ra += angDiff(e.ra, e.ta) * k;
+    const sp = Math.hypot(e.rx - ox, e.rz - oz) / Math.max(dt, 1e-3);
+    e.speed = lerp(e.speed, sp, 1 - Math.exp(-dt * 6)); e.walk += e.speed * dt * 1.3;
+  }
+  for (const o of OB.oj.values()) { o.rx = lerp(o.rx, o.tx, k * 1.5); o.ry = lerp(o.ry, o.ty, k * 1.5); o.rz = lerp(o.rz, o.tz, k * 1.5); }
+  for (let i = OB.corpses.length - 1; i >= 0; i--) if (t - OB.corpses[i].t0 > 11) OB.corpses.splice(i, 1);
+  ambientAudio(t);
+}
+
+// ------------------------------------------------------------------ events
+export function onEvent(ev) {
+  const t = performance.now() / 1000, s = S(), sp = (x, y, z, v = 1) => C.spatial(x, y, z, v), myId = C.game.myId;
+  const ent = (id) => OB.ents.get(id) || (() => { const p = s.players.get(id); return p ? { rx: p.rx, ry: p.ry, rz: p.rz, k: p.o && p.o.cl >= 0 ? KIND_IDS[p.o.cl] : 'common' } : null; })();
+  switch (ev.e) {
+    case 'zd': {
+      const e = OB.ents.get(ev.i), p = s.players.get(ev.i);
+      const yaw = e ? e.ra : p ? p.ra : 0;
+      OB.corpses.push({ k: KIND_IDS[ev.k] || 'common', x: ev.x, y: ev.y, z: ev.z, yaw, seed: e ? e.seed : 0.5, t0: t, hs: ev.hs, fire: ev.w === 1 });
+      if (OB.corpses.length > 70) OB.corpses.shift();
+      OB.ents.delete(ev.i);
+      C.spark([ev.x, ev.y + (ev.hs ? 1.55 : 1.1), ev.z], ev.hs ? 14 : 7, [0.5, 0.04, 0.04], ev.hs ? 4 : 3);
+      if (KIND_IDS[ev.k] !== 'common') audio.play('sdie', sp(ev.x, ev.y, ev.z, 1));
+      else if (Math.random() < 0.35) audio.play('zdie', sp(ev.x, ev.y, ev.z, 0.7));
+      return true;
+    }
+    case 'horde': OB.hordeAt = t; audio.play(ev.big ? 'hordebig' : 'horde', sp(ev.x, 1, ev.z, 1.5)); if (s.team === 0) C.toast(ev.big ? 'THE HORDE IS COMING!' : 'INFECTED INCOMING', '#ff8a5a'); return true;
+    case 'brute': OB.bruteOn = true; audio.play('brute'); C.banner('BRUTE!', '#ff7a5a', 1800); return true;
+    case 'rage': { const e = ent(ev.i); audio.play('weeperrage', e ? sp(e.rx, e.ry, e.rz, 1.5) : {}); C.toast('YOU STARTLED THE WEEPER', '#ffb3c7'); return true; }
+    case 'spawnz': { const k = KIND_IDS[ev.k]; if (k && k !== 'common' && k !== 'weeper' && k !== 'brute') OB.cueAt[k] = t + 2 + Math.random() * 3; return true; }
+    case 'pin': {
+      const v = s.players.get(ev.v), who = ev.v === myId ? 'YOU ARE' : (v ? v.name.toUpperCase() + ' IS' : 'SOMEONE IS');
+      audio.play(ev.k === 'tongue' ? 'tether' : 'lurker', v ? sp(v.rx, v.ry, v.rz, 1.3) : {});
+      if (s.team === 0) C.toast(`${who} ${ev.k === 'tongue' ? 'TETHERED' : 'PINNED'}! ${ev.v === myId ? 'WAIT FOR HELP' : 'SHOVE OR SHOOT IT OFF'}`, '#ff6a6a');
+      if (ev.k === 'tongue') OB.tongues.set(ev.a, ev.v);
+      return true;
+    }
+    case 'unpin': OB.tongues.delete(ev.a); if (ev.v === myId) C.toast('FREED', '#8f8'); return true;
+    case 'tongue': if (ev.hit) OB.tongues.set(ev.i, ev.hit); else OB.whip = { a: ev.i, end: ev.end, t }; audio.play('tether'); return true;
+    case 'down': { const v = s.players.get(ev.id); audio.play('downed', v ? sp(v.rx, v.ry, v.rz, 1.2) : {}); if (ev.id !== myId && s.team === 0) C.toast(`${v ? v.name.toUpperCase() : 'A SURVIVOR'} IS DOWN!`, '#ff5050'); return true; }
+    case 'revived': if (ev.id === myId) { C.toast(ev.bw ? 'REVIVED · ONE MORE AND YOU ARE DEAD' : 'REVIVED', ev.bw ? '#ddd' : '#8f8'); } audio.play('pickup'); return true;
+    case 'healed': if (ev.id === myId) C.toast('HEALED', '#8f8'); audio.play('heal', ev.id === myId ? {} : { vol: 0.4 }); return true;
+    case 'pills': if (ev.id === myId) C.toast('+50 TEMPORARY HEALTH', '#7dffb0'); audio.play('pills', ev.id === myId ? {} : { vol: 0.4 }); return true;
+    case 'usestart': if (ev.v === myId && ev.id !== myId) C.toast(`${(s.players.get(ev.id) || {}).name || 'A teammate'} is reviving you`.toUpperCase(), '#8ef'); return true;
+    case 'usecancel': return true;
+    case 'biled': if (ev.id === myId) { OB.bileT = t; audio.play('bile'); } return true;
+    case 'vomit': { const e = ent(ev.i); OB.vomits.push({ x: ev.x, y: ev.y, z: ev.z, a: ev.a, t }); audio.play('bloater', e ? sp(e.rx, e.ry, e.rz, 1.2) : {}); return true; }
+    case 'pop': C.spark([ev.x, ev.y, ev.z], 30, [0.6, 0.62, 0.2], 6); audio.play('pop', sp(ev.x, ev.y, ev.z, 1.3)); OB.vomits.push({ x: ev.x, y: ev.y - 1, z: ev.z, a: 0, t, burst: 1 }); return true;
+    case 'spit': { const e = ent(ev.i); audio.play('spitter', e ? sp(e.rx, e.ry, e.rz, 1.2) : {}); return true; }
+    case 'acid': audio.play('acid', sp(ev.x, ev.y, ev.z, 1)); return true;
+    case 'windup': case 'rock': { const e = ent(ev.i); if (ev.e === 'rock') audio.play('throw', e ? sp(e.rx, e.ry, e.rz, 1.5) : {}); return true; }
+    case 'rockhit': C.spark([ev.x, ev.y, ev.z], 24, [0.55, 0.52, 0.48], 7); audio.play('boom', sp(ev.x, ev.y, ev.z, 0.8)); s.shake = Math.min(1, s.shake + 0.5); return true;
+    case 'punch': audio.play('punch', sp(ev.x, ev.y, ev.z, 1.4)); C.spark([ev.x, ev.y, ev.z], 10, [0.8, 0.75, 0.7], 5); OB.lastAtk.set(ev.i, t); return true;
+    case 'claw': OB.lastAtk.set(ev.i, t); { const e = ent(ev.i); if (e && Math.random() < 0.6) audio.play('claw', sp(e.rx, e.ry, e.rz, 0.6)); } return true;
+    case 'pounce': { const e = ent(ev.i); audio.play('lurker', e ? sp(e.rx, e.ry, e.rz, 1.4) : {}); return true; }
+    case 'shove': { const p = s.players.get(ev.id); if (p) p.meleeAt = t; if (ev.id === myId) s.meleeAt = t; audio.play(ev.hit ? 'meleehit' : 'melee', ev.id === myId ? { vol: 0.8 } : (p ? sp(p.rx, p.ry, p.rz, 0.6) : {})); return true; }
+    case 'alarm': audio.play('alarm'); return true;
+    case 'radio': audio.play('radio'); C.banner('YOU CALLED THE BOAT · HOLD OUT', '#9fd', 2600); return true;
+    case 'rescue': audio.play('rescue'); return true;
+    case 'banner': C.banner(ev.msg, '#ffd9a0', 2600); return true;
+    case 'door': audio.play('door'); return true;
+    case 'closet': return true;
+    case 'rescued': if (ev.id === myId) C.toast('RESCUED!', '#8f8'); else C.toast(`${((s.players.get(ev.id) || {}).name || 'A SURVIVOR').toUpperCase()} WAS RESCUED`, '#8f8'); return true;
+    case 'fire': audio.play('molotov', sp(ev.x, ev.y, ev.z, 1)); return true;
+    case 'splash': audio.play('bile', sp(ev.x, ev.y, ev.z, 0.8)); return true;
+    case 'throwi': { if (ev.id !== myId) { const p = s.players.get(ev.id); if (p) audio.play('throw', sp(p.rx, p.ry, p.rz, 0.6)); } else audio.play('throw', { vol: 0.8 }); return true; }
+    case 'pkk': s.pkKinds[ev.id] = ev.k; return true;
+    case 'alert': if (Math.random() < 0.3) { const e = OB.ents.get(ev.i); if (e) audio.play('groan', sp(e.rx, e.ry, e.rz, 0.8)); } return true;
+    case 'chapter': {
+      const vs = C.game.mode === 'versus';
+      OB.chapterMsg = { ok: !!ev.ok, final: !!ev.final, t, score: ev.score, made: ev.made || [] };
+      audio.play(ev.ok ? 'win' : 'lost');
+      return true;
+    }
+  }
+  return false;
+}
+
+// ------------------------------------------------------------------ local control
+/** Movement options for this frame (speed, locked while pinned/down/busy, ballistic Lurker leap). */
+export function moveOpts(t) {
+  const o = myO(), s = S();
+  if (s.team === 1) {
+    const I = INF[OB.cls] || INF.common, ghost = OB.ghost;
+    return { speed: ghost ? 9 : I.speed, lock: !ghost && !!o.lk, air: !!(OB.leap && t < OB.leap.until), jumpV: ghost ? 9 : OB.cls === 'lurker' ? 9.5 : P.jump, crouchSpeed: OB.cls === 'lurker' ? 4.5 : 3 };
+  }
+  const hp = s.hp + (o.tp || 0);
+  return { speed: hp < SURV.limpBelow ? SURV.limp : SURV.run, lock: !!o.lk, crouchSpeed: SURV.walkCrouch };
+}
+/** Follow the server position while locked (pinned, downed, being dragged, reviving). */
+export function followServer(dt) {
+  const p = me(), b = S().body; if (!p) return;
+  const k = 1 - Math.exp(-dt * 10);
+  b.x = lerp(b.x, p.tx, k); b.y = lerp(b.y, p.ty, k); b.z = lerp(b.z, p.tz, k); b.vx = b.vy = b.vz = 0;
+}
+export function canFire() {
+  const o = myO(), s = S();
+  if (s.team === 1) return false;
+  if (o.st === ST.PINNED || o.st === ST.DEAD) return false;
+  if (o.u != null) return false;
+  return true;
+}
+export function forcedWeapon() { const o = myO(); return o.st === ST.DOWN ? 'pistol' : null; }
+export const isDown = () => myO().st === ST.DOWN;
+export const eyeHeight = () => { if (S().team === 1) { const c = OB.cls; return c === 'brute' ? 2.25 : c === 'lurker' ? 0.95 : c === 'bloater' ? 1.55 : c === 'tether' ? 1.85 : 1.6; } return isDown() ? 0.55 : null; };
+
+/** Outbreak keys: use, heal, pills, throw (survivors); claw, ability, spawn (infected). */
+export function actions(t, ctl, eye) {
+  const s = S(), o = myO(), b = s.body;
+  if (!ctl) { if (OB.useHeld) { C.send({ t: 'use', h: 0 }); OB.useHeld = false; } if (OB.healHeld) { C.send({ t: 'heal', h: 0 }); OB.healHeld = false; } return; }
+  if (s.team === 1) {
+    if (OB.ghost) { if (actionPressed('fire')) C.send({ t: 'spawnme' }); return; }
+    if (!s.alive) return;
+    if (actionDown('fire') && t >= (OB.clawCd || 0)) { OB.clawCd = t + (INF[OB.cls] || INF.common).hitEvery; C.send({ t: 'melee' }); OB.swingAt = t; }
+    if (actionPressed('ads') || actionPressed('use')) C.send({ t: 'ab', d: dirFromAngles(s.yaw, s.pitch) });
+    return;
+  }
+  if (!s.alive) return;
+  const useD = actionDown('use'); if (useD !== OB.useHeld) { OB.useHeld = useD; C.send({ t: 'use', h: useD ? 1 : 0 }); }
+  const healD = actionDown('heal'); if (healD !== OB.healHeld) { OB.healHeld = healD; C.send({ t: 'heal', h: healD ? 1 : 0 }); }
+  if (actionPressed('pills')) C.send({ t: 'pills' });
+  if (actionPressed('throwi') && (o.it || '').match(/[pmb]$/)) { C.send({ t: 'throwi', o: eye, d: dirFromAngles(s.yaw, s.pitch) }); s.meleeAt = t - 0.1; }
+}
+
+// ------------------------------------------------------------------ lights
+export function extraLights(cam, t) {
+  const out = [], s = S();
+  if (s.team === 0 && s.alive) { const f = dirFromAngles(s.yaw, s.pitch); out.push({ x: cam.x + Math.cos(s.yaw) * 0.25, y: cam.y - 0.12, z: cam.z - Math.sin(s.yaw) * 0.25, r: 28, c: [1.35, 1.28, 1.1], dir: f, cone: 0.87 }); }
+  const mates = [...s.players.values()].filter(p => p.id !== C.game.myId && p.al && p.team === 0).sort((a, b) => Math.hypot(a.rx - cam.x, a.rz - cam.z) - Math.hypot(b.rx - cam.x, b.rz - cam.z)).slice(0, 2);
+  for (const p of mates) { const f = dirFromAngles(p.ra, p.rp || 0); out.push({ x: p.rx + f[0] * 0.4, y: p.ry + 1.45, z: p.rz + f[2] * 0.4, r: 24, c: [1.3, 1.25, 1.1], dir: f, cone: 0.86 }); }
+  for (const a of OB.ar) if (a[1] === 'fire' && out.length < 5) out.push({ x: a[2], y: a[3] + 0.8, z: a[4], r: 10, c: [1.8 + Math.sin(t * 23) * 0.3, 0.8, 0.25] });
+  return out;
+}
+
+// ------------------------------------------------------------------ rendering
+function entFromPlayer(p, t) {
+  return { id: p.id, k: KIND_IDS[p.o.cl] || 'lurker', rx: p.rx, ry: p.ry, rz: p.rz, ra: p.ra, st: p.o.pv ? 5 : (p.speed > 1 ? 1 : 0), walk: p.walk, speed: p.speed, seed: (p.id * 0.37) % 1, atk: OB.lastAtk.get(p.id) || -9 };
+}
+export function drawWorld(R, t, cam) {
+  const s = S(), map = C.game.map, fx = -Math.sin(cam.yaw), fz = -Math.cos(cam.yaw);
+  R.style({ outline: 0.004, rim: 0.3 });
+  for (const e of OB.ents.values()) {
+    const dx = e.rx - cam.x, dz = e.rz - cam.z, d = Math.hypot(dx, dz);
+    if (d > 3 && (dx * fx + dz * fz) / d < 0.15) continue;
+    if (d > 62) continue;
+    e.atk = OB.lastAtk.get(e.id) || -9;
+    drawInfected(R, e, t);
+  }
+  for (const p of s.players.values()) {
+    if (p.team !== 1 || !p.o || p.id === C.game.myId) continue;
+    const ghost = p.o.st === ST.GHOST;
+    if (!p.al && !ghost) continue;
+    if (ghost && s.team !== 1) continue;
+    drawInfected(R, entFromPlayer(p, t), t, { ghost });
+  }
+  if (window.__obShow) for (const e of window.__obShow) { if (e.corpse) drawCorpse(R, { ...e, t0: t - (e.age || 3) }, t); else drawInfected(R, { walk: t * 1.5, speed: e.st === 1 ? 5 : 0, ...e, atk: e.atk != null ? t - e.atk : -9 }, t, { ghost: e.ghost }); }   // test hook: a lineup
+  R.style({ outline: 0, rim: 0.2 });
+  for (const c of OB.corpses) if (Math.hypot(c.x - cam.x, c.z - cam.z) < 50) drawCorpse(R, c, t);
+  // thrown things in flight
+  for (const o of OB.oj.values()) {
+    if (o.k === 'rock') R.rbox(o.rx, o.ry, o.rz, 0.7, 0.55, 0.6, t * 5, t * 3, [0.5, 0.48, 0.45], 0.12);
+    else if (o.k === 'glob') R.sphere(o.rx, o.ry, o.rz, 0.16, 0.16, 0.16, [0.55, 1, 0.2], 0.9);
+    else drawObItem(R, o.k, o.rx, o.ry, o.rz, t * 9, t);
+  }
+  for (const a of OB.ar) if (a[1] === 'pipe') drawObItem(R, 'pipe', a[2], a[3] + 0.05, a[4], 0, t);
+  // closed dynamic pieces, the alarm panel, the radio
+  if (map && map.dyn) for (const d of map.dyn) if (map.boxes.includes(d.box)) drawDyn(R, d, t);
+  const st = OB.st || {};
+  if (map && map.crescendo) drawPanel(R, map.crescendo, 'panel', st.cr > 0 ? st.cr : 0, t);
+  if (map && map.finale) drawPanel(R, map.finale.radio, 'radio', st.fn > 0 ? 1 : 0, t);
+  R.style();
+}
+export function drawTransparent(R, t, cam) {
+  const s = S();
+  for (const a of OB.ar) {
+    const [, k, x, y, z, r, left] = a;
+    if (k === 'acid') { R.sphere(x, y + 0.03, z, r, 0.035, r, [0.45, 1, 0.15], 0.9, 0.55 * Math.min(1, left / 1.2)); for (let i = 0; i < 4; i++) { const ang = t * 0.7 + i * 1.6, rr = r * 0.6 * ((i % 2) + 0.5) / 1.5; R.sphere(x + Math.cos(ang) * rr, y + 0.1 + Math.abs(Math.sin(t * 3 + i)) * 0.15, z + Math.sin(ang) * rr, 0.12, 0.08, 0.12, [0.6, 1, 0.3], 1, 0.5); } }
+    if (k === 'fire') for (let i = 0; i < 9; i++) { const ang = i * 0.7 + t * 0.3, rr = r * (0.2 + ((i * 37) % 10) / 12), h = 0.4 + Math.abs(Math.sin(t * 7 + i * 1.3)) * 0.9; R.sphere(x + Math.cos(ang) * rr, y + h * 0.5, z + Math.sin(ang) * rr, 0.35, h * 0.6, 0.35, [1, 0.45 + Math.sin(t * 9 + i) * 0.1, 0.1], 1, 0.55 * Math.min(1, left / 1.5)); }
+    if (k === 'bile') R.sphere(x, y + 0.04, z, 1.6, 0.04, 1.6, [0.55, 0.62, 0.15], 0.3, 0.5);
+    if (k === 'pipe') R.sphere(x, y + 0.12, z, 0.25 + Math.sin(t * (6 + (6 - left) * 3)) * 0.05, 0.25, 0.25, [1, 0.2, 0.1], 1, Math.sin(t * (6 + (6 - left) * 3)) > 0 ? 0.5 : 0.1);
+  }
+  // tongues (Tether -> victim)
+  for (const [aid, vid] of OB.tongues) {
+    const a = OB.ents.get(aid) || s.players.get(aid), v = s.players.get(vid); if (!a || !v) continue;
+    const ay = a.ry + (a.k ? 1.85 : 1.75), vx = vid === C.game.myId ? s.body.x : v.rx, vz = vid === C.game.myId ? s.body.z : v.rz, vy = (vid === C.game.myId ? s.body.y : v.ry) + 1.2;
+    R.tube(a.rx, ay, a.rz, vx, vy, vz, 0.03, 0.03, [0.75, 0.3, 0.35], 0.2, 0.15, 0.95);
+  }
+  if (OB.whip && t - OB.whip.t < 0.35) { const a = s.players.get(OB.whip.a); if (a) R.tube(a.rx, a.ry + 1.75, a.rz, OB.whip.end[0], OB.whip.end[1], OB.whip.end[2], 0.02, 0.02, [0.75, 0.3, 0.35], 0, 0.2, 0.8); }
+  for (let i = OB.vomits.length - 1; i >= 0; i--) {
+    const v = OB.vomits[i], age = t - v.t; if (age > 1.2) { OB.vomits.splice(i, 1); continue; }
+    const fx = -Math.sin(v.a), fz = -Math.cos(v.a);
+    for (let k = 0; k < 7; k++) { const d = v.burst ? 0 : (k + 1) * 0.7 * Math.min(1, age * 3), sp = v.burst ? 1 + age * 4 : 0.2 + k * 0.08; R.sphere(v.x + fx * d, v.y + 1.4 - d * 0.18 - age * 0.6, v.z + fz * d, sp, sp * 0.6, sp, [0.55, 0.62, 0.15], 0.25, 0.55 * (1 - age / 1.2)); }
+  }
+  // Weeper rage glow
+  for (const e of OB.ents.values()) if (e.k === 'weeper' && e.st === 6 && e.rage > 1) R.sphere(e.rx, e.ry + 0.7, e.rz, 0.9, 0.8, 0.9, [1, 0.25, 0.3], 1, e.rage / 9 * 0.25);
+}
+
+/** Should a survivor be drawn lying on the ground? Returns a pose patch for drawSoldier. */
+export function survivorPose(pl, t) {
+  if (!pl.o) return null;
+  if (pl.o.st === ST.DOWN) return { al: false, deadAt: t - 3, death: { type: 'back', push: [Math.sin(pl.id), Math.cos(pl.id)], t0: t - 3, hs: false } };
+  if (pl.o.st === ST.PINNED) { const pin = [...OB.ents.values()].find(e => e.pin === pl.id) || [...S().players.values()].find(q => q.o && q.o.pv === pl.id); if (pin && pin.k === 'lurker' || pin && pin.o && KIND_IDS[pin.o.cl] === 'lurker') return { al: false, deadAt: t - 3, death: { type: 'back', push: [Math.sin(pl.id), Math.cos(pl.id)], t0: t - 3 } }; }
+  return null;
+}
+
+export function drawViewmodel(R, t, cam) {
+  if (S().team !== 1 || OB.ghost || !S().alive) return false;
+  R.beginViewmodel(Math.max(0.6, cam.fov * 0.62 + 0.1));
+  const sw = clamp(1 - (t - (OB.swingAt || -9)) / 0.35, 0, 1), b = S().body;
+  drawClaws(R, OB.cls || 'common', t, Math.sin(sw * Math.PI), Math.min(1, Math.hypot(b.vx, b.vz) / 6));
+  R.endViewmodel();
+  return true;
+}
+
+export function drawPickup(R, kind, x, y, z, spin, t) { return drawObItem(R, kind, x, y + 0.02, z, spin, t); }
+
+// ------------------------------------------------------------------ HUD (canvas)
+export function drawHud(h, W, H, t) {
+  const s = S(), o = myO(), cx = W / 2, cy = H / 2;
+  // bile: a green smear on the screen
+  if (o.bl || t - OB.bileT < 1) {
+    const a = o.bl ? 0.42 : 0.42 * (1 - (t - OB.bileT));
+    const g = h.createRadialGradient(cx, cy, H * 0.1, cx, cy, H * 0.75); g.addColorStop(0, `rgba(120,140,20,${a * 0.5})`); g.addColorStop(1, `rgba(90,110,10,${a})`); h.fillStyle = g; h.fillRect(0, 0, W, H);
+    h.fillStyle = `rgba(110,130,25,${a * 0.9})`;
+    for (let i = 0; i < 9; i++) { const bx = ((i * 197) % 100) / 100 * W, by = ((i * 389) % 100) / 100 * H, r = 40 + (i * 53) % 90; h.beginPath(); h.ellipse(bx, by + Math.sin(t + i) * 6, r, r * 0.7, i, 0, 7); h.fill(); }
+  }
+  if (o.st === ST.DOWN) { const g = h.createRadialGradient(cx, cy, H * 0.2, cx, cy, H * 0.8); g.addColorStop(0, 'rgba(120,0,0,0.1)'); g.addColorStop(1, 'rgba(120,0,0,0.55)'); h.fillStyle = g; h.fillRect(0, 0, W, H); }
+  if (s.team === 0 && o.dn >= SURV.downsToDie && o.st === ST.OK) { h.fillStyle = 'rgba(0,0,0,0.16)'; h.fillRect(0, 0, W, H); }   // black and white
+  // revive / heal progress ring
+  if (o.u != null) {
+    h.lineWidth = 7; h.strokeStyle = 'rgba(0,0,0,0.5)'; h.beginPath(); h.arc(cx, cy + 70, 30, 0, 7); h.stroke();
+    h.strokeStyle = o.uk === 'h' ? '#ff6b80' : '#7fe0ff'; h.beginPath(); h.arc(cx, cy + 70, 30, -Math.PI / 2, -Math.PI / 2 + o.u / 100 * Math.PI * 2); h.stroke();
+    h.font = '700 13px system-ui'; h.textAlign = 'center'; h.fillStyle = '#fff'; h.fillText(o.uk === 'h' ? 'HEALING' : (o.ut === C.game.myId ? 'BEING REVIVED' : 'REVIVING'), cx, cy + 122);
+  }
+  // being revived by someone else
+  const rev = [...s.players.values()].find(p => p.o && p.o.ut === C.game.myId && p.o.u != null && p.id !== C.game.myId);
+  if (rev) { h.lineWidth = 7; h.strokeStyle = '#7fe0ff'; h.beginPath(); h.arc(cx, cy + 70, 30, -Math.PI / 2, -Math.PI / 2 + rev.o.u / 100 * Math.PI * 2); h.stroke(); h.font = '700 13px system-ui'; h.textAlign = 'center'; h.fillStyle = '#fff'; h.fillText(`${rev.name.toUpperCase()} IS REVIVING YOU`, cx, cy + 122); }
+  // teammate outlines through walls (survivors), survivors for the infected
+  for (const p of s.players.values()) {
+    if (p.id === C.game.myId || !p.o) continue;
+    if (s.team === 0 && p.team === 0 && (p.al || p.o.st === ST.DOWN)) {
+      const pp = C.project(p.rx, p.ry + 1.0, p.rz); if (!pp) continue;
+      const need = p.o.st === ST.DOWN || p.o.st === ST.PINNED, col = need ? '#ff5050' : p.o.dn >= SURV.downsToDie ? '#e8e8e8' : '#7fe0ff';
+      const behind = !C.los(p.rx, p.ry + 1.2, p.rz);
+      if (!behind && !need) continue;
+      h.globalAlpha = need ? 0.95 : 0.7; h.strokeStyle = col; h.lineWidth = 2.5;
+      h.beginPath(); h.ellipse(pp.x, pp.y, 11, 22, 0, 0, 7); h.stroke();
+      if (need) { h.font = '800 11px system-ui'; h.textAlign = 'center'; h.fillStyle = col; h.fillText(p.o.st === ST.DOWN ? 'HELP!' : 'PINNED!', pp.x, pp.y - 30); }
+      h.globalAlpha = 1;
+    }
+    if (s.team === 1 && p.team === 0 && p.al) {
+      const pp = C.project(p.rx, p.ry + 1.0, p.rz); if (!pp) continue;
+      h.globalAlpha = 0.85; h.strokeStyle = p.o.st === ST.DOWN ? '#ffd23f' : '#ff4a3a'; h.lineWidth = 2.5; h.beginPath(); h.ellipse(pp.x, pp.y, 11, 22, 0, 0, 7); h.stroke(); h.globalAlpha = 1;
+    }
+  }
+  // use prompt
+  const pr = usePrompt();
+  if (pr) { h.font = '700 14px system-ui'; h.textAlign = 'center'; h.lineWidth = 4; h.strokeStyle = 'rgba(0,0,0,0.7)'; h.strokeText(pr, cx, cy + 60); h.fillStyle = '#fff'; h.fillText(pr, cx, cy + 60); }
+  // chapter result
+  const cm = OB.chapterMsg;
+  if (cm && t - cm.t < 8) {
+    const a = Math.min(1, (t - cm.t) * 2);
+    h.fillStyle = `rgba(0,0,0,${0.55 * a})`; h.fillRect(0, H * 0.32, W, H * 0.22);
+    h.textAlign = 'center'; h.font = '900 44px system-ui'; h.fillStyle = cm.ok ? `rgba(160,255,170,${a})` : `rgba(255,90,90,${a})`;
+    const vs = C.game.mode === 'versus';
+    h.fillText(cm.ok ? (cm.final ? 'RESCUED' : 'SAFE ROOM REACHED') : (vs ? 'THE SURVIVORS FELL' : 'EVERYONE IS DOWN'), cx, H * 0.43);
+    h.font = '600 16px system-ui'; h.fillStyle = `rgba(255,255,255,${a})`;
+    h.fillText(vs ? `Survivor score this half: ${cm.score}` : cm.ok ? (cm.final ? 'The campaign is complete.' : 'Next chapter loading…') : 'Restarting the chapter…', cx, H * 0.49);
+  }
+  if (s.team === 1) drawInfectedHud(h, W, H, t);
+}
+
+function drawInfectedHud(h, W, H, t) {
+  const o = myO(), cx = W / 2;
+  h.textAlign = 'center';
+  if (OB.ghost) {
+    h.font = '800 18px system-ui'; h.fillStyle = '#ff9a7a'; h.fillText(`GHOST · ${KNAME(OB.cls).toUpperCase()}`, cx, H - 150);
+    h.font = '600 13px system-ui'; h.fillStyle = '#fff'; h.fillText('Fly out of sight of every survivor, at least 9 m away · FIRE to spawn', cx, H - 128);
+    if (OB.nospawn && performance.now() / 1000 - OB.nospawnAt < 1.5) { h.fillStyle = '#ff6a6a'; h.fillText(OB.nospawn.toUpperCase(), cx, H - 108); }
+    return;
+  }
+  if (!S().alive) { h.font = '800 18px system-ui'; h.fillStyle = '#ff9a7a'; h.fillText(o.rs ? `RESPAWN IN ${o.rs}` : 'WAITING FOR THE SURVIVORS TO LEAVE THE SAFE ROOM', cx, H - 150); return; }
+  const I = INF[OB.cls]; if (!I) return;
+  h.font = '800 16px system-ui'; h.fillStyle = I.color || '#fff'; h.fillText(I.name.toUpperCase(), cx, H - 160);
+  h.font = '600 12px system-ui'; h.fillStyle = '#ddd'; h.fillText(I.desc, cx, H - 142);
+  const abl = { pounce: 'POUNCE', tongue: 'TONGUE', bile: 'VOMIT', spit: 'SPIT', rock: 'THROW ROCK' }[I.ability] || '';
+  if (abl) { h.font = '800 14px system-ui'; h.fillStyle = o.ab > 0 ? '#999' : '#7dff9b'; h.fillText(o.ab > 0 ? `${abl} READY IN ${o.ab}s` : `RIGHT-CLICK · ${abl}`, cx, H - 120); }
+}
+
+/** "[E] PICK UP ..." for whatever the player is looking at in reach. */
+function usePrompt() {
+  const s = S(), o = myO(), b = s.body, map = C.game.map;
+  if (s.team !== 0 || !s.alive || o.st !== ST.OK || o.u != null) return '';
+  const key = (a) => '[' + (settings.keys[a] || '?').replace(/^Key/, '').replace(/^Digit/, '') + ']';
+  for (const p of s.players.values()) if (p.id !== C.game.myId && p.o && p.o.st === ST.DOWN && Math.hypot(p.rx - b.x, p.rz - b.z) < SURV.useRange) return `${key('use')} HOLD TO REVIVE ${p.name.toUpperCase()}`;
+  if (map.crescendo && (OB.st || {}).cr === 0 && Math.hypot(map.crescendo.x - b.x, map.crescendo.z - b.z) < 2.4) return `${key('use')} ${map.crescendo.label} (THIS WILL BE LOUD)`;
+  if (map.finale && (OB.st || {}).fn === 0 && Math.hypot(map.finale.radio.x - b.x, map.finale.radio.z - b.z) < 2.4) return `${key('use')} ${map.finale.label}`;
+  for (const c of map.closets || []) if (map.boxes.includes((map.dyn.find(d => d.id === c.door) || {}).box) && Math.hypot(c.out.x - b.x, c.out.z - b.z) < 2.6) return `${key('use')} OPEN THE DOOR`;
+  const fx = -Math.sin(s.yaw), fz = -Math.cos(s.yaw);
+  let best = null, bs = Infinity;
+  map.pickups.forEach((pk, i) => {
+    if (s.pk[i] !== '1') return;
+    const dx = pk.x - b.x, dz = pk.z - b.z, d = Math.hypot(dx, dz); if (d > 1.9 || Math.abs(pk.y - b.y) > 1.6) return;
+    const sc = d - (d > 0.1 ? (dx * fx + dz * fz) / d : 1) * 0.8; if (sc < bs) { bs = sc; best = s.pkKinds[i]; }
+  });
+  if (best) { const n = WEAPONS[best] ? WEAPONS[best].name : (ITEMS[best] || {}).name || best.toUpperCase(); return `${key('use')} ${best === 'ammo' ? 'REFILL AMMO' : 'PICK UP ' + n}`; }
+  if (o.it && o.it.includes('k') && s.hp < 99) return '';
+  return '';
+}
+
+// ------------------------------------------------------------------ HUD (DOM)
+let dom = null;
+function buildDom() {
+  if (dom) return;
+  const root = $('hud-root'); if (!root) return;
+  dom = document.createElement('div'); dom.id = 'ob-hud';
+  dom.innerHTML = `<div id="ob-top"><div id="ob-chap"></div><div id="ob-prog"><i></i></div><div id="ob-vs"></div><div id="ob-note"></div></div>
+    <div id="ob-team"></div><div id="ob-items"></div><div id="ob-state"></div>`;
+  root.appendChild(dom);
+}
+const prev = {};
+const setH = (id, html) => { if (prev[id] !== html) { prev[id] = html; $(id).innerHTML = html; } };
+export function updateHUD(t) {
+  buildDom(); if (!dom) return;
+  const on = active(); dom.classList.toggle('hidden', !on); if (!on) return;
+  const s = S(), st = OB.st || {}, o = myO(), map = C.game.map, vs = C.game.mode === 'versus';
+  // top: chapter, progress, versus score, director note
+  setH('ob-chap', `${esc(map.name || '')} <span>${vs ? `VERSUS · HALF ${st.half || 1}` : (s.team === 0 ? 'CAMPAIGN · ' + ((C.game.match && C.game.match.difficulty) || 'normal').toUpperCase() : '')}</span>`);
+  const pr = clamp(st.pr || 0, 0, 100); $('ob-prog').firstChild.style.width = pr + '%';
+  if (vs) { const sq = st.sq || 0, myS = (me() && me().sq != null) ? me().sq : null; setH('ob-vs', `<b>SQUAD A ${st.vs ? st.vs[0] : 0}</b> · <b>SQUAD B ${st.vs ? st.vs[1] : 0}</b> <em>${sq === 0 ? 'A' : 'B'} SURVIVING</em>`); } else setH('ob-vs', '');
+  let note = '';
+  if (st.cr === 1) note = `ALARM · GATE OPENS IN ${st.cro}s`;
+  else if (st.fn === 1) note = 'FINALE · HOLD OUT';
+  else if (st.fn === 3) note = `THE BOAT LEAVES IN ${st.fl}s · GET TO THE PIER`;
+  else if (!st.st) note = s.team === 0 ? 'LEAVE THE SAFE ROOM WHEN READY' : 'WAITING FOR THE SURVIVORS';
+  else if (OB.bruteOn && [...OB.ents.values()].some(e => e.k === 'brute')) note = 'BRUTE!';
+  setH('ob-note', note);
+  // team panel
+  const rows = [...s.players.values()].filter(p => p.team === 0 && p.o).sort((a, b) => a.id - b.id).map(p => {
+    const o2 = p.o, hp = Math.max(0, p.hp), tmp = o2.tp || 0, down = o2.st === ST.DOWN, dead = o2.st === ST.DEAD, closet = o2.st === ST.CLOSET;
+    const bw = o2.dn >= SURV.downsToDie && !down;
+    const hv = down ? o2.dh / SURV.downHp * 100 : hp, col = down ? '#ff4040' : hv > 39 ? '#4cd964' : hv > 24 ? '#ffb020' : '#ff4040';
+    const badge = dead ? 'DEAD' : closet ? 'CLOSET' : down ? 'DOWN' : o2.st === ST.PINNED ? 'PINNED' : bw ? 'B&W' : '';
+    const items = `${o2.it && o2.it.includes('k') ? '<i class="it kit"></i>' : ''}${o2.it && o2.it.includes('p') ? '<i class="it pil"></i>' : ''}${o2.it && /[pmb]$/.test(o2.it) ? '<i class="it thr"></i>' : ''}`;
+    return `<div class="mate ${p.id === C.game.myId ? 'me' : ''} ${dead ? 'dead' : ''}"><div class="nm">${esc(p.name)}${p.bot ? ' <em>BOT</em>' : ''}${badge ? ` <b class="bd">${badge}</b>` : ''}</div><div class="bar"><i style="width:${dead ? 0 : clamp(hv, 0, 100)}%;background:${col}"></i>${!down && tmp ? `<s style="left:${clamp(hp, 0, 100)}%;width:${clamp(tmp, 0, 100 - hp)}%"></s>` : ''}</div><div class="its">${items}<span>${dead ? '' : Math.round(down ? o2.dh : hp + tmp)}</span></div></div>`;
+  }).join('');
+  setH('ob-team', s.team === 0 || vs ? rows : '');
+  // my items
+  if (s.team === 0) {
+    const it = o.it || '', th = (it.match(/[pmb]$/) || [''])[0], thN = { p: 'PIPE BOMB', m: 'MOLOTOV', b: 'BILE JAR' }[th] || '';
+    const k = (a) => esc((settings.keys[a] || '').replace(/^Key/, ''));
+    setH('ob-items', `<span class="${it.includes('k') ? 'on' : ''}"><kbd>${k('heal')}</kbd>MEDKIT</span><span class="${it.includes('p') ? 'on' : ''}"><kbd>${k('pills')}</kbd>PILLS</span><span class="${th ? 'on' : ''}"><kbd>${k('throwi')}</kbd>${thN || 'THROWABLE'}</span><span class="on"><kbd>${k('melee')}</kbd>SHOVE</span>`);
+  } else setH('ob-items', '');
+  // big state text
+  let stx = '';
+  if (s.team === 0) {
+    if (o.st === ST.DOWN) stx = `INCAPACITATED · ${o.dh}<small>Teammates can revive you. You can still shoot your pistol.</small>`;
+    else if (o.st === ST.PINNED) stx = 'PINNED<small>You can\'t move or shoot. A teammate has to shove or shoot it off.</small>';
+    else if (o.st === ST.DEAD) stx = 'YOU DIED<small>You will wait in a rescue closet further along the route.</small>';
+    else if (o.st === ST.CLOSET) stx = 'RESCUE CLOSET<small>Wait for your team to open the door.</small>';
+  }
+  setH('ob-state', stx);
+  { const w = $('h-weapon'); const showW = s.team === 0 && s.alive && o.st !== ST.DEAD; if (prev.wv !== showW) { prev.wv = showW; w.style.visibility = showW ? '' : 'hidden'; } }
+  // the arena HP bar shows survivor health + temporary health
+  const hpEl = $('h-hp'); if (hpEl && s.team === 0) { const v = o.st === ST.DOWN ? o.dh : Math.round(s.hp + (o.tp || 0)); if (prev.hp !== v) { prev.hp = v; hpEl.textContent = String(v); } }
+}
+
+// ------------------------------------------------------------------ audio cues (each special has a tell, the horde groans, the Weeper sobs)
+function ambientAudio(t) {
+  if (!active()) return;
+  const s = S(), b = s.body;
+  if (t > OB.groanAt) {
+    OB.groanAt = t + 1.2 + Math.random() * 2.5;
+    let best = null, bd = 30;
+    for (const e of OB.ents.values()) if (e.k === 'common') { const d = Math.hypot(e.rx - b.x, e.rz - b.z); if (d < bd && Math.random() < 0.4) { bd = d; best = e; } }
+    if (best) audio.play(best.st === 1 ? 'snarl' : 'groan', C.spatial(best.rx, best.ry + 1.5, best.rz, best.st === 1 ? 0.9 : 0.6));
+  }
+  for (const e of OB.ents.values()) {
+    if (e.k === 'common' || e.k === 'brute') continue;
+    const d = Math.hypot(e.rx - b.x, e.rz - b.z);
+    const next = OB.cueAt[e.id] || 0;
+    if (t < next || d > 34) continue;
+    OB.cueAt[e.id] = t + (e.k === 'weeper' ? 2.6 : 3 + Math.random() * 4);
+    audio.play(e.k === 'weeper' ? (e.st === 7 ? 'weeperrage' : 'sob') : e.k, C.spatial(e.rx, e.ry + 1.5, e.rz, e.k === 'weeper' ? 1.4 : 1));
+  }
+  // music intensity: horde nearby, the Brute, the finale
+  const chasing = [...OB.ents.values()].filter(e => e.st === 1 || e.st === 2).length, brute = [...OB.ents.values()].some(e => e.k === 'brute') || [...s.players.values()].some(p => p.o && KIND_IDS[p.o.cl] === 'brute' && p.al);
+  const want = brute ? 1 : clamp(chasing / 16, 0, 0.85) + (t - OB.hordeAt < 12 ? 0.25 : 0);
+  OB.tension = lerp(OB.tension, want, 0.02);
+  audio.setTension(OB.tension, brute);
+}

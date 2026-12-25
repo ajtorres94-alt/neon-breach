@@ -1,5 +1,5 @@
 // Headless simulation: 8 bots play each mode on a fast-forwarded clock.
-import { MAP_IDS } from '../shared/maps.js';
+import { ARENA_IDS as MAP_IDS } from '../shared/maps.js';
 import { MODES } from '../shared/weapons.js';
 
 let clock = 1_000_000_000;

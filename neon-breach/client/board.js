@@ -10,6 +10,7 @@ function kd(p) { return p.d ? (p.k / p.d).toFixed(2) : p.k.toFixed(2); }
  * teamScore: [n,n]; myId highlights the viewer; winner: optional {type,id} for the end screen.
  */
 export function boardHTML({ players, teamMode, mode, myId, teamScore = [0, 0], winner = null }) {
+  if (mode === 'campaign' || mode === 'versus') return outbreakBoard({ players, mode, myId, teamScore, winner });
   const col = (p) => {
     const trim = OPERATORS[p.op % OPERATORS.length].trim.map(c => Math.round(c * 255)).join(',');
     return `rgb(${trim})`;
@@ -38,4 +39,15 @@ export function boardHTML({ players, teamMode, mode, myId, teamScore = [0, 0], w
       <tbody>${list.map((p, i) => row(p, i, '')).join('')}</tbody></table></div>`);
   }
   return `<div class="teams">${out.join('')}</div>`;
+}
+
+/** Outbreak: survivors (infected killed, specials killed, deaths) and, in Versus, the infected team. */
+function outbreakBoard({ players, mode, myId, teamScore, winner }) {
+  const vs = mode === 'versus';
+  const row = (p, i) => `<tr class="${p.id === myId ? 'me' : ''}${p.alive === false ? ' dead' : ''}"><td class="rank">${i + 1}</td><td class="who">${esc(p.name)}${p.bot ? ' <em>BOT</em>' : ''}</td><td>${p.ck ?? 0}</td><td>${p.sk ?? 0}</td><td>${p.d ?? 0}</td></tr>`;
+  const table = (title, list, score, won, css) => `<div class="teamtbl ${won ? 'won' : ''}" style="--tc:${css}"><div class="teamhead"><span>${title}</span>${score != null ? `<strong>${score}</strong>` : ''}${won ? '<em>WINNER</em>' : ''}</div>
+    <table class="board"><thead><tr><th></th><th>Name</th><th>Infected</th><th>Specials</th><th>Deaths</th></tr></thead><tbody>${list.map(row).join('')}</tbody></table></div>`;
+  if (!vs) return `<div class="teams">${table('SURVIVORS', players.filter(p => p.team === 0), null, winner && winner.type === 'team', '#e8d9b0')}</div>`;
+  const sq = (k) => players.filter(p => (p.sq ?? p.team) === k && !p.bot);
+  return `<div class="teams two">${[0, 1].map(k => table('SQUAD ' + 'AB'[k], sq(k), teamScore[k], winner && winner.type === 'team' && winner.id === k, k ? '#ff7a5a' : '#7fe0ff')).join('')}</div>`;
 }

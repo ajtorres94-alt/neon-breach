@@ -1,5 +1,5 @@
 // Drives a simulated player along nav paths with the real physics to prove the paths are physically walkable.
-import { getMap, MAP_IDS } from '../shared/maps.js';
+import { getMap, ARENA_IDS as MAP_IDS } from '../shared/maps.js';
 import { stepBody, newBody } from '../shared/physics.js';
 import { nearestNode, findPath } from '../shared/nav.js';
 

@@ -2,7 +2,7 @@
 let clock = 1_000_000_000;
 Date.now = () => clock;
 const { Room } = await import('../server/room.js');
-const { getMap, MAP_IDS } = await import('../shared/maps.js');
+const { getMap, ARENA_IDS: MAP_IDS } = await import('../shared/maps.js');
 const { buildCameras, camYaw, camDir, camsSee, CAM } = await import('../shared/cameras.js');
 const { hitBox, raycast, dirFromAngles } = await import('../shared/physics.js');
 

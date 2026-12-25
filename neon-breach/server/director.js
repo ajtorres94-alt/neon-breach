@@ -1,0 +1,241 @@
+// The AI Director. Modelled on Valve's description of Left 4 Dead's director (Michael Booth, GDC 2009):
+//  * every survivor has an emotional intensity that rises when they are hurt, knocked down, pinned or when infected
+//    die near them, and decays when nothing is attacking them; the director watches the highest of the four;
+//  * adaptive pacing cycles Build Up (full threat population) -> Sustain Peak (3-5 s more) -> Peak Fade (minimal
+//    population until intensity drops and the fighting lulls) -> Relax (30-45 s, or until the team has moved on);
+//  * pacing changes how OFTEN threats appear, not how strong they are; bosses ignore pacing;
+//  * threats spawn in the Active Area Set around the team, out of every survivor's sight: mobs mostly from behind
+//    (75%), the slow Bloater ahead, wanderers along the route, bosses at shuffled points along the escape route;
+//  * the director also decides which of the designer's item spots actually hold items this run.
+import { DIRECTOR, INF, SPECIALS, DIFFICULTY } from '../shared/outbreak.js';
+import { raycast } from '../shared/physics.js';
+import { nearestNode } from '../shared/nav.js';
+
+const rnd = (a, b) => a + Math.random() * (b - a);
+const pick = (arr) => arr[(Math.random() * arr.length) | 0];
+
+export class Director {
+  constructor(ob) {
+    this.ob = ob;
+    this.phase = 'relax'; this.phaseEnd = 0; this.relaxFlow = 0;
+    this.started = false; this.startedAt = 0;
+    this.mobAt = 0; this.specAt = {};
+    this.panic = null;                 // crescendo / finale waves: { until, next, size }
+    this.finale = null;                // { stage, until }
+    this.boss = null;                  // { kind, flow, done }
+    this.log = [];                     // phase history (tests + debug)
+    this.peakAt = 0;
+  }
+  get diff() { return DIFFICULTY[this.ob.room.settings.difficulty] || DIFFICULTY.normal; }
+
+  // -------------------------------------------------------------- chapter set-up
+  /** Choose this run's boss event: Brute, Weeper or nothing, never the same as the last chapter's (shuffled, no back-to-back repeats). */
+  setup(lastBoss) {
+    const ob = this.ob, map = ob.map, opts = ['brute', 'weeper', 'none'].filter(k => k !== lastBoss);
+    const kind = map.finale ? 'weeper' : pick(opts);
+    const flow = map.routeLen * rnd(0.35, 0.72);
+    this.boss = { kind, flow, done: false };
+    if (kind === 'weeper') {                                             // she sits somewhere on the route, waiting
+      const n = this.nodeNearFlow(flow, 4);
+      if (n) ob.spawnInfected('weeper', n, { sit: true }); else this.boss.done = true;
+    }
+    for (const c of SPECIALS) this.specAt[c] = 0;
+    this.log.push({ t: 0, ev: 'boss', kind, flow: Math.round(flow) });
+    return kind;
+  }
+
+  /** Wandering infected along the route (Valve: N per area from the escape-route length and the desired density). */
+  populateWanderers() {
+    const ob = this.ob, map = ob.map, want = Math.min(26, Math.round(map.routeLen * DIRECTOR.wanderDensity / Math.max(0.7, this.diff.mob)));
+    const nodes = map.nav.nodes.filter(n => map.flow[n.i] > 24 && map.flow[n.i] < map.routeLen - 8 && !(n.dyn));
+    let placed = 0;
+    for (let k = 0; k < want * 3 && placed < want; k++) {
+      const n = pick(nodes); if (!n) break;
+      const clump = 1 + ((Math.random() * 3) | 0);
+      for (let c = 0; c < clump && placed < want; c++) { ob.spawnInfected('common', n, { idle: true, jitter: 1.4 }); placed++; }
+    }
+  }
+
+  /** Item spots: the director picks which ones hold something, and what (more medkits when the team arrives hurt). */
+  chooseItems(teamHp) {
+    const out = [];
+    for (const p of this.ob.map.pickups) {
+      if (p.spot === 'weapon') { out.push(true); continue; }
+      if (p.kinds.length === 1 && (p.kinds[0] === 'ammo' || p.kinds[0] === 'medkit')) { out.push(true); continue; }   // ammo piles and safe-room kits are always there
+      out.push(Math.random() < 0.62);
+    }
+    const kinds = this.ob.map.pickups.map((p, i) => {
+      if (p.spot === 'weapon') return p.fixed || pick(p.tier === 2 ? ['rifle', 'm4', 'aug', 'spas', 'sniper'] : ['smg', 'mp5', 'mossberg', 'shotgun']);
+      let k = pick(p.kinds);
+      if (p.kinds.includes('medkit') && teamHp < 55 && Math.random() < 0.5) k = 'medkit';
+      return k;
+    });
+    return { active: out, kinds };
+  }
+
+  // -------------------------------------------------------------- spawn selection (the Active Area Set)
+  nodeNearFlow(flow, tol) {
+    const m = this.ob.map; let best = null, bd = Infinity;
+    for (const n of m.nav.nodes) { const f = m.flow[n.i]; if (!isFinite(f) || n.dyn) continue; const d = Math.abs(f - flow) + Math.random() * tol; if (d < bd) { bd = d; best = n; } }
+    return best;
+  }
+  /** pref: 'behind' | 'ahead' | 'any' | {near: survivor}. Nodes must be reachable, out of sight, 14-42 m (walking) from the team. */
+  pickSpawn(pref, opts = {}) {
+    const ob = this.ob, map = ob.map, field = ob.field, tf = ob.teamFlow;
+    if (!field || !tf) return null;
+    const lo = opts.min ?? DIRECTOR.spawnMin, hi = opts.max ?? DIRECTOR.spawnMax;
+    const cands = [];
+    for (const n of map.nav.nodes) {
+      const d = field[n.i]; if (!(d >= lo && d <= hi)) continue;
+      if (n.dyn && ob.closed.has(n.dyn)) continue;
+      const f = map.flow[n.i];
+      if (ob.inStartRoom(n) && !ob.director.started) continue;
+      if (map.end && n.x > map.end.x0 && n.x < map.end.x1 && n.z > map.end.z0 && n.z < map.end.z1) continue;   // never inside the safe room
+      if (pref === 'behind' && !(f < tf.min - 4)) continue;
+      if (pref === 'ahead' && !(f > tf.max + 4)) continue;
+      if (pref && pref.near) { const v = pref.near; if (Math.hypot(n.x - v.x, n.z - v.z) > 26) continue; }
+      if (opts.high && n.y < 0.9) continue;
+      cands.push(n);
+    }
+    for (let k = cands.length - 1; k > 0; k--) { const j = (Math.random() * (k + 1)) | 0; [cands[k], cands[j]] = [cands[j], cands[k]]; }
+    for (let k = 0; k < Math.min(cands.length, 40); k++) if (!ob.visibleToSurvivors(cands[k].x, cands[k].y, cands[k].z)) return cands[k];
+    return null;
+  }
+  spawnAnywhere(pref, opts) { return this.pickSpawn(pref, opts) || (pref !== 'any' && this.pickSpawn('any', opts)) || this.pickSpawn('any', { ...opts, min: 9, max: 60 }); }
+
+  // -------------------------------------------------------------- intensity
+  /** Valve: intensity rises with damage taken (in proportion), being incapacitated, pinned or pushed off a ledge, and with infected dying nearby. */
+  bump(p, amt) { if (!p) return; p.int = Math.min(1, (p.int || 0) + amt); }
+  onHurt(p, dmg) { this.bump(p, dmg / 80); p.engagedAt = this.ob.now; }
+  onDown(p) { this.bump(p, 0.6); }
+  onPinned(p) { this.bump(p, 0.35); }
+  onInfectedDied(x, z) {
+    for (const p of this.ob.survivorsUp()) { const d = Math.hypot(p.x - x, p.z - z); if (d < 16) this.bump(p, 0.06 / (1 + d / 4)); }
+  }
+  teamIntensity() { let m = 0; for (const p of this.ob.survivors()) m = Math.max(m, p.int || 0); return m; }
+
+  setPhase(ph, t, dur) {
+    this.phase = ph; this.phaseEnd = dur ? t + dur : 0;
+    if (ph === 'relax') this.relaxFlow = this.ob.teamFlow ? this.ob.teamFlow.max : 0;
+    this.log.push({ t: Math.round(t - this.startedAt), ev: ph, int: +this.teamIntensity().toFixed(2) });
+    if (this.log.length > 200) this.log.shift();
+  }
+  get fullPopulation() { return this.phase === 'build' || this.phase === 'sustain' || !!this.panic; }
+
+  // -------------------------------------------------------------- per tick
+  tick(dt, t) {
+    const ob = this.ob, D = DIRECTOR, diff = this.diff;
+    if (!this.started) {
+      if (ob.anyoneLeftStart()) { this.started = true; this.startedAt = t; this.setPhase('build', t); this.mobAt = t + rnd(30, 45); this.mobStart = t; for (const c of SPECIALS) this.specAt[c] = t + rnd(12, 30) * diff.spec; }
+      else return;
+    }
+    // intensity decay: not while infected are engaging that survivor
+    for (const p of ob.survivors()) {
+      if (t - (p.engagedAt || 0) > 2.5) p.int = Math.max(0, (p.int || 0) - D.decay * dt);
+    }
+    const I = this.teamIntensity(), engaged = ob.infectedEngaging();
+    // adaptive pacing
+    if (!this.panic) {
+      if (this.phase === 'build' && I >= D.peak) { this.setPhase('sustain', t, rnd(D.sustain[0], D.sustain[1])); this.peakAt = t; }
+      else if (this.phase === 'sustain' && t >= this.phaseEnd) this.setPhase('fade', t);
+      else if (this.phase === 'fade' && I < D.calmBelow && engaged === 0) this.setPhase('relax', t, rnd(D.relax[0], D.relax[1]));
+      else if (this.phase === 'relax' && (t >= this.phaseEnd || (ob.teamFlow && ob.teamFlow.max - this.relaxFlow > D.relaxFlow))) this.setPhase('build', t);
+    }
+    // mobs (medium frequency): a timer; the size grows the longer it has run
+    if (t >= this.mobAt) {
+      if (this.fullPopulation && !this.finale && !this.panic) {
+        const span = D.mobEvery[1] * diff.mob, run = Math.min(1, (t - (this.mobStart || t - span)) / span);
+        const size = Math.round(D.mobSize[0] + (D.mobSize[1] - D.mobSize[0]) * run);
+        this.spawnMob(size, Math.random() < D.mobBehind ? 'behind' : 'ahead');
+        this.mobAt = t + rnd(D.mobEvery[0], D.mobEvery[1]) * diff.mob; this.mobStart = t;
+      } else this.mobAt = t + 4;                                           // minimal population: hold the mob
+    }
+    // special infected: individual randomised timers, class-appropriate spots, never in sight
+    const humansInf = ob.infectedHumans().length;
+    const maxSp = Math.max(0, (ob.versus ? 4 - humansInf : D.maxSpecials));
+    if (this.fullPopulation) {
+      for (const c of SPECIALS) {
+        if (t < this.specAt[c]) continue;
+        if (ob.specialsAlive() >= maxSp || ob.classTaken(c)) { this.specAt[c] = t + 3; continue; }
+        const node = c === 'bloater' ? this.spawnAnywhere('ahead') : c === 'tether' ? (this.pickSpawn('any', { high: true, min: 14 }) || this.spawnAnywhere('any')) : this.spawnAnywhere(Math.random() < 0.5 ? 'ahead' : 'any');
+        if (node) ob.spawnInfected(c, node);
+        this.specAt[c] = t + rnd(D.specialEvery[0], D.specialEvery[1]) * diff.spec;
+      }
+    }
+    // boss on the escape route (low frequency; not affected by pacing)
+    const b = this.boss;
+    if (b && !b.done && b.kind === 'brute' && ob.teamFlow && ob.teamFlow.max >= b.flow) {
+      b.done = true; this.spawnBrute();
+    }
+    // crescendo / finale waves
+    if (this.panic) {
+      if (t >= this.panic.next && t < this.panic.until) { this.spawnMob(this.panic.size, Math.random() < 0.8 ? 'behind' : 'any', true); this.panic.next = t + rnd(8, 11); }
+      if (t >= this.panic.until && ob.commonsChasing() < 4) { this.panic = null; this.setPhase('fade', t); }
+    }
+    if (this.finale) this.tickFinale(t);
+  }
+
+  spawnMob(size, pref, panic) {
+    const ob = this.ob, room = space => Math.max(0, DIRECTOR.maxCommons - ob.countCommons()) >= space;
+    if (!room(4)) ob.cullCommons(size);
+    const n = Math.min(size, Math.max(0, DIRECTOR.maxCommons - ob.countCommons()));
+    if (n <= 0) return 0;
+    const node = this.spawnAnywhere(pref, { min: 18, max: 48 });
+    if (!node) return 0;
+    for (let i = 0; i < n; i++) ob.spawnInfected('common', node, { rush: true, jitter: 2.2, delay: i * 0.06 });
+    ob.room.emit({ e: 'horde', big: n > 12 ? 1 : 0, x: Math.round(node.x), z: Math.round(node.z) });
+    this.log.push({ t: Math.round(ob.now - this.startedAt), ev: panic ? 'wave' : 'mob', n, from: pref });
+    return n;
+  }
+  /** Mob at a bile victim: "Near Boomer Vomit victim" spawn set. */
+  mobAtVictim(victim) {
+    const node = this.pickSpawn({ near: victim }, { min: 8, max: 34 }) || this.spawnAnywhere('any');
+    if (!node) return;
+    const n = Math.min(Math.round(rnd(12, 18) / Math.max(0.8, this.diff.mob)), Math.max(0, DIRECTOR.maxCommons - this.ob.countCommons()));
+    for (let i = 0; i < n; i++) this.ob.spawnInfected('common', node, { rush: true, jitter: 2, delay: i * 0.05 });
+    this.ob.room.emit({ e: 'horde', big: 1, x: Math.round(node.x), z: Math.round(node.z) });
+  }
+  spawnBrute() {
+    const ob = this.ob, node = this.spawnAnywhere(Math.random() < 0.6 ? 'ahead' : 'behind', { min: 20, max: 50 });
+    if (!node) return false;
+    if (!(ob.versus && ob.offerBrute(node))) ob.spawnInfected('brute', node);
+    ob.room.emit({ e: 'brute' });
+    this.log.push({ t: Math.round(ob.now - this.startedAt), ev: 'brute' });
+    return true;
+  }
+
+  // -------------------------------------------------------------- crescendo + finale
+  startPanic(secs, size) { this.panic = { until: this.ob.now + secs, next: this.ob.now + 4, size: Math.round(size / Math.max(0.75, this.diff.mob)) }; this.mobAt = this.ob.now + secs + rnd(35, 50); this.mobStart = this.ob.now + secs; this.log.push({ t: Math.round(this.ob.now - this.startedAt), ev: 'panic', secs }); }
+  startFinale() {
+    this.finale = { stage: -1, until: 0 };
+    this.nextStage();
+  }
+  static STAGES = [
+    { k: 'panic', secs: 40, size: 7, msg: 'HOLD OUT! THE BOAT IS ON ITS WAY' },
+    { k: 'quiet', secs: 12 },
+    { k: 'brute', msg: 'BRUTE INCOMING' },
+    { k: 'panic', secs: 40, size: 8 },
+    { k: 'quiet', secs: 10 },
+    { k: 'panic', secs: 32, size: 8, brute: true, msg: 'ONE LAST PUSH' },
+    { k: 'escape', secs: 50, msg: 'THE BOAT IS HERE! GET TO THE PIER!' },
+  ];
+  nextStage() {
+    const f = this.finale, ob = this.ob; f.stage++;
+    const st = Director.STAGES[f.stage];
+    if (!st) { this.finale = null; return; }
+    f.k = st.k; f.until = st.secs ? ob.now + st.secs : 0;
+    if (st.k === 'panic') this.startPanic(st.secs, st.size);
+    if (st.k === 'brute' || st.brute) { this.spawnBrute(); f.bruteUntil = ob.now + 75; }
+    if (st.k === 'escape') { this.startPanic(st.secs, 8); ob.onRescueArrived(); }
+    if (st.msg) ob.room.emit({ e: 'banner', msg: st.msg });
+    this.log.push({ t: Math.round(ob.now - this.startedAt), ev: 'finale', stage: f.stage, k: st.k });
+  }
+  tickFinale(t) {
+    const f = this.finale;
+    if (f.k === 'brute') { if (!this.ob.bossAlive('brute') || t > f.bruteUntil) this.nextStage(); return; }
+    if (f.k === 'escape') { if (t >= f.until) this.ob.rescueLeaves(); return; }
+    if (f.until && t >= f.until && (f.k !== 'panic' || !this.panic)) this.nextStage();
+  }
+}
+
+export { nearestNode, raycast, INF };
