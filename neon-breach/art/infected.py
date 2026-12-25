@@ -146,6 +146,7 @@ def simulate(o, body, frames, grow, pin, stiff=8):
 def build(name, S):
     t0 = time.time(); clear(); rnd = np.random.default_rng(S.get('seed', 1)); G = human.groups()
     v = human.build(S['morphs']); bi = np.unique(np.concatenate([np.array(f) for f in G['body']])); S = S | {'scale': S['height'] / v[bi, 1].max()}; v = v * S['scale']; v[:, [0, 2]] *= -1                # game space: facing -z, right hand at +x
+    if S.get('bulk'): hw = np.clip((v[:, 1] / v[bi, 1].max() - 0.84) / 0.05, 0, 1); v[:, [0, 2]] *= (1 + (np.array([S['bulk']]) - 1) * (1 - 0.75 * hw[:, None]))      # wider below the chin
     J = joints(v); v = claw(v, J, S.get('curl', (0.45, 0.65, 0.45))); J = joints(v) | {k: J[k] for k in J if k[0] == 'f' and k[1].isdigit()}
     W = bone_weights(len(v)); arm = W[:, 5:11].sum(1); floor = 0.0
     eye = (J['eyeL'] + J['eyeR']) / 2; mouth = v[np.unique(np.concatenate([np.array(f) for f in G['helper-upper-teeth'] + G['helper-lower-teeth']]))].mean(0); H = J['headTop'][1]
