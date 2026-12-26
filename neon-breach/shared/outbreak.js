@@ -11,14 +11,23 @@ export const SURV = {
   pillsTemp: 50, tempDecay: 1 / 3,      // temporary health from pills/revives bleeds away at 1 hp every 3 s
   shoveCd: 0.7, shoveRange: 2.2, shoveStun: 1.1,
   useRange: 2.1,
+  sprint: 1.35, stamina: 5, staminaBack: 8, staminaWait: 1, staminaMin: 1,   // sprint: +35% speed for up to 5 s; empty to full in 8 s after a 1 s breather; once empty, 1 s worth is needed to start again
+  maxAttackers: { easy: 2, normal: 2, hard: 3, expert: 4 },   // how many of the horde can claw one survivor at once (the rest press in behind them)
   ffScale: 0,                           // friendly fire (0 = off)
 };
 
 /** Infected classes. hp / speed / damage, and how the director treats them.
  *  kind: 'common' (horde), 'special' (playable in Versus), 'boss'. */
 export const INF = {
-  common:  { name: 'Infected', hp: 50,   speed: 6.9, walk: 1.2, dmg: 2,  hitEvery: 0.9, r: 0.32, h: 1.75, reach: 1.15,
+  common:  { name: 'Infected', hp: 40,   speed: 6.9, walk: 1.2, dmg: 2,  hitEvery: 0.9, r: 0.32, h: 1.75, reach: 1.15,
              desc: 'One of the horde: run in and claw until your special is ready.' },
+  // the horde's own specialists: they follow every rule of a common, and lift the plain ones around them
+  clown:   { name: 'Clown',     base: 'common', hp: 40, speed: 6.9, walk: 1.2, dmg: 2, hitEvery: 0.9, r: 0.32, h: 1.75, reach: 1.15, aura: 16, color: '#ff6fa8',
+             desc: 'Squeaking shoes: the infected around him follow wherever he goes and attack whoever he attacks.' },
+  cop:     { name: 'Policeman', base: 'common', hp: 52, speed: 6.9, walk: 1.2, dmg: 2, hitEvery: 0.9, r: 0.32, h: 1.8, reach: 1.15, aura: 9, dmgBoost: 1.1, color: '#6fa8ff',
+             desc: '30% more health. Infected near him hit 10% harder.' },
+  coach:   { name: 'Coach',     base: 'common', hp: 40, speed: 6.9 * 1.15, walk: 1.4, dmg: 2, hitEvery: 0.9, r: 0.34, h: 1.8, reach: 1.15, aura: 9, speedBoost: 1.15, color: '#ffd25a',
+             desc: '15% faster, and so are the infected near him.' },
   lurker:  { name: 'Lurker',   hp: 250,  speed: 7.6, dmg: 5, hitEvery: 0.5, r: 0.36, h: 1.2, reach: 1.3, kind: 'special',
              ability: 'pounce', cd: 1.6, pinDps: 10, leap: 17, range: 18, color: '#7fb7ff',
              desc: 'Crouch-stalks the team, then leaps on one survivor and pins them. Shove or shoot it off.' },
@@ -37,7 +46,7 @@ export const INF = {
   crawler: { name: 'Crawler',  hp: 200,  speed: 3.6, dmg: 5, hitEvery: 0.8, r: 0.4, h: 0.55, reach: 1.3, kind: 'special',
              ability: 'grab', cd: 7, pinDps: 6, range: 2.3, grab: 1.9, color: '#c9b48a',
              desc: 'Lies among the dead without moving. Grabs a survivor who walks past and holds them on the spot. Check the bodies.' },
-  brute:   { name: 'Brute',    hp: 4000, speed: 6.6, dmg: 24, hitEvery: 1.4, r: 0.75, h: 2.5, reach: 2.2, kind: 'boss',
+  brute:   { name: 'Brute',    hp: 6000, speed: 6.6, dmg: 24, hitEvery: 1.4, r: 0.75, h: 2.5, reach: 2.2, kind: 'boss',
              ability: 'rock', cd: 7, range: 32, rockDmg: 24, color: '#ff7a5a', playable: true,
              desc: 'A walking wall of muscle. Punches survivors across the room and hurls slabs of concrete.' },
   weeper:  { name: 'Weeper',   hp: 1000, speed: 9.5, dmg: 100, hitEvery: 0.8, r: 0.38, h: 1.5, reach: 1.4, kind: 'boss',
@@ -68,12 +77,16 @@ export const DIRECTOR = {
   relaxFlow: 45,                    // ...or until the team has moved this far along the route
   calmBelow: 0.35,                  // peak fade waits for intensity to drop under this with no infected engaging
   decay: 0.09,                      // intensity lost per second while nothing is attacking
-  mobEvery: [55, 95],               // seconds between mobs (scaled by difficulty)
-  mobSize: [8, 22],                 // grows from min to max the longer the mob timer has run
+  mobEvery: [80, 125],               // seconds between mobs (scaled by difficulty)
+  horde: { easy: [100, 110], normal: [100, 130], hard: [125, 160], expert: [160, 200] },   // infected alive at once at the height of a horde (grows the longer the timer has run)
+  hordeRefill: 0.35,                // share of the horde that arrives later, to replace the fallen
+  pack: 28,                         // what a bile hit calls in
+  ambient: 20,                      // infected around the team whenever there is no horde
+  clump: 26,                        // how many come from one spot
   mobBehind: 0.75,                  // share of mobs that come from behind the team
   specialEvery: [26, 46],           // per-class respawn timer
   maxSpecials: 3,
-  maxCommons: 46,
+  maxCommons: 200,
   wanderDensity: 1 / 7,             // wandering infected per metre of route
   spawnMin: 14, spawnMax: 42,       // spawn distance from the nearest survivor (out of sight)
 };
@@ -92,7 +105,18 @@ export const SURVIVOR_NAMES = ['Rook', 'Dace', 'Marla', 'Juno', 'Tobin', 'Vee', 
 export const ST = { OK: 0, DOWN: 1, PINNED: 2, DEAD: 3, GHOST: 4, CLOSET: 5 };
 
 /** Ids for the infected kinds in snapshots (compact). */
-export const KIND_IDS = ['common', 'lurker', 'tether', 'bloater', 'spitter', 'brute', 'weeper', 'rammer', 'crawler'];
+export const KIND_IDS = ['common', 'lurker', 'tether', 'bloater', 'spitter', 'brute', 'weeper', 'rammer', 'crawler', 'clown', 'cop', 'coach'];
+export const VARIANTS = ['clown', 'cop', 'coach'];
+/** A plain common or one of its specialists. */
+export const isCommon = (k) => k === 'common' || !!(INF[k] && INF[k].base);
 
 /** Versus: a player waiting for their next special steers one of the horde in the meantime. */
 export const BODY = { after: 2, minWait: 3, dmg: 4 };
+
+/** Unpacks the horde from a snapshot (server/outbreak.js packEnts): [id, kind, x, y, z, yaw, state, health 0-9, victim, rage or boosts]. Ids keep only 24 bits, which is all the server ever uses. */
+export function unpackEnts(b64) {
+  const s = atob(b64), n = s.length / 14, b = new DataView(new ArrayBuffer(s.length)); for (let i = 0; i < s.length; i++) b.setUint8(i, s.charCodeAt(i));
+  const out = new Array(n);
+  for (let i = 0, o = 0; i < n; i++, o += 14) { const ks = b.getUint8(o + 3), hr = b.getUint8(o + 11); out[i] = [b.getUint16(o, true) | b.getUint8(o + 2) << 16, ks >> 4, b.getInt16(o + 4, true) / 100, b.getInt16(o + 6, true) / 100, b.getInt16(o + 8, true) / 100, b.getUint8(o + 10) / 256 * Math.PI * 2, ks & 15, hr >> 4, b.getUint16(o + 12, true), hr & 15]; }
+  return out;
+}

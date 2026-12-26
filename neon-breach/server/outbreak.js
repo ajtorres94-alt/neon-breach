@@ -4,9 +4,10 @@ import { P, raycast, rayAABB, hitBox, floorAt, norm3, dirFromAngles } from '../s
 import { nearestNode, findPath } from '../shared/nav.js';
 import { getMap } from '../shared/maps.js';
 import { WEAPONS } from '../shared/weapons.js';
-import { SURV, INF, ITEMS, SPECIALS, DIRECTOR, DIFFICULTY, ST, KIND_IDS, BODY } from '../shared/outbreak.js';
+import { SURV, INF, ITEMS, SPECIALS, DIRECTOR, DIFFICULTY, ST, KIND_IDS, BODY, isCommon } from '../shared/outbreak.js';
 import { Director } from './director.js';
-import { buildField, downhill } from './fields.js';
+import { buildField, downhill, climbFrom } from './fields.js';
+import { obWeapon } from '../shared/gunsmith.js';
 import { survivorBotThink } from './survivorbots.js';
 
 const r2 = (v) => Math.round(v * 100) / 100;
@@ -31,7 +32,7 @@ export class Outbreak {
     this.director = new Director(this);
     // dynamic geometry: one barricade per route pair, gates and closet doors start closed
     this.layout = layout || this.makeLayout();
-    this.closed = new Set();
+    this.closed = new Set(); this.walls = new Set(); this.doors = new Map();      // closed: every shut piece; walls: the ones that block the way for good (a safe-room door can be opened, so paths go through it)
     for (const d of base.dyn) if (this.layout.closed.includes(d.id)) this.setDyn(d.id, true);
     this.field = null; this.fieldAt = 0; this.lureField = null; this.teamFlow = null;
     this.state = 'play';                 // play | done | wipe
@@ -40,12 +41,13 @@ export class Outbreak {
     this.fin = base.finale ? { started: false, rescue: false } : null;
     this.closetUsed = new Set();
     this.half = room.vsHalf || 1;
+    for (const d of base.safe) this.doors.set(d.id, { ...d, dyn: base.dyn.find(x => x.id === d.id), locked: false, pound: 0, soundAt: 0 });
   }
 
   makeLayout() {
     const base = this.base, closed = [];
     for (const pair of base.routes) closed.push(pair[(Math.random() * pair.length) | 0]);
-    for (const d of base.dyn) if (d.kind === 'gate' || d.kind === 'closet') closed.push(d.id);
+    for (const d of base.dyn) if (d.kind === 'gate' || d.kind === 'closet' || d.kind === 'safedoor') closed.push(d.id);
     const teamHp = this.carry.size ? [...this.carry.values()].reduce((a, c) => a + (c.hp || 100), 0) / this.carry.size : 100;
     const items = this.director.chooseItems(teamHp);
     return { closed, items, boss: null };
@@ -56,7 +58,49 @@ export class Outbreak {
     const has = this.map.boxes.includes(d.box);
     if (close && !has) { this.map.boxes.push(d.box); this.closed.add(id); }
     if (!close && has) { this.map.boxes.splice(this.map.boxes.indexOf(d.box), 1); this.closed.delete(id); }
-    this.fieldAt = 0;
+    this.walls = new Set([...this.closed].filter(x => !this.doors.has(x) && !this.base.safe.some(q => q.id === x)));
+    this.fieldAt = 0; this.cells = new Map();
+  }
+  /** The boxes around a point (4 m cells): moving 200 infected only looks at what is near each of them. */
+  around(x, z) {
+    const ix = Math.floor(x / 4), iz = Math.floor(z / 4), k = ix * 1000 + iz; let l = this.cells.get(k); if (l) return l;
+    const x0 = ix * 4 - 1.6, x1 = x0 + 7.2, z0 = iz * 4 - 1.6, z1 = z0 + 7.2; l = this.map.boxes.filter(b => b.x1 > x0 && b.x0 < x1 && b.z1 > z0 && b.z0 < z1);
+    this.cells.set(k, l); return l;
+  }
+
+  // ---------------------------------------------------------------- safe-room doors
+  /** Shut doors can be opened by either side; a locked one only from inside, or by holding on for 3 s from outside so nobody is left out for good. Infected push an unlocked door open; a locked one holds. */
+  doorNear(p, reach = 2.3) {
+    const fx = -Math.sin(p.yaw), fz = -Math.cos(p.yaw);
+    for (const d of this.doors.values()) { const b = d.dyn.box, x = Math.max(b.x0, Math.min(b.x1, p.x)), z = Math.max(b.z0, Math.min(b.z1, p.z)), dx = x - p.x, dz = z - p.z, l = Math.hypot(dx, dz); if (l < reach && Math.abs(p.y) < 2 && (l < 0.7 || (dx * fx + dz * fz) / l > 0.2)) return d; }
+    return null;
+  }
+  insideOf(d, p) { return inZone(this.base[d.zone], p.x, p.z); }
+  shut(d) { return this.closed.has(d.id); }
+  openDoor(d, by) { if (!this.shut(d) || d.locked) return false; d.pound = 0; this.setDyn(d.id, false); this.room.emit({ e: 'sdoor', id: d.id, open: 1, by: by ? by.id : 0 }); return true; }
+  closeDoor(d, by) {
+    if (this.shut(d)) return true;
+    const b = d.dyn.box; for (const p of this.survivors()) if (p.alive && !p.dead && p.x > b.x0 - 0.4 && p.x < b.x1 + 0.4 && p.z > b.z0 - 0.4 && p.z < b.z1 + 0.4 && p.y < 2.4) { if (by) this.room.emit({ e: 'doorno', why: 'SOMEONE IS IN THE DOORWAY' }, by.id); return false; }
+    const alongX = b.x1 - b.x0 > b.z1 - b.z0, z = this.base[d.zone], mid = alongX ? (z.z0 + z.z1) / 2 : (z.x0 + z.x1) / 2, line = alongX ? (b.z0 + b.z1) / 2 : (b.x0 + b.x1) / 2, out = Math.sign(line - mid) || 1;
+    for (const e of [...this.ents, ...this.infectedPlayers()]) if (e.x > b.x0 - 0.5 && e.x < b.x1 + 0.5 && e.z > b.z0 - 0.5 && e.z < b.z1 + 0.5) { if (alongX) e.z = line + out * 0.75; else e.x = line + out * 0.75; if (!e.ent) this.room.send(e, { t: 'tp', x: e.x, y: e.y, z: e.z }); }     // whoever stands in the opening is shoved back out
+    d.pound = 0; this.setDyn(d.id, true); this.room.emit({ e: 'sdoor', id: d.id, open: 0, by: by ? by.id : 0 }); return true;
+  }
+  lockDoor(d, on, by) { if (d.locked === on) return; if (on && !this.closeDoor(d, by)) return; d.locked = on; this.room.emit({ e: 'slock', id: d.id, on: on ? 1 : 0, by: by ? by.id : 0 }); }
+  /** Infected at a shut door: enough pushing opens it, unless it is locked. */
+  poundDoor(d, amt, e) {
+    if (this.now > d.soundAt) { d.soundAt = this.now + 0.45; this.room.emit({ e: 'bang', id: d.id, lk: d.locked ? 1 : 0 }); }
+    if (d.locked) return; d.pound += amt; if (d.pound > 7) this.openDoor(d, null);
+  }
+  tickDoors(dt, t) {
+    for (const d of this.doors.values()) d.pound = Math.max(0, d.pound - 0.4 * dt);
+    for (const p of this.survivors()) {
+      const h = p.doorHold; if (!h) continue;
+      if (!p.alive || p.down || p.pinBy || p.use || this.doorNear(p, 2.8) !== h.d) { p.doorHold = null; continue; }
+      if (t - h.at >= h.dur) { p.doorHold = null; this.lockDoor(h.d, !h.d.locked, p); }
+    }
+    // bots: the last safe room is shut behind the team if nobody else does it
+    const d = [...this.doors.values()].find(x => x.zone === 'end'), up = this.survivorsUp();
+    if (d && !this.shut(d) && up.length && up.every(p => this.insideOf(d, p)) && up.some(p => !p.down)) { d.wait = (d.wait || 0) + dt; const bot = up.find(p => p.bot && !p.down && !p.pinBy); if (bot && d.wait > (up.some(p => !p.bot) ? 5 : 0.8)) { this.closeDoor(d, bot); d.wait = 0; } } else if (d) d.wait = 0;
   }
 
   // ---------------------------------------------------------------- set-up
@@ -77,6 +121,8 @@ export class Outbreak {
   specialsAlive() { let n = 0; for (const e of this.ents) if (INF[e.k].kind === 'special' && e.st !== 'lie') n++; for (const p of this.infectedPlayers()) if (p.alive && p.cls && INF[p.cls].kind === 'special') n++; return n; }
   classTaken(c) { return this.ents.some(e => e.k === c) || this.infectedPlayers().some(p => p.alive && p.cls === c); }
   countCommons() { let n = 0; for (const e of this.ents) if (e.k === 'common') n++; return n; }
+  /** commons within `far` metres (walking) of the team */
+  commonsNear(far) { let n = 0; const f = this.field; if (!f) return this.countCommons(); for (const e of this.ents) if (e.k === 'common' && f[e.node] < far) n++; return n; }
   commonsChasing() { let n = 0; for (const e of this.ents) if (e.k === 'common' && e.st !== 'idle') n++; return n; }
   bossAlive(k) { return this.ents.some(e => e.k === k) || this.infectedPlayers().some(p => p.alive && p.cls === k); }
   infectedEngaging() { let n = 0; for (const e of this.ents) if (e.st === 'attack' || e.st === 'pin') n++; return n; }
@@ -115,13 +161,14 @@ export class Outbreak {
     return c.length ? c[0][1] : nearestNode(nav, x, y, z);
   }
   flowOf(x, y, z) { const n = this.node(x, y, z); return n ? this.base.flow[n.i] : 0; }
+  get crowd() { return SURV.maxAttackers[this.versus ? 'normal' : this.room.settings.difficulty] || SURV.maxAttackers.normal; }
   get diff() { return this.versus ? DIFFICULTY.normal : (DIFFICULTY[this.room.settings.difficulty] || DIFFICULTY.normal); }
 
   // ---------------------------------------------------------------- players
   /** Put a player into the chapter: survivors at the start safe room, infected as ghosts. */
   spawn(p) {
     const room = this.room, t = this.now;
-    Object.assign(p, { down: false, dead: false, closet: null, pinBy: null, pinV: null, use: null, lock: false, bileUntil: 0, int: 0, engagedAt: 0, ghost: false, cls: null, maxFlow: 0, lastShove: 0, pounceUntil: 0, tongueAt: 0, ab: 0, charge: null, body: false, bodyAt: t + BODY.after });
+    Object.assign(p, { down: false, dead: false, closet: null, pinBy: null, pinV: null, use: null, lock: false, bileUntil: 0, int: 0, engagedAt: 0, ghost: false, cls: null, maxFlow: 0, stam: SURV.stamina, sprinting: false, sprintAt: 0, doorHold: null, lastShove: 0, pounceUntil: 0, tongueAt: 0, ab: 0, charge: null, body: false, bodyAt: t + BODY.after });
     if (p.team === 0) {
       const used = new Set(this.survivors().filter(q => q !== p && q.alive).map(q => q.spawnI));
       const list = this.base.spawns.t0; let i = 0; while (used.has(i) && i < list.length - 1) i++;
@@ -146,7 +193,12 @@ export class Outbreak {
     if (p.ghost) return true;
     return p.alive && !p.pinV && !p.charge;
   }
-  speedCap(p) { if (p.team === 1) return p.ghost ? 14 : p.pounceUntil > this.now ? 22 : (INF[p.cls] ? INF[p.cls].speed * 1.6 : 12); return SURV.run * 1.6; }
+  speedCap(p) { if (p.team === 1) return p.ghost ? 14 : p.pounceUntil > this.now ? 22 : (INF[p.cls] ? INF[p.cls].speed * 1.6 : 12); return SURV.run * (p.stam > 0 ? SURV.sprint : 1) * 1.6; }
+  /** Stamina is counted here too, from what the client says and how fast it really moves. */
+  sprint(p, on, speed, dt) {
+    if (p.team !== 0) return;
+    p.sprinting = on && speed > SURV.limp * 1.05; if (p.sprinting || speed > SURV.run * 1.18) { p.stam = Math.max(0, p.stam - dt); p.sprintAt = this.now; }
+  }
 
   // ---------------------------------------------------------------- damage
   /** Damage to a player (survivor or player-controlled infected). att may be a player or an infected entity. */
@@ -158,15 +210,19 @@ export class Outbreak {
       if (!v.alive || v.dead || v.closet) return;
       if (attSurv && att !== v) { amt *= this.diff.ff; if (amt <= 0) return; }
       if (attInf && !this.versus) amt *= this.diff.dmg;
+      const wasDown = v.down;
       if (v.down) {
         v.downHp -= amt;
-        if (v.downHp <= 0) return this.die(v, att, wid);
+        if (v.downHp <= 0) { if (att && !att.ent) room.emit({ e: 'hit', kill: true, d: Math.max(1, Math.round(amt)), v: v.id }, att.id); return this.die(v, att, wid); }
       } else {
         const fromTmp = Math.min(v.tmp, amt); v.tmp -= fromTmp; v.hp -= amt - fromTmp;
         if (v.hp <= 0) { v.hp = 0; this.goDown(v, att, wid); }
       }
       this.director.onHurt(v, amt);
-      if (att && !att.ent) room.emit({ e: 'hit', hs: !!head, kill: false }, att.id);
+      if (att && !att.ent) {                                                   // the attacker's hit marker, with what it did; steady damage (a pin, acid) is added up and reported 4 times a second
+        const w = this.room.players.get(att.id) || att, fell = v.down && !wasDown || v.dead; w.dealt = (w.dealt || 0) + amt;
+        if (fell || amt >= 1 || this.now >= (w.hitAt || 0) && w.dealt >= 0.5) { w.hitAt = this.now + 0.25; room.emit({ e: 'hit', hs: !!head, kill: !!fell, d: Math.max(1, Math.round(w.dealt)), v: v.id }, att.id); w.dealt = 0; }
+      }
       if (att) room.emit({ e: 'dmg', x: r2(att.x - v.x), z: r2(att.z - v.z) }, v.id);
       return;
     }
@@ -233,26 +289,42 @@ export class Outbreak {
     if (e.pinV) this.release(e.pinV, 'killed');
     if (e.k === 'bloater') this.burst(e);
     this.ents.splice(this.ents.indexOf(e), 1);
-    this.room.emit({ e: 'zd', i: e.id, k: KIND_IDS.indexOf(e.k), x: r2(e.x), y: r2(e.y), z: r2(e.z), hs: head ? 1 : 0, w: wid === 'fire' ? 1 : wid === 'boom' ? 2 : 0 });
+    this.room.emit({ e: 'zd', i: e.id, k: KIND_IDS.indexOf(e.v || e.k), x: r2(e.x), y: r2(e.y), z: r2(e.z), hs: head ? 1 : 0, w: wid === 'fire' ? 1 : wid === 'boom' ? 2 : 0 });
     if (att && !att.ent && att.team === 0) { att.kills++; if (e.k !== 'common') { att.sk = (att.sk || 0) + 1; this.room.emit({ e: 'kill', a: att.id, v: 0, w: wid, hs: !!head, cls: e.k }); } else att.ck = (att.ck || 0) + 1; }
     this.director.onInfectedDied(e.x, e.z);
   }
 
   /** Hitscan against infected entities. Returns { t, e, head } of the nearest hit before maxT. */
-  hitEnts(o, d, maxT) {
+  hitEnts(o, d, maxT, skip) {
     let best = null, bt = maxT;
     for (const e of this.ents) {
-      if (e.dead || e.delay > this.now) continue;
+      if (e.dead || e.delay > this.now || (skip && skip.has(e))) continue;
       const I = INF[e.k], h = e.st === 'sit' ? I.h * 0.6 : (e.st === 'stalk' ? I.h * 0.7 : I.h), r = I.r + 0.06;
       const tt = rayAABB(o[0], o[1], o[2], d[0], d[1], d[2], e.x - r, e.y, e.z - r, e.x + r, e.y + h, e.z + r);
       if (tt >= 0 && tt < bt) { bt = tt; best = { t: tt, e, head: (o[1] + d[1] * tt) > e.y + h - (e.k === 'brute' ? 0.5 : 0.3) }; }
     }
     return best;
   }
+  /** One bullet or pellet of a survivor's gun: it goes on through w.pen commons (losing a quarter of its damage each time) and stops in anything bigger, or in a wall. */
+  shotThrough(p, w, wid, o, d, maxT, ends) {
+    const at = (t) => [r2(o[0] + d[0] * t), r2(o[1] + d[1] * t), r2(o[2] + d[2] * t)], skip = new Set(); let k = 1;
+    for (let i = 0; i <= w.pen; i++) {
+      const eh = this.hitEnts(o, d, maxT, skip); let T = eh ? eh.t : maxT, v = null, head = eh && eh.head;
+      for (const q of this.infectedPlayers()) { if (!q.alive || q.ghost || skip.has(q)) continue; const [R, h] = this.hitDims(q) || [0.45, 1.8], t = rayAABB(o[0], o[1], o[2], d[0], d[1], d[2], q.x - R, q.y, q.z - R, q.x + R, q.y + h, q.z + R); if (t >= 0 && t < T) { T = t; v = q; head = o[1] + d[1] * t > q.y + h - 0.3; } }
+      if (!eh && !v) break;
+      let dmg = w.dmg * k * (head ? w.hs : 1); if (!w.nofall) dmg *= 1 - 0.5 * Math.pow(Math.min(1, T / w.range), 2);
+      ends.push([...at(T), 1]);
+      if (v) { skip.add(v); this.damagePlayer(v, dmg, p, wid, head); if (v.cls !== 'common') return; }
+      else { skip.add(eh.e); if (w.burn) { eh.e.burnUntil = this.now + 3; eh.e.burnBy = p.id; } this.damageEnt(eh.e, dmg, p, wid, head); if (eh.e.k !== 'common') return; }
+      k *= 0.75; if (i === w.pen) return;
+    }
+    ends.push(at(maxT));
+  }
   hitDims(p) { if (p.team === 1 && p.cls && INF[p.cls]) { const I = INF[p.cls]; return [I.r + 0.08, I.h]; } return null; }
 
   /** Gunfire wakes wandering infected nearby (and startles a Weeper who is very close). */
   noise(p, loud = 1) {
+    if (this.now < (p.noiseAt || 0)) return; p.noiseAt = this.now + 0.12;
     for (const e of this.ents) {
       const d = Math.hypot(e.x - p.x, e.z - p.z);
       if (e.k === 'common' && e.st === 'idle' && d < 17 * loud && Math.random() < 0.8) { e.st = 'chase'; e.tgt = p.id; }
@@ -264,10 +336,10 @@ export class Outbreak {
   spawnInfected(k, node, o = {}) {
     const I = INF[k], j = o.jitter || 0;
     let x = node.x + (Math.random() - 0.5) * j, z = node.z + (Math.random() - 0.5) * j;
-    if (hitBox(this.map.boxes, x, node.y + 0.3, z, I.r, 1.2)) { x = node.x; z = node.z; }
+    if (node.perch || hitBox(this.map.boxes, x, node.y + 0.3, z, I.r, 1.2) || Math.abs(floorAt(this.map.boxes, x, z, node.y + 0.5) - node.y) > 0.6) { x = node.x + (Math.random() - 0.5) * 0.3; z = node.z + (Math.random() - 0.5) * 0.3; }
     const e = {
       id: this.nextEnt++, ent: true, k, x, y: node.y, z, vx: 0, vy: 0, vz: 0, yaw: Math.random() * 6.28,
-      hp: I.hp * (k === 'common' ? 1 : this.diff.hp) * (k === 'brute' && this.versus ? 1.5 : 1), st: o.lie ? 'lie' : o.sit ? 'sit' : o.idle ? 'idle' : 'chase', tgt: null,
+      v: o.v || null, dm: 1, sm: 1, hp: (o.v ? INF[o.v].hp : I.hp) * (k === 'common' ? 1 : this.diff.hp) * (k === 'brute' && this.versus ? 1.5 : 1), st: o.lie ? 'lie' : o.sit ? 'sit' : o.idle ? 'idle' : 'chase', tgt: null,
       node: node.i, next: -1, losAt: 0, los: false, atkAt: 0, stunUntil: 0, abAt: this.now + rnd(1, 4), delay: this.now + (o.delay || 0),
       jx: (Math.random() - 0.5) * 1.2, jz: (Math.random() - 0.5) * 1.2, born: this.now, rush: !!o.rush, rage: 0, seed: Math.random(),
     };
@@ -298,7 +370,7 @@ export class Outbreak {
 
   /** Move an entity by (dx, dz) per second, sliding along walls and following the floor. */
   moveEnt(e, dx, dz, dt, r) {
-    const b = this.map.boxes, y0 = e.y + 0.56, hh = Math.max(0.4, INF[e.k].h - 0.6);
+    const b = this.around(e.x, e.z), y0 = e.y + 0.56, hh = Math.max(0.4, INF[e.k].h - 0.6);
     let nx = e.x + dx * dt;
     if (!hitBox(b, nx, y0, e.z, r, hh)) e.x = nx;
     let nz = e.z + dz * dt;
@@ -312,51 +384,95 @@ export class Outbreak {
     const nav = this.map.nav, t = this.now;
     if (tgt) {
       const d = Math.hypot(tgt.x - e.x, tgt.z - e.z);
-      if (t >= e.losAt) { e.losAt = t + 0.25 + Math.random() * 0.1; e.los = d < 40 && Math.abs(tgt.y - e.y) < 1.6 && this.los(e, 1.0, tgt, 1.0); }
-      if (e.los && d < 11) { const l = d || 1; return [(tgt.x - e.x) / l, (tgt.z - e.z) / l, d]; }
+      if (t >= e.losAt) { e.losAt = t + 0.25 + Math.random() * 0.1; e.los = d < 40 && this.los(e, 1.0, tgt, 1.0); }
+      if (e.los && d < 11 && Math.abs(tgt.y - e.y) < 1.6) { const l = d || 1; return [(tgt.x - e.x) / l, (tgt.z - e.z) / l, d]; }
     }
     if (!field) return [0, 0, Infinity];
     const cur = nav.nodes[e.node];
     if (!cur || Math.hypot(cur.x - e.x, cur.z - e.z) > 2.6 || Math.abs(cur.y - e.y) > 1.4) { const n = this.node(e.x, e.y, e.z); if (n) { e.node = n.i; e.next = -1; } }
-    if (e.next < 0 || field[e.next] >= field[e.node]) e.next = downhill(nav, field, e.node, this.closed);
+    if (!(field[e.node] < Infinity) && nav.nodes[e.node].cl) { const c = nav.nodes[e.node].cl[0]; e.trav = { j: c.j, pts: c.pts, k: 0 }; return [0, 0, Infinity]; }      // stranded up high: come down
+    if (nav.nodes[e.node].cl) {                                                                                     // the shortest way on is up a wall, off a roof or through a window
+      const c = climbFrom(nav, field, e.node);
+      if (c) { const n = nav.nodes[e.node], d = Math.hypot(n.x - e.x, n.z - e.z); if (d < 1.3) { e.trav = { j: c.j, pts: c.pts, k: 1 }; return [0, 0, field[e.node]]; } return [(n.x - e.x) / d, (n.z - e.z) / d, field[e.node]]; }
+    }
+    if (e.next < 0 || field[e.next] >= field[e.node]) e.next = downhill(nav, field, e.node, this.walls);
     if (e.next < 0) { if (tgt) { const d = Math.hypot(tgt.x - e.x, tgt.z - e.z) || 1; return [(tgt.x - e.x) / d, (tgt.z - e.z) / d, d]; } return [0, 0, field[e.node]]; }
     const n = nav.nodes[e.next], gx = n.x + e.jx * 0.5, gz = n.z + e.jz * 0.5, d = Math.hypot(gx - e.x, gz - e.z);
-    if (d < 0.75) { e.node = e.next; e.next = downhill(nav, field, e.node, this.closed); }
+    if (d < 0.75) { e.node = e.next; e.next = downhill(nav, field, e.node, this.walls); }
     const l = d || 1;
     return [(gx - e.x) / l, (gz - e.z) / l, field[e.node]];
   }
 
+  /** Up a wall, along a ledge, down off a roof: the climb's own path, so nothing snags on the way. */
+  travel(e, dt) {
+    const v = e.trav, p = v.pts[v.k], dx = p[0] - e.x, dy = p[1] - e.y, dz = p[2] - e.z, h = Math.hypot(dx, dz), d = Math.hypot(dx, dy, dz);
+    const sp = (dy > 0.3 && dy > h ? 3.6 : dy < -0.3 && -dy > h ? 9 : INF[e.k].speed * 0.85) * (e.sm || 1), m = Math.min(1, sp * dt / (d || 1));
+    e.x += dx * m; e.y += dy * m; e.z += dz * m; e.vy = 0; e.st = 'climb'; e.stuckT = 0; e.cl = null;
+    const q = v.pts[Math.min(v.pts.length - 1, v.k + 1)], fx = h > 0.2 ? dx : q[0] - e.x, fz = h > 0.2 ? dz : q[2] - e.z; if (Math.hypot(fx, fz) > 0.1) e.yaw = Math.atan2(-fx, -fz);
+    if (d <= sp * dt + 0.02 && ++v.k >= v.pts.length) { e.trav = null; e.node = v.j; e.next = -1; e.st = 'chase'; if (this.map.nav.nodes[v.j].perch) e.holdUntil = this.now + 12; }
+  }
+  /** Clowns, policemen and coaches lift the plain infected around them. */
+  tickAuras(t) {
+    if (t < (this.auraAt || 0)) return; this.auraAt = t + 0.3;
+    const lead = this.ents.filter(e => e.v), C = this.ents.filter(e => e.k === 'common' && !e.v); for (const c of C) { c.dm = 1; c.sm = 1; }
+    for (const p of this.infectedPlayers()) p.dm = 1;
+    for (const v of lead) {
+      const I = INF[v.v], R = I.aura * I.aura;
+      for (const c of C) {
+        if ((c.x - v.x) ** 2 + (c.z - v.z) ** 2 > R || Math.abs(c.y - v.y) > 5) continue;
+        if (I.dmgBoost) c.dm = I.dmgBoost; if (I.speedBoost) c.sm = I.speedBoost;
+        if (v.v === 'clown') { if (c.st === 'idle') { c.boss = v; if (v.st !== 'idle') c.st = 'chase'; } if (v.tgt && c.st === 'chase') { c.tgt = v.tgt; c.retarget = t + 1; } }
+      }
+      if (I.dmgBoost) for (const p of this.infectedPlayers()) if (p.body && (p.x - v.x) ** 2 + (p.z - v.z) ** 2 < R) p.dm = I.dmgBoost;
+    }
+  }
+
   tickEnts(dt) {
     const t = this.now;
+    this.tickAuras(t); for (const p of this.room.players.values()) p.claws = 0;
     for (const e of [...this.ents]) {
       if (e.dead || e.delay > t) continue;
+      if (e.trav && e.st !== 'stun') { this.travel(e, dt); continue; }
+      if (e.trav) e.trav = null;                                                                   // knocked off the wall
       const fn = this['tick_' + e.k];
       const ox = e.x, oz = e.z;
       if (fn) fn.call(this, e, dt, t);
       // stuck on a corner while chasing: squeeze through to the next nav node
       if (e.st === 'chase' || e.st === 'rage') {
         if (Math.hypot(e.x - ox, e.z - oz) < 0.25 * dt) { e.stuckT = (e.stuckT || 0) + dt; } else e.stuckT = 0;
+        const door = this.doorAt(e); if (door) { e.stuckT = 0; this.poundDoor(door, dt, e); if (t > e.atkAt) { e.atkAt = t + 0.9; this.room.emit({ e: 'claw', i: e.id }); } }
         if (e.stuckT > 1.2 && e.next >= 0) { const n = this.map.nav.nodes[e.next]; if (n && Math.hypot(n.x - e.x, n.z - e.z) < 3) { e.x = n.x; e.z = n.z; e.y = n.y; e.node = e.next; e.next = -1; } e.stuckT = 0; }
       }
+      if (e.burnUntil > t && t >= (e.burnAt || 0)) { e.burnAt = t + 0.5; this.damageEnt(e, e.k === 'common' ? 9 : 14, this.room.players.get(e.burnBy) || null, 'fire'); if (e.dead) continue; }      // incendiary rounds
       if (e.y < -20) this.killEnt(e, null, 'fall');
       // fire / acid
       for (const a of this.areas) if (a.kind === 'fire' && Math.hypot(e.x - a.x, e.z - a.z) < a.r && Math.abs(e.y - a.y) < 1.5) this.damageEnt(e, (e.k === 'common' ? 120 : e.k === 'brute' ? 40 : 30) * dt, a.owner ? this.room.players.get(a.owner) : null, 'fire');
     }
-    // separation: the horde spreads out instead of stacking on one point
-    const C = this.ents;
-    for (let i = 0; i < C.length; i++) {
-      const a = C[i]; if (a.delay > t || ['pin', 'air', 'lie', 'charge'].includes(a.st)) continue;
-      for (let j = i + 1; j < C.length; j++) {
-        const b = C[j]; if (b.delay > t || ['pin', 'air', 'lie', 'charge'].includes(b.st)) continue;
-        const dx = b.x - a.x, dz = b.z - a.z, dd = dx * dx + dz * dz, min = INF[a.k].r + INF[b.k].r;
-        if (dd > min * min || dd < 1e-6 || Math.abs(a.y - b.y) > 1.2) continue;
-        const d = Math.sqrt(dd), push = (min - d) * 0.5, ux = dx / d, uz = dz / d;
-        const wa = a.k === 'brute' ? 0.05 : b.k === 'brute' ? 0.95 : 0.5;
-        const bx = this.map.boxes;
-        if (!hitBox(bx, a.x - ux * push * 2 * wa, a.y + 0.56, a.z - uz * push * 2 * wa, INF[a.k].r, 1)) { a.x -= ux * push * 2 * wa; a.z -= uz * push * 2 * wa; }
-        if (!hitBox(bx, b.x + ux * push * 2 * (1 - wa), b.y + 0.56, b.z + uz * push * 2 * (1 - wa), INF[b.k].r, 1)) { b.x += ux * push * 2 * (1 - wa); b.z += uz * push * 2 * (1 - wa); }
-      }
+    this.separate(t);
+  }
+  /** The shut safe-room door this infected is pressed against, if whoever it is after is on the other side. */
+  doorAt(e) {
+    for (const d of this.doors.values()) {
+      if (!this.shut(d)) continue; const b = d.dyn.box; if (e.y > 2 || e.x < b.x0 - 1.1 || e.x > b.x1 + 1.1 || e.z < b.z0 - 1.1 || e.z > b.z1 + 1.1) continue;
+      const g = this.room.players.get(e.tgt); if (g && this.insideOf(d, g) !== this.insideOf(d, e)) return d;
     }
+    return null;
+  }
+  /** The horde spreads out instead of stacking on one point (neighbours only, found on a 1.5 m grid). */
+  separate(t) {
+    const busy = (e) => e.delay > t || e.trav || e.st === 'pin' || e.st === 'air' || e.st === 'lie' || e.st === 'charge', grid = new Map(), S = 1.5, out = this.ents.filter(e => !busy(e));
+    out.forEach((e, i) => { e.si = i; const k = Math.floor(e.x / S) * 1000 + Math.floor(e.z / S), l = grid.get(k); if (l) l.push(e); else grid.set(k, [e]); });
+    for (const a of out) {
+      const ix = Math.floor(a.x / S), iz = Math.floor(a.z / S);
+      for (let gx = ix - 1; gx <= ix + 1; gx++) for (let gz = iz - 1; gz <= iz + 1; gz++) { const l = grid.get(gx * 1000 + gz); if (l) for (const b of l) if (b.si > a.si) this.pushApart(a, b); }
+    }
+  }
+  pushApart(a, b) {
+    const dx = b.x - a.x, dz = b.z - a.z, dd = dx * dx + dz * dz, min = INF[a.k].r + INF[b.k].r;
+    if (dd > min * min || dd < 1e-6 || Math.abs(a.y - b.y) > 1.2) return;
+    const d = Math.sqrt(dd), push = (min - d) * 0.5, ux = dx / d, uz = dz / d, wa = a.k === 'brute' ? 0.05 : b.k === 'brute' ? 0.95 : 0.5, bx = this.around(a.x, a.z);
+    if (!hitBox(bx, a.x - ux * push * 2 * wa, a.y + 0.56, a.z - uz * push * 2 * wa, INF[a.k].r, 1)) { a.x -= ux * push * 2 * wa; a.z -= uz * push * 2 * wa; }
+    if (!hitBox(bx, b.x + ux * push * 2 * (1 - wa), b.y + 0.56, b.z + uz * push * 2 * (1 - wa), INF[b.k].r, 1)) { b.x += ux * push * 2 * (1 - wa); b.z += uz * push * 2 * (1 - wa); }
   }
 
   /** A survivor on a car, table or container: infected below haul themselves up instead of milling around. A climb, once
@@ -383,7 +499,7 @@ export class Outbreak {
     const I = INF[e.k];
     if (t < e.atkAt) return;
     e.atkAt = t + I.hitEvery * (0.85 + Math.random() * 0.3);
-    this.damagePlayer(tgt, I.dmg, e, e.k, false);
+    this.damagePlayer(tgt, I.dmg * (e.dm || 1), e, e.k, false);
     this.room.emit({ e: 'claw', i: e.id });
   }
 
@@ -397,6 +513,10 @@ export class Outbreak {
         for (const p of this.survivorsUp()) { const d = Math.hypot(p.x - e.x, p.z - e.z); if (d < 3.5 || (d < 10 && this.los(e, 1.5, p, 1.5))) { e.st = 'chase'; e.tgt = p.id; this.room.emit({ e: 'alert', i: e.id }); break; } }
         if (this.director.panic && Math.random() < 0.3) e.st = 'chase';
       }
+      if (e.st === 'idle' && e.boss && !e.boss.dead) {                                                 // trailing after the clown
+        const dx = e.boss.x - e.x, dz = e.boss.z - e.z, d = Math.hypot(dx, dz); if (e.boss.st !== 'idle') e.st = 'chase'; else if (d > 2 + e.seed * 2.5) { this.moveEnt(e, dx / d * 2.4, dz / d * 2.4, dt, I.r); e.yaw = Math.atan2(-dx, -dz); return; }
+      }
+      if (e.st === 'idle' && t - e.born > 8 && this.field && this.field[e.node] > 75 && Math.random() < 0.01 && !this.visibleToSurvivors(e.x, e.y, e.z)) { this.ents.splice(this.ents.indexOf(e), 1); return; }      // left behind: recycled
       if (e.st === 'idle') { if (Math.sin(t * 0.3 + e.seed * 50) > 0.6) { const a = e.seed * 6.28 + t * 0.1; this.moveEnt(e, Math.cos(a) * I.walk, Math.sin(a) * I.walk, dt, I.r); e.yaw = Math.atan2(-Math.cos(a), -Math.sin(a)); } return; }
     }
     // lured: pipe bombs and bile jars beat everything
@@ -412,15 +532,16 @@ export class Outbreak {
     if (!tgt || !tgt.alive || tgt.dead || tgt.closet) { e.tgt = null; e.st = this.survivorsUp().length ? 'chase' : 'idle'; return; }
     const dx = tgt.x - e.x, dz = tgt.z - e.z, dist = Math.hypot(dx, dz);
     if (dist < I.reach && Math.abs(tgt.y - e.y) < 1.4) {
-      e.st = 'attack'; e.yaw = Math.atan2(-dx, -dz);
-      this.clawAt(e, tgt, t);
+      e.yaw = Math.atan2(-dx, -dz);
+      if ((tgt.claws = (tgt.claws || 0) + 1) > this.crowd) { e.st = 'chase'; e.stuckT = 0; return; }      // no room: press in behind the others
+      e.st = 'attack'; this.clawAt(e, tgt, t);
       return;
     }
     e.st = 'chase';
-    if (this.climb(e, tgt, dt)) return;
+    if (!e.trav && this.climb(e, tgt, dt)) return;
     const field = this.field;
     const [ux, uz] = this.steer(e, tgt, field, dt);
-    const sp = I.speed * (e.rush ? 1.05 : 1) * (0.92 + e.seed * 0.16);
+    const sp = I.speed * (e.rush ? 1.05 : 1) * (0.92 + e.seed * 0.16) * (e.v ? INF[e.v].speed / I.speed : e.sm || 1);
     this.moveEnt(e, ux * sp, uz * sp, dt, I.r);
     if (ux || uz) e.yaw = Math.atan2(-ux, -uz);
     // despawn when far behind the team and out of sight (the director recycles them)
@@ -438,6 +559,7 @@ export class Outbreak {
     if (dist < I.reach && Math.abs(tgt.y - e.y) < 1.5) { e.yaw = Math.atan2(-dx, -dz); this.clawAt(e, tgt, t); e.st = 'attack'; return { tgt, dist }; }
     e.st = 'chase';
     if (this.climb(e, tgt, dt)) return { tgt, dist };
+    const up = this.map.nav.nodes[e.node]; if (up && up.perch && e.y > up.y - 0.3 && I.range && t < (e.holdUntil || 0) && dist < I.range - 1) { const y = e.node; this.steer(e, tgt, null, dt); if (e.los && ['lurker', 'tether', 'spitter'].includes(e.k)) { e.node = y; e.yaw = Math.atan2(-dx, -dz); return { tgt, dist }; } }      // a clear view from a roof or a window: stay up there
     const [ux, uz] = this.steer(e, tgt, this.field, dt);
     if (keep && dist < keep && e.los) { e.yaw = Math.atan2(-dx, -dz); return { tgt, dist }; }
     this.moveEnt(e, ux * I.speed, uz * I.speed, dt, I.r);
@@ -656,7 +778,7 @@ export class Outbreak {
       }
       return;
     }
-    if (t >= (e.pathAt || 0)) { e.pathAt = t + 0.5; const a = this.node(e.x, e.y, e.z), b = this.node(tgt.x, tgt.y, tgt.z); e.path = a && b ? findPath(this.map.nav, a.i, b.i, this.closed) : null; e.pi = 1; }
+    if (t >= (e.pathAt || 0)) { e.pathAt = t + 0.5; const a = this.node(e.x, e.y, e.z), b = this.node(tgt.x, tgt.y, tgt.z); e.path = a && b ? findPath(this.map.nav, a.i, b.i, this.walls) : null; e.pi = 1; }
     if (this.climb(e, tgt, dt)) return;
     let ux = dx / (dist || 1), uz = dz / (dist || 1);
     if (e.path && e.path.length > 2 && !(dist < 8 && this.los(e, 1, tgt, 1))) {
@@ -719,7 +841,7 @@ export class Outbreak {
   shove(p) {
     const t = this.now;
     if (t - p.lastShove < SURV.shoveCd || p.down || p.pinBy || p.dead) return;
-    p.lastShove = t;
+    p.lastShove = t; const gun = obWeapon(p.wpn, p.kits && p.kits[p.wpn]) || {};
     const fx = -Math.sin(p.yaw), fz = -Math.cos(p.yaw), R = SURV.shoveRange; let hit = false;
     const inCone = (x, z, y) => { const dx = x - p.x, dz = z - p.z, d = Math.hypot(dx, dz); return d < R && Math.abs(y - p.y) < 1.5 && (d < 0.4 || (dx * fx + dz * fz) / d > 0.35); };
     for (const q of this.survivors()) if (q !== p && q.pinBy && !(INF[q.pinBy.ent ? q.pinBy.k : q.pinBy.cls] || {}).noShove && (inCone(q.x, q.z, q.y) || inCone(q.pinBy.x, q.pinBy.z, q.pinBy.y))) { this.release(q, 'shove'); hit = true; }
@@ -729,9 +851,9 @@ export class Outbreak {
       if (e.k === 'weeper') { this.enrage(e, p); continue; }
       if (['pin', 'charge', 'brace'].includes(e.st)) continue;
       if (e.st === 'lie') e.wokeAt = t;
-      e.st = 'stun'; e.stunUntil = t + SURV.shoveStun * (e.k === 'common' ? 1 : 0.7);
+      e.st = 'stun'; e.stunUntil = t + SURV.shoveStun * (gun.stun || 1) * (e.k === 'common' ? 1 : 0.7);
       e.vx = fx * 4.5; e.vz = fz * 4.5; hit = true;
-      if (e.k === 'common') this.damageEnt(e, 6, p, 'shove');
+      if (e.k === 'common') this.damageEnt(e, gun.shove || 6, p, 'shove');
     }
     for (const q of this.infectedPlayers()) if (q.alive && !q.ghost && q.cls !== 'brute' && !q.charge && !(q.pinV && q.cls === 'rammer') && inCone(q.x, q.z, q.y)) { q.stunUntil = t + 1; this.room.send(q, { t: 'kb', vx: r2(fx * 6), vy: 2, vz: r2(fz * 6) }); hit = true; }
     this.room.emit({ e: 'shove', id: p.id, hit: hit ? 1 : 0 });
@@ -740,7 +862,7 @@ export class Outbreak {
   /** Use key: revive, pick up, open a closet, start a crescendo / the finale. h = held (1) or released (0). */
   onUse(p, h) {
     if (p.team === 1) { if (h && p.body && p.alive && this.now >= p.respawnAt) this.leaveBody(p); return; }
-    if (!h) { if (p.use && (p.use.kind === 'revive')) this.endUse(p, false); return; }
+    if (!h) { if (p.use && (p.use.kind === 'revive')) this.endUse(p, false); if (p.doorHold) { const d = p.doorHold.d; p.doorHold = null; if (d.locked) this.room.emit({ e: 'doorno', why: 'LOCKED' }, p.id); else if (this.shut(d)) this.openDoor(d, p); else this.closeDoor(d, p); } return; }
     if (!p.alive || p.down || p.pinBy || p.team !== 0) return;
     const t = this.now;
     // revive the nearest downed teammate
@@ -773,6 +895,10 @@ export class Outbreak {
       const sc = d - (d > 0.1 ? (dx * fx + dz * fz) / d : 1) * 0.8;
       if (sc < ps) { ps = sc; pk = s; }
     }
+    if (pk && ps < 0.6) { this.takePickup(p, pk); return; }
+    // safe-room door: tap opens or closes, holding locks or unlocks
+    const door = this.doorNear(p);
+    if (door) { const inside = this.insideOf(door, p); if (!door.locked && !inside) { if (this.shut(door)) this.openDoor(door, p); else this.closeDoor(door, p); return; } p.doorHold = { d: door, at: t, dur: inside ? 0.6 : 3 }; return; }
     if (pk) this.takePickup(p, pk);
   }
   takePickup(p, s) {
@@ -841,7 +967,7 @@ export class Outbreak {
 
   startCrescendo(p) {
     const cr = this.base.crescendo; this.cresc.started = true; this.cresc.openAt = this.now + cr.open;
-    this.director.startPanic(cr.panic, 7);
+    this.director.startPanic(cr.panic, 0.2);
     this.room.emit({ e: 'alarm', by: p.id, secs: cr.open });
     this.room.emit({ e: 'banner', msg: 'ALARM! HOLD OUT UNTIL THE GATE OPENS' });
   }
@@ -871,7 +997,7 @@ export class Outbreak {
   /** While a Versus player waits for their next special they steer one of the horde: the common closest to the action, or a new one out of sight. */
   possess(p) {
     const near = (e) => { let d = Infinity; for (const s of this.survivorsUp()) d = Math.min(d, Math.hypot(s.x - e.x, s.z - e.z)); return d; };
-    let e = this.ents.filter(q => q.k === 'common' && !q.dead && q.delay <= this.now && q.st !== 'stun').map(q => [near(q), q]).filter(q => q[0] > 5 && q[0] < 60).sort((a, b) => a[0] - b[0]).map(q => q[1])[0];
+    let e = this.ents.filter(q => q.k === 'common' && !q.v && !q.trav && !q.dead && q.delay <= this.now && q.st !== 'stun').map(q => [near(q), q]).filter(q => q[0] > 5 && q[0] < 60).sort((a, b) => a[0] - b[0]).map(q => q[1])[0];
     if (!e) { const n = this.director.spawnAnywhere('any', { min: 14, max: 40 }); if (!n) return false; e = this.spawnInfected('common', n); }
     this.ents.splice(this.ents.indexOf(e), 1);
     Object.assign(p, { cls: 'common', body: true, ghost: false, alive: true, hp: e.hp, x: e.x, y: e.y, z: e.z, yaw: e.yaw, stunUntil: 0, clawAt: 0, pounceUntil: 0, charge: null });
@@ -906,8 +1032,8 @@ export class Outbreak {
     let best = null, bd = I.reach + 0.5;
     for (const s of this.survivorsUp()) { const dx = s.x - p.x, dz = s.z - p.z, d = Math.hypot(dx, dz); if (d < bd && (d < 0.5 || (dx * fx + dz * fz) / d > 0.4) && Math.abs(s.y - p.y) < 1.8) { bd = d; best = s; } }
     this.room.emit({ e: 'claw', i: p.id });
-    if (!best) return;
-    if (p.cls === 'brute') this.punch(p, best); else this.damagePlayer(best, p.body ? BODY.dmg : I.dmg, p, p.cls, false);
+    if (!best) { const d = this.doorNear(p); if (d && this.shut(d)) this.poundDoor(d, p.cls === 'brute' ? 4 : 1.2, p); return; }
+    if (p.cls === 'brute') this.punch(p, best); else this.damagePlayer(best, p.body ? BODY.dmg * (p.dm || 1) : I.dmg, p, p.cls, false);
   }
   /** Secondary: the class ability, aimed with dir. */
   ability(p, dir) {
@@ -1031,9 +1157,9 @@ export class Outbreak {
       this.fieldAt = t;
       const nav = this.map.nav, src = [];
       for (const p of this.survivorsUp()) { const n = this.node(p.x, p.y, p.z); if (n) src.push([n.i, 0]); }
-      this.field = buildField(nav, src, this.closed, 200);
+      this.field = buildField(nav, src, this.walls, 200);
       const lures = this.areas.filter(a => a.kind === 'lure');
-      if (lures.length) { this.lureField = buildField(nav, lures.map(a => { const n = this.node(a.x, a.y, a.z); return [n ? n.i : null, 0]; }), this.closed, 120); } else this.lureField = null;
+      if (lures.length) { this.lureField = buildField(nav, lures.map(a => { const n = this.node(a.x, a.y, a.z); return [n ? n.i : null, 0]; }), this.walls, 120); } else this.lureField = null;
       // team flow (how far along the route the team is)
       let mn = Infinity, mx = -Infinity, sum = 0, k = 0;
       for (const p of this.survivorsUp()) { const f = this.flowOf(p.x, p.y, p.z); if (isFinite(f)) { mn = Math.min(mn, f); mx = Math.max(mx, f); sum += f; k++; p.maxFlow = Math.max(p.maxFlow || 0, f); } }
@@ -1044,6 +1170,7 @@ export class Outbreak {
     this.tickInfectedPlayers(dt, t);
     this.tickProjs(dt, t);
     this.tickUses(t);
+    this.tickDoors(dt, t);
     // survivors: bleeding out, temp health decay, bots, closets
     for (const p of this.survivors()) {
       if (p.bot && room.phase === 'play') survivorBotThink(this, p, dt, t);
@@ -1053,6 +1180,7 @@ export class Outbreak {
       }
       if (!p.alive) continue;
       if (p.down && !p.pinBy) { p.downHp -= SURV.downBleed * dt; if (p.downHp <= 0) this.die(p, null, 'bleed'); }
+      if (p.stam < SURV.stamina && t - (p.sprintAt || 0) > SURV.staminaWait) p.stam = Math.min(SURV.stamina, p.stam + dt * SURV.stamina / SURV.staminaBack);
       if (p.tmp > 0) p.tmp = Math.max(0, p.tmp - SURV.tempDecay * dt);
       if (p.y < -12) this.die(p, null, 'fall');
     }
@@ -1086,7 +1214,9 @@ export class Outbreak {
     // reached the safe room: every surviving survivor inside (downed ones count)
     if (this.base.end) {
       const inside = live.every(p => inZone(this.base.end, p.x, p.z));
-      if (inside && live.some(p => !p.down)) { this.endTimer += 1 / 30; if (this.endTimer > 1.5) this.chapterDone(live); }
+      const door = [...this.doors.values()].find(d => d.zone === 'end');
+      this.closeUp = inside && door && !this.shut(door);                                          // everyone is in: the door still has to be shut
+      if (inside && live.some(p => !p.down) && (!door || this.shut(door))) { this.endTimer += 1 / 30; if (this.endTimer > 1.2) this.chapterDone(live); }
       else this.endTimer = 0;
     } else if (this.fin && this.fin.rescue) {
       if (live.every(p => inZone(this.base.goal, p.x, p.z) && !p.down)) this.chapterDone(live);
@@ -1126,19 +1256,19 @@ export class Outbreak {
   playerExtra(p, t) {
     const st = p.dead ? ST.DEAD : p.closet ? ST.CLOSET : p.ghost ? ST.GHOST : p.pinBy ? ST.PINNED : p.down ? ST.DOWN : ST.OK;
     const o = { st, tp: Math.round(p.tmp || 0), dn: p.downs || 0, dh: Math.round(p.downHp || 0), lk: (p.lock || p.down || p.pinBy || (p.team === 1 && (p.pinV || p.charge))) ? 1 : 0 };
-    if (p.team === 0) { o.it = (p.kit ? 'k' : '') + (p.pills ? 'p' : '') + (p.thr ? p.thr[0] : ''); if (p.bileUntil > t) o.bl = 1; if (p.use) { o.u = Math.round(Math.min(1, (t - p.use.start) / p.use.dur) * 100); o.uk = p.use.kind === 'heal' ? 'h' : 'r'; o.ut = p.use.tgt.id; } if (p.pinBy) o.pb = p.pinBy.id; }
+    if (p.team === 0) { o.sm = Math.round((p.stam ?? SURV.stamina) / SURV.stamina * 100); if (p.doorHold) o.dq = Math.round(Math.min(1, (t - p.doorHold.at) / p.doorHold.dur) * 100); const kt = p.kits && p.kits[p.wpn]; if (kt && kt !== '000000') o.kt = kt; o.it = (p.kit ? 'k' : '') + (p.pills ? 'p' : '') + (p.thr ? p.thr[0] : ''); if (p.bileUntil > t) o.bl = 1; if (p.use) { o.u = Math.round(Math.min(1, (t - p.use.start) / p.use.dur) * 100); o.uk = p.use.kind === 'heal' ? 'h' : 'r'; o.ut = p.use.tgt.id; } if (p.pinBy) o.pb = p.pinBy.id; }
     else { o.cl = p.cls ? KIND_IDS.indexOf(p.cls) : -1; if (p.pinV) o.pv = p.pinV.id; o.ab = Math.max(0, Math.ceil((p.abAt || 0) - t)); if (p.body) o.bd = 1; if (p.lying) o.li = 1; if (p.charge) o.ch = t < p.charge.at ? 1 : 2; if (p.body || !p.alive && !p.ghost) o.rs = Math.max(0, Math.ceil(p.respawnAt - t)); }
     o.ck = p.ck || 0; o.sk = p.sk || 0;
     return o;
   }
   snapshot(t, full) {
     const s = {};
-    if (full) s.z = this.ents.filter(e => e.delay <= t).map(e => [e.id, KIND_IDS.indexOf(e.k), r2(e.x), r2(e.y), r2(e.z), r2(e.yaw), stCode(e), Math.round(e.hp / e.maxHp * 9), e.pinV ? e.pinV.id : 0, e.k === 'weeper' ? Math.round(e.rage * 9) : 0]);
+    if (full) s.z = packEnts(this.ents.filter(e => e.delay <= t));
     s.oj = this.projs.map(q => [q.id, q.kind, r2(q.x), r2(q.y), r2(q.z)]);
     s.ar = this.areas.map(a => [a.id, a.kind === 'lure' ? (a.boom ? 'pipe' : 'bile') : a.kind, r2(a.x), r2(a.y), r2(a.z), a.r, Math.max(0, Math.round((a.until - t) * 10) / 10)]);
     const d = this.director;
     s.ob = {
-      dyn: [...this.closed].join(','), ph: d.phase, st: d.started ? 1 : 0, cr: this.cresc ? (this.cresc.opened ? 2 : this.cresc.started ? 1 : 0) : -1, cro: this.cresc && this.cresc.started && !this.cresc.opened ? Math.ceil(this.cresc.openAt - t) : 0,
+      dyn: [...this.closed].join(','), lk: [...this.doors.values()].filter(d => d.locked).map(d => d.id).join(','), cu: this.closeUp ? 1 : 0, ph: d.phase, st: d.started ? 1 : 0, cr: this.cresc ? (this.cresc.opened ? 2 : this.cresc.started ? 1 : 0) : -1, cro: this.cresc && this.cresc.started && !this.cresc.opened ? Math.ceil(this.cresc.openAt - t) : 0,
       fn: this.fin ? (this.fin.rescue ? 3 : this.fin.started ? 1 : 0) : -1, fs: d.finale ? d.finale.stage : -1, fl: Math.max(0, Math.ceil((this.fin && this.fin.leaveAt ? this.fin.leaveAt : 0) - t)),
       pr: this.teamFlow ? Math.round(this.teamFlow.max / (this.base.routeLen || 1) * 100) : 0, half: this.half, vs: this.room.vsScore || [0, 0], sq: this.room.vsSurvSquad || 0,
       state: this.state, int: Math.round(d.teamIntensity() * 100),
@@ -1147,9 +1277,21 @@ export class Outbreak {
   }
 }
 
+/** The horde, packed: 14 bytes each, base64. 200 infected cost under 4 KB instead of 10 KB of JSON. client/outbreak.js unpacks it.
+ *  id u24, kind/state u8, x y z i16 (cm), yaw u8, health and rage (or boosts, for a common) u8, victim u16 + flag */
+export function packEnts(list) {
+  const b = Buffer.alloc(list.length * 14); let o = 0; const cm = (v) => Math.max(-32768, Math.min(32767, Math.round(v * 100)));
+  for (const e of list) {
+    b.writeUIntLE(e.id & 0xffffff, o, 3); b[o + 3] = KIND_IDS.indexOf(e.v || e.k) << 4 | stCode(e); b.writeInt16LE(cm(e.x), o + 4); b.writeInt16LE(cm(e.y), o + 6); b.writeInt16LE(cm(e.z), o + 8);
+    let a = e.yaw % (Math.PI * 2); if (a < 0) a += Math.PI * 2; b[o + 10] = Math.round(a / (Math.PI * 2) * 256) & 255;
+    b[o + 11] = Math.max(0, Math.min(9, Math.round(e.hp / e.maxHp * 9))) << 4 | (e.k === 'weeper' ? Math.round(e.rage * 9) : (e.dm > 1 ? 1 : 0) | (e.sm > 1 ? 2 : 0)); b.writeUInt16LE(e.pinV ? e.pinV.id : 0, o + 12); o += 14;
+  }
+  return b.toString('base64');
+}
+
 function stCode(e) {
   switch (e.st) {
     case 'idle': return 0; case 'chase': return 1; case 'attack': return 2; case 'stun': return 3; case 'air': return 4; case 'pin': return 5;
-    case 'sit': return 6; case 'rage': return 7; case 'throw': return 8; case 'flee': return 9; case 'lie': return 10; case 'charge': return 11; case 'brace': return 12; default: return 1;
+    case 'sit': return 6; case 'rage': return 7; case 'throw': return 8; case 'flee': return 9; case 'lie': return 10; case 'charge': return 11; case 'brace': return 12; case 'climb': return 13; default: return 1;
   }
 }

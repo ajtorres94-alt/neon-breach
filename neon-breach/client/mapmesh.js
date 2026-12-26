@@ -289,6 +289,18 @@ export function buildMapMesh(map) {
   }
   const treeCache = new Map();
   const DECOR = {
+    /** The balcony under a window: railing, brackets, and a frame round the opening on both faces of the wall. */
+    balcony(d) {
+      const steel = [0.34, 0.33, 0.32], rusty = [0.42, 0.3, 0.22], cx = (d.x0 + d.x1) / 2, cz = (d.z0 + d.z1) / 2, wx = d.hx > cx ? 1 : -1, ex = wx > 0 ? d.x0 : d.x1, L = d.z1 - d.z0, D = d.x1 - d.x0;      // the walls between lanes run along z; ex: outer edge
+      for (const y of [0.5, 0.98]) { strip('metal', ex, d.y + y, cz, 0.045, 0.045, L, rusty); for (const z of [d.z0, d.z1]) strip('metal', cx, d.y + y, z, D, 0.045, 0.045, rusty); }
+      const n = Math.round(L / 0.16); for (let i = 0; i <= n; i++) strip('metal', ex, d.y + 0.49, d.z0 + L * i / n, 0.022, 0.98, 0.022, steel); for (const z of [d.z0, d.z1]) for (let i = 1; i < 9; i++) strip('metal', d.x0 + D * i / 9, d.y + 0.49, z, 0.022, 0.98, 0.022, steel);
+      for (const z of [d.z0 + 0.35, cz, d.z1 - 0.35]) { const a = Math.atan2(1.0, D * 0.8); strip('metal', cx + wx * D * 0.12, d.y - 0.55, z, Math.hypot(1.0, D * 0.8), 0.07, 0.07, steel, rotZ(a * wx)); strip('metal', cx, d.y - 0.22, z, D, 0.09, 0.07, steel); }
+      strip('metal', ex, d.y - 0.1, cz, 0.08, 0.2, L + 0.06, rusty);
+      for (const f of [-1, 1]) {
+        const x = d.hx + f * 0.53; for (const sd of [-1, 1]) strip('wood', x, d.y + d.h / 2, d.hz + sd * (d.w / 2 + 0.06), 0.09, d.h + 0.24, 0.14, [0.5, 0.44, 0.36]); strip('wood', x, d.y + d.h + 0.07, d.hz, 0.12, 0.16, d.w + 0.4, [0.5, 0.44, 0.36]); strip('concrete', x, d.y - 0.03, d.hz, 0.2, 0.1, d.w + 0.4, [0.8, 0.78, 0.74]);
+      }
+      for (let i = 0; i < 7; i++) { const u = hash(i, 5), side = i % 2 ? 1 : -1; strip('metal', d.hx, d.y + d.h - 0.12 - u * 0.12, d.hz + (i / 6 - 0.5) * d.w * 0.94, 0.015, 0.16 + u * 0.3, 0.12, [0.55, 0.62, 0.66], rotY(0.05 * side)); }                       // what is left of the glass
+    },
     tree(d) {
       const h = d.h || 5.2, s = d.s || 1, x = d.x, z = d.z, r = hash(x, z), pine = d.type === 'pine';
       const variant = Math.floor(r * 4), key = (pine ? 'pine' : 'oak') + variant;

@@ -1,7 +1,7 @@
 // The Rammer, the Crawler and steering a common while waiting: each rule checked directly on simulated time.
 let fake = 1.8e12, a0 = 4242; Date.now = () => fake;
 Math.random = () => { a0 = (a0 + 0x6D2B79F5) | 0; let t = Math.imul(a0 ^ (a0 >>> 15), 1 | a0); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) / 4294967296; };
-const { Room } = await import('../server/room.js'); const { INF, BODY, KIND_IDS } = await import('../shared/outbreak.js'); const { hitBox } = await import('../shared/physics.js');
+const { Room } = await import('../server/room.js'); const { INF, BODY, KIND_IDS, unpackEnts } = await import('../shared/outbreak.js'); const { hitBox } = await import('../shared/physics.js');
 let fails = 0; const ok = (c, m) => { console.log(`  ${c ? '✓' : '✗'} ${m}`); if (!c) fails++; };
 function make(n = 0) {
   const r = new Room('SP' + n, { settings: { map: 'blackout', mode: 'versus' } }); clearInterval(r.interval); const got = [];
@@ -35,7 +35,7 @@ for (const who of ['ai', 'player']) {
 console.log('Crawler');
 { const { r, ob, me, tick, V } = make(3), L = lane(ob), [v, m, ...rest] = V, at = (d) => [L.n.x + L.ux * d, L.n.z + L.uz * d]; for (const p of rest) put(p, ob.base.spawns.t0[0].x, ob.base.spawns.t0[0].z);
   ob.now = fake / 1000; const C = ob.spawnInfected('crawler', { x: at(6)[0], y: 0, z: at(6)[1], i: L.n.i }, { lie: true }); put(v, ...at(1)); put(m, ...at(0));
-  const p0 = [C.x, C.z]; tick(3); ok(C.st === 'lie' && C.x === p0[0] && C.z === p0[1], 'lies perfectly still while a survivor stands 5 m away'); ok(ob.snapshot(ob.now, true).z[0][6] === 10, 'the client is told it is lying');
+  const p0 = [C.x, C.z]; tick(3); ok(C.st === 'lie' && C.x === p0[0] && C.z === p0[1], 'lies perfectly still while a survivor stands 5 m away'); ok(unpackEnts(ob.snapshot(ob.now, true).z)[0][6] === 10, 'the client is told it is lying');
   put(v, ...at(4.6)); tick(0.1); ok(v.pinBy === C && C.pinMode === 'grab', 'grabs a survivor who walks past'); const hold = [v.x, v.z]; tick(2); ok(v.x === hold[0] && v.z === hold[1] && v.hp < 100, 'holds them on the spot and hurts them'); ok(!ob.acceptInput(v), 'the victim cannot walk away');
   put(m, C.x - L.ux * 1.4, C.z - L.uz * 1.4); m.yaw = Math.atan2(-L.ux, -L.uz); m.lastShove = 0; ob.shove(m); ok(!v.pinBy, 'a teammate can shove it off');
   Object.assign(me, { cls: 'crawler', alive: true, ghost: false, hp: 200, x: at(9)[0], y: 0, z: at(9)[1], abAt: 0 }); ob.ents.length = 0; put(v, ...at(3)); put(m, ...at(2)); tick(1); ok(me.lying && ob.playerExtra(me, ob.now).li === 1, 'a player who keeps still plays dead'); me.x += L.ux * -0.5; me.z += L.uz * -0.5; tick(0.1); ok(!me.lying, 'and gets up when they move');

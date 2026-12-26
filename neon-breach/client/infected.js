@@ -122,7 +122,7 @@ export function drawInfectedOld(R, e, t, o = {}) {
 
 /** A body on the ground (kind code k, seed, yaw) that sinks away after a while. */
 export function drawCorpse(R, c, t) {
-  return drawInfectedBody(R, { k: c.k, rx: c.x, ry: c.y, rz: c.z, ra: c.yaw, st: 0, walk: 0, speed: 0, seed: c.seed }, t, { corpse: { t0: c.t0, hs: c.hs, fire: c.fire } });
+  return drawInfectedBody(R, { k: c.k, rx: c.x, ry: c.y, rz: c.z, ra: c.yaw, st: 0, walk: 0, speed: 0, seed: c.seed, pc: c.pc ||= {} }, t, { batch: true, corpse: { t0: c.t0, hs: c.hs, fire: c.fire } });
 }
 export function drawCorpseOld(R, c, t) {
   const age = t - c.t0, L = LOOK[c.k] || LOOK.common, sc = L.h / 1.74, sink = age > 9 ? (age - 9) * 0.25 : 0, fall = clamp(age / 0.45, 0, 1);
@@ -196,6 +196,19 @@ export function drawDyn(R, d, t) {
     const n = Math.round(h / 0.16);
     for (let i = 0; i < n; i++) R.rbox(cx, b.y0 + (i + 0.5) * h / n, cz, alongX ? w : dd * 0.6, h / n * 0.86, alongX ? dd * 0.6 : dd, 0, 0, i % 2 ? [0.4, 0.42, 0.45] : [0.32, 0.34, 0.37], 0.01, 0, 1, 0.5);
     for (let i = 0; i < 6; i++) { const f = i / 5 - 0.5; R.rbox(cx + (alongX ? f * w * 0.9 : 0), b.y0 + 0.25, cz + (alongX ? 0 : f * dd * 0.9), 0.3, 0.08, 0.3, 0, 0, i % 2 ? [0.95, 0.75, 0.1] : [0.08, 0.08, 0.08], 0.01); }
+  } else if (d.kind === 'safedoor') {
+    // two steel leaves; `open` 0..1 swings them into the safe room (`into` = +1 / -1 along the thin axis), `locked` lights the lock red and drops the bar
+    const k = d.open || 0, W2 = w / 2, half = alongX ? w / 2 : dd / 2, red = [0.42, 0.07, 0.05], steel = [0.3, 0.31, 0.33], into = d.into || 1;
+    for (const s of [-1, 1]) {
+      const a = k * 1.75 * -s * into * (alongX ? 1 : -1), hx = alongX ? cx + s * half : cx, hz = alongX ? cz : cz + s * half, base = alongX ? 0 : Math.PI / 2, yaw = base + a, c = Math.cos(yaw), sn = Math.sin(yaw), dir = alongX ? -s : s;          // hinge on the outer edge
+      const at = (u, y, v) => [hx + c * u * dir + sn * v, b.y0 + y, hz - sn * u * dir + c * v], bx = (u, y, v, sx, sy, sz, col, r = 0.015, sp = 0.35) => { const q = at(u, y, v); R.rbox(q[0], q[1], q[2], sx, sy, sz, yaw, 0, col, r, 0, 1, sp); };
+      R.texture('metal', 1); bx(half / 2, h / 2, 0, half - 0.03, h - 0.04, 0.09, red); R.texture('plain');
+      for (const y of [0.12, h / 2 - 0.1, h - 0.14]) bx(half / 2, y, 0, half - 0.03, 0.12, 0.13, steel); for (const u of [0.07, half - 0.09]) bx(u, h / 2, 0, 0.12, h - 0.06, 0.13, steel);
+      bx(half / 2, h * 0.74, 0, half * 0.5, 0.3, 0.115, [0.03, 0.035, 0.04], 0.01, 1); for (let i = 0; i < 4; i++) bx(half * (0.32 + i * 0.12), h * 0.74, 0, 0.022, 0.32, 0.135, steel, 0.008);                        // barred window
+      for (const y of [0.35, h - 0.4]) bx(0.02, y, 0, 0.07, 0.2, 0.17, [0.2, 0.2, 0.22], 0.03); for (const v of [-0.1, 0.1]) bx(half - 0.16, h * 0.42, v, 0.035, 0.26, 0.035, [0.6, 0.6, 0.58], 0.015, 1);
+      for (const v of [-0.075, 0.075]) { const q = at(half - 0.16, h * 0.58, v); R.sphere(q[0], q[1], q[2], 0.032, 0.032, 0.02, d.locked ? [1, 0.1, 0.06] : [0.15, 1, 0.3], 1); }
+    }
+    if (d.locked && k < 0.05) R.rbox(cx + (alongX ? 0 : into * 0.13), b.y0 + h * 0.5, cz + (alongX ? into * 0.13 : 0), alongX ? w * 0.72 : 0.06, 0.1, alongX ? 0.06 : dd * 0.72, 0, 0, [0.62, 0.5, 0.12], 0.02, 0, 1, 0.6);
   } else if (d.kind === 'closet') {
     R.rbox(cx, b.y0 + h / 2, cz, alongX ? w : dd, h, alongX ? dd : dd, 0, 0, [0.38, 0.27, 0.17], 0.02, 0, 1, 0.1);
     const kx = cx + (alongX ? w * 0.35 : 0), kz = cz + (alongX ? 0 : dd * 0.35);
@@ -217,15 +230,25 @@ export function drawPanel(R, p, kind, on, t) {
 }
 
 /** First-person infected claws (Versus). swing: 0..1 */
-export function drawClaws(R, cls, t, swing, sp) {
-  const L = LOOK[cls] || LOOK.common, skin = L.skin || [0.55, 0.58, 0.5], big = cls === 'brute' ? 2.2 : 1;
+export function drawClaws(R, cls, t, swing, sp, lead = 1) {
+  const L = LOOK[cls] || LOOK.common, skin = (L.skin || [0.55, 0.58, 0.5]).map(v => v * 0.62), big = cls === 'brute' ? 1.75 : cls === 'rammer' || cls === 'bloater' ? 1.3 : 1, dark = skin.map(v => v * 0.55), nail = cls === 'weeper' ? [0.9, 0.9, 0.85] : [0.16, 0.12, 0.09], sleeve = cls === 'lurker' ? L.hood : cls === 'tether' || cls === 'spitter' || cls === 'bloater' ? L.shirt : null;
   for (const side of [-1, 1]) {
-    const sw = side > 0 ? swing : swing * 0.4, bob = Math.sin(t * 8) * 0.01 * sp;
-    const hx = side * (0.2 + 0.04 * big) - side * sw * 0.16, hy = -0.17 + sw * 0.1 + bob, hz = -0.5 - sw * 0.22;
-    R.texture('skin', 1);
-    R.limb(side * 0.3 * big, -0.42, -0.2, hx, hy, hz, 0.045 * big, skin);
-    R.texture('plain');
-    R.sphere(hx, hy, hz - 0.03, 0.05 * big, 0.04 * big, 0.06 * big, skin);
-    for (let f = -1; f <= 1; f++) R.limb(hx + f * 0.022 * big, hy + 0.01, hz - 0.05 * big, hx + f * 0.03 * big, hy + 0.03, hz - 0.13 * big, 0.009 * big, cls === 'weeper' ? [0.9, 0.9, 0.85] : [0.35, 0.3, 0.25]);
+    // each arm runs from an elbow below the picture to a hand in front; a swipe goes up and across, the arms take turns
+    const sw = Math.max(0, Math.min(1, swing * (side === lead ? 1.1 : 0.28))), bob = Math.sin(t * 8 + side) * 0.012 * sp, br = Math.sin(t * 1.6 + side) * 0.006;
+    const el = [side * (0.34 + 0.06 * (big - 1)) - side * sw * 0.05, -0.5 + sw * 0.08, -0.22], h = [side * (0.2 + 0.05 * (big - 1)) - side * sw * 0.27, -0.17 + sw * 0.13 + bob + br, -0.52 - sw * 0.2];
+    const d = [h[0] - el[0], h[1] - el[1], h[2] - el[2]], l = Math.hypot(...d), u = d.map(v => v / l), at = (k) => [el[0] + d[0] * k, el[1] + d[1] * k, el[2] + d[2] * k], w = at(1);
+    R.texture('skin', 1); { const m = at(0.45), e0 = at(-0.6); R.tube(e0[0], e0[1], e0[2], m[0], m[1], m[2], 0.062 * big, 0.052 * big, skin, 0); R.tube(m[0], m[1], m[2], w[0], w[1], w[2], 0.052 * big, 0.031 * big, skin, 0); R.sphere(m[0], m[1], m[2], 0.052 * big, 0.052 * big, 0.052 * big, skin); }
+    if (sleeve) { const e0 = at(-0.6), m = at(0.55); R.texture('fabric', 2); R.tube(e0[0], e0[1], e0[2], m[0], m[1], m[2], 0.078 * big, 0.064 * big, sleeve, 0); R.texture('skin', 1); }
+    // a flat palm facing away and long fingers reaching up and forward, hooked at the tips; they close as the swipe lands
+    const curl = sw, cw = (v) => Math.hypot(...v) || 1, F = [-side * (0.12 + sw * 0.5), 0.5 - sw * 0.62, -1], fl = cw(F), f3 = F.map(v => v / fl), X = [-f3[2], 0, f3[0]], xl = cw(X), x3 = X.map(v => v / xl), n3 = [x3[1] * f3[2] - x3[2] * f3[1], x3[2] * f3[0] - x3[0] * f3[2], x3[0] * f3[1] - x3[1] * f3[0]];
+    const P = (x, n, f) => [w[0] + (x3[0] * x + n3[0] * n + f3[0] * f) * big, w[1] + (x3[1] * x + n3[1] * n + f3[1] * f) * big, w[2] + (x3[2] * x + n3[2] * n + f3[2] * f) * big];
+    R.sphere(...w, 0.031 * big, 0.031 * big, 0.031 * big, skin);
+    for (let k = 0; k < 4; k++) { const x = (k - 1.5) * 0.0185; R.tube(...P(x * 0.55, 0, -0.008), ...P(x, 0, 0.078), 0.017 * big, 0.0135 * big, skin, 0); R.sphere(...P(x, 0.002, 0.08), 0.0142 * big, 0.0142 * big, 0.0142 * big, k % 2 ? skin : dark); }
+    for (let f = 0; f < 5; f++) {
+      const th = f === 4, x0 = th ? -side * 0.03 : (f - 1.5) * 0.0195, sp0 = th ? -side * 0.95 : (f - 1.5) * 0.17, ln = th ? 0.8 : [0.88, 1, 0.96, 0.78][f], j = [P(x0, 0, th ? 0.02 : 0.08)]; let x = x0, n = 0, z = th ? 0.02 : 0.08, bend = 0.05 + curl * 0.35;
+      for (const l2 of [0.047, 0.036, 0.034]) { bend += -0.42 - curl * 0.28; x += Math.sin(sp0) * l2 * ln * Math.cos(bend); n += Math.sin(bend) * l2 * ln; z += Math.cos(sp0) * l2 * ln * Math.cos(bend); j.push(P(x, n, z)); }
+      const r = (th ? 1.12 : 1) * big; R.tube(...j[0], ...j[1], 0.0122 * r, 0.0102 * r, skin, 0); R.sphere(...j[1], 0.0112 * r, 0.0112 * r, 0.0112 * r, dark); R.tube(...j[1], ...j[2], 0.0102 * r, 0.0086 * r, skin, 0); R.sphere(...j[2], 0.0092 * r, 0.0092 * r, 0.0092 * r, dark); R.tube(...j[2], ...j[3], 0.0082 * r, 0.0018 * r, nail, 0, 0);
+    }
+    R.texture('plain'); const s = at(0.86); R.sphere(s[0], s[1] + 0.012 * big, s[2], 0.034 * big, 0.022 * big, 0.05 * big, BLOOD, 0, 1, 0.6);
   }
 }

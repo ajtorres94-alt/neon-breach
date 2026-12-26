@@ -6,7 +6,7 @@
 // .m.webp masks (R = how much the per-zombie tint applies, G = wet/shiny, B = glows).
 
 const BONES = 17, PEL = 0, SPI = 1, CHE = 2, NEC = 3, HEA = 4, ARM = [[5, 6, 7], [8, 9, 10]], LEG = [[11, 12, 13], [14, 15, 16]];
-const KINDS = { common: ['common_a', 'common_b', 'common_c', 'common_d'], lurker: ['lurker'], tether: ['tether'], bloater: ['bloater'], spitter: ['spitter'], brute: ['brute'], weeper: ['weeper'], rammer: ['rammer'], crawler: ['crawler'] };
+const KINDS = { common: ['common_a', 'common_b', 'common_c', 'common_d'], lurker: ['lurker'], tether: ['tether'], bloater: ['bloater'], spitter: ['spitter'], brute: ['brute'], weeper: ['weeper'], rammer: ['rammer'], crawler: ['crawler'], clown: ['clown'], cop: ['cop'], coach: ['coach'] };
 
 // ---------------------------------------------------------------- small vector / matrix kit (3x3 column-major)
 const sub = (a, b) => [a[0] - b[0], a[1] - b[1], a[2] - b[2]], add = (a, b, k = 1) => [a[0] + b[0] * k, a[1] + b[1] * k, a[2] + b[2] * k];
@@ -43,9 +43,9 @@ const pinned = (e) => !!e.pin;
 export function pose(J, e, t, o = {}) {
   const K = GAIT[e.k] || GAIT.common, idx = Math.floor((e.seed || 0.5) * 9973), S = 0.96 + zh(idx) * 0.08, st = e.st, yaw = e.ra;
   const fwd = [-Math.sin(yaw), 0, -Math.cos(yaw)], right = [Math.cos(yaw), 0, -Math.sin(yaw)], up = [0, 1, 0], L = (n, m) => len(sub(J[n], J[m])) * S;
-  const run = st === 1 || st === 7 || st === 9, amp = Math.min(1.15, (e.speed || 0) / 5.5), ph = (e.walk || 0) * (2.4 + zh(idx + 7) * 0.7);
+  const run = st === 1 || st === 7 || st === 9, amp = Math.min(1.15, (e.speed || 0) / 5.5), ph = st === 13 ? t * 10 + idx : (e.walk || 0) * (2.4 + zh(idx + 7) * 0.7);
   const atk = e.atk == null ? 9 : e.atk, swing = st === 2 ? 0.55 + 0.45 * Math.sin(t * 8 + idx) : atk < 0.45 ? Math.sin(atk / 0.45 * Math.PI) : 0;
-  const lurk = K.prowl && st < 3, sit = st === 6, air = st === 4, pin = st === 5, stun = st === 3, wind = st === 8, charge = st === 11, brace = st === 12, dead = st === 10, prone = K.prone && !dead && !o.corpse, body = o.corpse || (dead && { t0: t - 3 }), ankH = J.ftL[1] * S;
+  const lurk = K.prowl && st < 3, sit = st === 6, air = st === 4, pin = st === 5, stun = st === 3, wind = st === 8, charge = st === 11, brace = st === 12, clb = st === 13, dead = st === 10, prone = K.prone && !dead && !o.corpse, body = o.corpse || (dead && { t0: t - 3 }), ankH = J.ftL[1] * S;
   const legL = L('thL', 'caL') + L('caL', 'ftL'), standH = J.pelvis[1] * S, breath = Math.sin(t * 1.7 + idx) * 0.012;
   let hipH = standH * (0.975 - 0.02 * amp) + Math.abs(Math.sin(ph)) * 0.035 * amp, pit = -(K.hunch + amp * 0.2) + breath, sway = Math.sin(ph) * 0.045 * amp, roll = Math.sin(ph) * 0.05 * amp + (zh(idx + 5) - 0.5) * 0.14, twist = Math.sin(ph) * 0.16 * amp;
   if (lurk) { hipH = standH * 0.56; pit = -1.0 + breath; }
@@ -56,6 +56,7 @@ export function pose(J, e, t, o = {}) {
   if (charge) { pit = -0.85; hipH = standH * 0.9; twist = 0.35; roll = 0.12; }
   if (brace) { pit = -0.75; hipH = standH * 0.8; twist = 0.25; sway = Math.sin(t * 22) * 0.02; }
   if (prone) { hipH = 0.17 * S + Math.abs(Math.sin(ph)) * 0.03; pit = -1.38; sway = Math.sin(ph) * 0.06 * amp; roll = Math.sin(ph) * 0.22 * amp; twist = Math.sin(ph) * 0.2 * amp; }
+  if (clb) { pit = -0.16; hipH = standH * 0.86; sway = Math.sin(ph) * 0.05; roll = Math.sin(ph) * 0.1; twist = Math.sin(ph) * 0.18; }
   let sink = 0, lie = 0, face = 1;
   if (body) { const age = t - body.t0; lie = Math.min(1, age / 0.5); lie = lie * lie * (3 - 2 * lie); face = zh(idx + 3) < 0.5 ? 1 : -1; const depth = Math.abs(J.chest[2] - J.pelvis[2]) + (K.wide ? 0.24 : 0.13); hipH = mix(standH * 0.97, depth * S, lie); pit = face * 1.53 * lie; roll = (zh(idx + 6) - 0.5) * 0.3 * lie; twist = 0; sway = 0; if (dead) roll += Math.sin(t * 1.3 + idx) > 0.985 ? 0.03 * Math.sin(t * 30) : 0; sink = age > 9 ? (age - 9) * 0.22 : 0; }
   const floor = e.ry - sink, R = new Array(BONES), T = new Array(BONES);                      // R = world rotation of each bone, T = where its rest joint goes
@@ -84,6 +85,7 @@ export function pose(J, e, t, o = {}) {
     else if (sit) { ank = at(0.13, 0.3 * standH, 0); hint = add([0, 1, 0], right, s * 0.25); }
     else if (air) { ank = add(add(T[PEL], fwd, -0.5 * standH), right, s * 0.15); ank[1] -= 0.3 * standH; toe = -1.1; }
     else if (lurk || (pin && K.prowl)) { ank = at(0.24 * S, (0.02 + stp * 0.34 * amp) * S, lift); hint = add(add(fwd, right, s * 0.8), up, 0.3); toe = -lift * 2; }
+    else if (clb) { const k = Math.max(0, stp); ank = at(0.15 * S, 0.1, 0.02 + k * 0.42 * standH); hint = add(add(fwd, right, s * 0.7), up, 0.2); toe = 0.5; }                 // up a wall: knees out, one foot over the other
     else { const stride = (run ? 0.46 : 0.24) * standH * 1.05, idle = amp < 0.2 ? (zh(idx + 12) - 0.5) * 0.24 * s : 0; ank = at((K.wide || 0.1) * S, stp * stride * Math.min(1, amp) + idle - 0.03, lift + Math.max(0, -stp) * 0.07 * amp); toe = -Math.max(0, -stp) * 0.75 * amp + Math.max(0, stp) * 0.28 * amp; }
     const footR = body || prone ? mul(R[PEL], ypr(-s * 0.35, -0.55 * (prone ? 1 : lie))) : ypr(fy, toe);
     limb(LEG[i], hip, ['th' + sd, 'ca' + sd, 'ft' + sd], ank, hint, L('th' + sd, 'ca' + sd), L('ca' + sd, 'ft' + sd), [0, 0, -1], footR);
@@ -103,6 +105,7 @@ export function pose(J, e, t, o = {}) {
     else if (pin && K.prowl) { const sl = Math.sin(t * 15 + i * 2); hand = want(0.55 + sl * 0.22, -0.55 + sl * 0.1, 0.05); }
     else if (stun) { hand = want(0.15, 0.42, 0.62); hint = [0, -1, 0]; }
     else if (lurk) hand = amp < 0.15 ? want(0.42, -0.78, 0.14) : want(0.45 - Math.sin(ph + (i ? Math.PI : 0)) * 0.42 * amp, -0.72 + Math.max(0, bob) * 0.16, 0.16);
+    else if (clb) { hand = want(0.34, 0.42 + bob * 0.42, 0.02); hint = add(right.map(v => v * s), [0, -0.6, 0]); }
     else if (run) hand = want(0.72 + reach * 0.14 + swing * 0.12, -0.12 - reach * 0.26 + bob * 0.09 * amp + swing * 0.3 * (s > 0 ? 1 : 0.5), out * 0.7 - swing * 0.2);          // sprinting: arms out, grabbing
     else hand = want(0.22 + reach * 0.3 * (s > 0 ? 1 : 0.5) + swing * 0.55 + bob * 0.18 * amp, -0.86 + reach * 0.25 + swing * 0.7, out + 0.05 - swing * 0.25);
     const q = ik(sh, hand, l1, l2, hint), fr = frame(sub(q.end, q.mid), q.bend), rest = frame(sub(J['ha' + sd], J['la' + sd]), [0, 0, 1]);
@@ -164,11 +167,16 @@ void main(){
   vWorld = w.xyz; vUV = aT; vLP = uLightVP * w; vCol = uTints[int(aP.w * 65535.0 + 0.5)]; vR0 = r0.xyz; vR1 = r1.xyz; vR2 = r2.xyz;
   gl_Position = uVP * w;
 }`;
+/** The crowd version: everything a figure needs sits in one row of a float texture, so one draw call covers every figure that shares a mesh. Texels 0-50 bones, 51-55 tints, 56 (burn, glow). */
+const ROW = 64, MAXN = 320, VSI = VS.replace(`uniform vec4 uB[${BONES * 3}]; uniform vec4 uQ; uniform vec3 uTints[5];`, `attribute float aI; uniform sampler2D uCrowd; uniform vec4 uQ; varying vec3 vBurn;
+vec4 tx(float c) { return texture2DLod(uCrowd, vec2((c + 0.5) / ${ROW}.0, (aI + 0.5) / ${MAXN}.0), 0.0); }`)
+  .replace('int b = int(', 'float b = floor(').replace('+ 0.5) * 3;', '+ 0.5) * 3.0;').replace('uB[b] * w', 'tx(b) * w').replace('uB[b + 1] * w', 'tx(b + 1.0) * w').replace('uB[b + 2] * w', 'tx(b + 2.0) * w').replace('vCol = uTints[int(aP.w * 65535.0 + 0.5)];', 'vCol = tx(51.0 + floor(aP.w * 65535.0 + 0.5)).xyz; vBurn = tx(56.0).xyz;');
+const crowdFS = (fs) => fs.replace('uniform vec3 uBurn;', 'varying vec3 vBurn;').replace(/uBurn/g, 'vBurn');
 /** Turn the world fragment shader into the character one (same lights, fog and tone-mapping). */
 export function skinFS(fs) {
   const swap = (s, a, b) => { if (!s.includes(a)) throw new Error('models.js: shader changed, missing ' + a); return s.replace(a, b); };
   fs = swap(fs, 'varying vec3 vNor;', 'varying vec3 vR0; varying vec3 vR1; varying vec3 vR2; uniform sampler2D uNrm; uniform sampler2D uMsk; uniform vec3 uBurn;');
-  fs = swap(fs, 'vec3 n = normalize(vNor);', 'vec3 tn = texture2D(uNrm, vUV).xyz * 2.0 - 1.0, mk = texture2D(uMsk, vUV).rgb; vec3 n = normalize(vec3(dot(vR0, tn), dot(vR1, tn), dot(vR2, tn))); float uSpecM = mk.g * 0.85; float uEmitM = max(uEmit, mk.b * uBurn.y);');
+  fs = swap(fs, 'vec3 n = normalize(vNor);', 'vec3 tn = texture2D(uNrm, vUV).xyz * 2.0 - 1.0, mk = texture2D(uMsk, vUV).rgb; vec3 n = normalize(vec3(dot(vR0, tn), dot(vR1, tn), dot(vR2, tn))); float uSpecM = mk.g * 0.85; float uEmitM = max(max(uEmit, uBurn.z), mk.b * uBurn.y);');
   fs = swap(fs, 'texture2D(uTex, vUV).rgb * mix(vCol, uTint, uUseTint);', 'texture2D(uTex, vUV).rgb * mix(vec3(1.0), vCol, mk.r) * uBurn.x;');
   const i = fs.indexOf('void main(){\n  if (uOutlineOn'); if (i < 0) throw new Error('models.js: shader main moved');
   return fs.slice(0, i) + fs.slice(i).replace(/uSpec\b/g, 'uSpecM').replace(/uEmit\)/g, 'uEmitM)').replace('max(uEmitM,', 'max(uEmit,');
@@ -180,7 +188,7 @@ const Z = {
   pants: [[0.15, 0.17, 0.22], [0.25, 0.22, 0.18], [0.12, 0.12, 0.12], [0.3, 0.28, 0.22], [0.2, 0.25, 0.32], [0.35, 0.32, 0.26]],
   hair: [[0.12, 0.1, 0.08], [0.3, 0.2, 0.11], [0.42, 0.39, 0.36], [0.07, 0.06, 0.06], [0.5, 0.38, 0.2]],
 };
-const DRESS = { lurker: { pants: [0.16, 0.16, 0.19] }, tether: { shirt: [0.34, 0.36, 0.3], pants: [0.2, 0.22, 0.2] }, bloater: { shirt: [0.72, 0.68, 0.56], pants: [0.2, 0.23, 0.3] }, spitter: { hair: [0.09, 0.09, 0.07], shirt: [0.27, 0.24, 0.3], pants: [0.14, 0.14, 0.13] }, brute: { pants: [0.2, 0.19, 0.18] }, rammer: { shirt: [0.6, 0.27, 0.07], pants: [0.17, 0.18, 0.2] }, weeper: { shirt: [0.8, 0.78, 0.74], hair: [0.86, 0.85, 0.8] } };
+const DRESS = { lurker: { pants: [0.16, 0.16, 0.19] }, tether: { shirt: [0.34, 0.36, 0.3], pants: [0.2, 0.22, 0.2] }, bloater: { shirt: [0.72, 0.68, 0.56], pants: [0.2, 0.23, 0.3] }, spitter: { hair: [0.09, 0.09, 0.07], shirt: [0.27, 0.24, 0.3], pants: [0.14, 0.14, 0.13] }, brute: { pants: [0.2, 0.19, 0.18] }, clown: { shirt: [0.86, 0.72, 0.2], pants: [0.3, 0.12, 0.42] }, cop: { shirt: [0.16, 0.24, 0.42], pants: [0.06, 0.075, 0.13], hair: [0.1, 0.08, 0.06] }, coach: { shirt: [0.62, 0.1, 0.08], pants: [0.42, 0.4, 0.36], hair: [0.42, 0.39, 0.36] }, rammer: { shirt: [0.6, 0.27, 0.07], pants: [0.17, 0.18, 0.2] }, weeper: { shirt: [0.8, 0.78, 0.74], hair: [0.86, 0.85, 0.8] } };
 
 const ONE = [1, 1, 1];
 
@@ -189,6 +197,13 @@ export function createModels(r) {
   const { gl } = r, set = {}; let prog = null, dead = false, index = null, tint = new Float32Array(15);
   const fail = (e) => { if (!dead) console.warn('character models off, using the simple bodies: ' + (e && e.message || e)); dead = true; };
   try { if (gl.getParameter(gl.MAX_VERTEX_UNIFORM_VECTORS) < 80) throw new Error('too few shader uniforms'); prog = r.program(VS, skinFS(r.FS), ['aP', 'aT', 'aJ', 'aW']); } catch (e) { fail(e); }
+  // the crowd: one float texture, one instance attribute. Without WebGL2 (or float textures) every figure is drawn on its own, as before.
+  let crowd = null; const data = new Float32Array(ROW * 4 * MAXN), queue = new Map(); let rows = 0;
+  if (prog && gl.texStorage2D && gl.getParameter(gl.MAX_VERTEX_TEXTURE_IMAGE_UNITS) > 5) try {
+    const p = r.program(VSI, crowdFS(skinFS(r.FS)), ['aP', 'aT', 'aJ', 'aW', 'aI']), t = gl.createTexture(), ib = gl.createBuffer();
+    gl.activeTexture(gl.TEXTURE5); gl.bindTexture(gl.TEXTURE_2D, t); gl.texStorage2D(gl.TEXTURE_2D, 1, gl.RGBA32F, ROW, MAXN); for (const [a, b] of [[gl.TEXTURE_MIN_FILTER, gl.NEAREST], [gl.TEXTURE_MAG_FILTER, gl.NEAREST], [gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE], [gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE]]) gl.texParameteri(gl.TEXTURE_2D, a, b); gl.activeTexture(gl.TEXTURE0);
+    gl.bindBuffer(gl.ARRAY_BUFFER, ib); gl.bufferData(gl.ARRAY_BUFFER, MAXN * 4, gl.DYNAMIC_DRAW); if (gl.getError()) throw new Error('float texture refused'); crowd = { p, t, ib };
+  } catch (e) { console.warn('drawing the horde one by one: ' + (e && e.message || e)); }
   const tex = (url, unit) => new Promise((ok, no) => {
     const im = new Image(); im.onerror = () => no(new Error('missing ' + url));
     im.onload = () => { const t = gl.createTexture(); gl.activeTexture(gl.TEXTURE0 + unit); gl.bindTexture(gl.TEXTURE_2D, t); gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGB, gl.RGB, gl.UNSIGNED_BYTE, im); gl.generateMipmap(gl.TEXTURE_2D);
@@ -218,23 +233,49 @@ export function createModels(r) {
     if (dead || !index) return null;
     const idx = Math.floor((e.seed || 0.5) * 9973), list = KINDS[e.k] || KINDS.common, m = set[list[(idx >> 2) % list.length]];
     if (!m || !m.ready) return null;
-    const p = pose(m.J, e, t, o), D = DRESS[e.k] || {}, pick = (a, k) => a[k % a.length];
-    submit(m, p.B, [e.rx, e.ry, e.rz], [D.skin || (e.k === 'common' ? pick(Z.skin, idx) : [1, 1, 1]), D.shirt || pick(Z.shirt, idx >> 3), D.pants || pick(Z.pants, idx >> 5), D.hair || pick(Z.hair, idx >> 4), [1, 1, 1]],
-      o.corpse && o.corpse.fire ? 0.2 : 0.8, o.corpse ? 0.15 : e.k === 'weeper' && e.st === 6 ? 0.2 : 1, o.ghost ? 0.35 : 1);
+    // a figure far away is posed less often and carried along in between; a corpse that has settled is never posed again
+    const pc = e.pc, cam = r.state.cam; let p;
+    if (pc && pc.p && pc.st === e.st && pc.m === m && --pc.n > 0) { p = pc.p; const d = [e.rx - pc.x, e.ry - pc.y, e.rz - pc.z]; if (d[0] || d[1] || d[2]) { for (let b = 0; b < BONES; b++) for (let k = 0; k < 3; k++) p.B[b * 12 + k * 4 + 3] += d[k]; for (const v of [p.head, ...p.hands]) for (let k = 0; k < 3; k++) v[k] += d[k]; } }
+    else { p = pose(m.J, e, t, o); if (pc) { const d = Math.hypot(e.rx - cam[0], e.rz - cam[2]); pc.p = p; pc.st = e.st; pc.m = m; pc.n = o.corpse ? (t - o.corpse.t0 > 0.8 ? 1e9 : 1) : d > 34 ? 5 : d > 22 ? 4 : d > 13 ? 3 : d > 7 ? 2 : 1; } }
+    if (pc) { pc.x = e.rx; pc.y = e.ry; pc.z = e.rz; }
+    const D = DRESS[e.k] || {}, pick = (a, k) => a[k % a.length], T = [D.skin || (e.k === 'common' ? pick(Z.skin, idx) : [1, 1, 1]), D.shirt || pick(Z.shirt, idx >> 3), D.pants || pick(Z.pants, idx >> 5), D.hair || pick(Z.hair, idx >> 4), [1, 1, 1]];
+    submit(m, p.B, [e.rx, e.ry, e.rz], T, o.heat ? 1.6 : o.corpse && o.corpse.fire ? 0.2 : 0.8, o.corpse ? 0.15 : e.k === 'weeper' && e.st === 6 ? 0.2 : 1, o.ghost ? 0.35 : 1, !!o.batch, o.heat ? 0.75 : 0);
     return p;
+  }
+  const lodOf = (m, at) => { const cam = r.state.cam, dist = Math.hypot(at[0] - cam[0], at[1] - cam[1], at[2] - cam[2]), zoom = r.state.fov < 0.7 ? 2 : 1, k = rows > 40 ? 0.7 : 1; return m.lods[Math.min(m.lods.length - 1, dist > 24 * zoom * k ? 2 : dist > 11 * zoom * k ? 1 : 0)]; };
+  /** Draw everything queued with `batch`: one call per mesh and level of detail. */
+  function flush() {
+    if (!rows) return 0; const n = rows; rows = 0; const { p, t, ib } = crowd, U = p.u; let calls = 0;
+    gl.useProgram(p.p); r.common(U); gl.uniform1i(U.uNrm, 2); gl.uniform1i(U.uMsk, 3); gl.uniform1i(U.uCrowd, 5); gl.uniform1f(U.uAlpha, 1);
+    gl.activeTexture(gl.TEXTURE5); gl.bindTexture(gl.TEXTURE_2D, t); gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, ROW, n, gl.RGBA, gl.FLOAT, data);
+    const ids = new Float32Array(n); let at = 0; for (const q of queue.values()) { q.at = at; for (const i of q.rows) ids[at++] = i; } gl.bindBuffer(gl.ARRAY_BUFFER, ib); gl.bufferSubData(gl.ARRAY_BUFFER, 0, ids);
+    gl.enableVertexAttribArray(4); gl.vertexAttribDivisor(4, 1);
+    for (const q of queue.values()) {
+      gl.uniform4fv(U.uQ, q.m.q); gl.activeTexture(gl.TEXTURE2); gl.bindTexture(gl.TEXTURE_2D, q.m.n); gl.activeTexture(gl.TEXTURE3); gl.bindTexture(gl.TEXTURE_2D, q.m.k); gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, q.m.c);
+      attribs(q.l); gl.bindBuffer(gl.ARRAY_BUFFER, ib); gl.vertexAttribPointer(4, 1, gl.FLOAT, false, 4, q.at * 4);
+      gl.drawElementsInstanced(gl.TRIANGLES, q.l.n, gl.UNSIGNED_SHORT, 0, q.rows.length); r.state.tris += q.l.n / 3 * q.rows.length; calls++;
+    }
+    gl.vertexAttribDivisor(4, 0); gl.disableVertexAttribArray(4); queue.clear(); r.dirty(); return calls;
+  }
+  function attribs(l) {
+    gl.bindBuffer(gl.ARRAY_BUFFER, l.vb); for (let i = 0; i < 4; i++) gl.enableVertexAttribArray(i);
+    gl.vertexAttribPointer(0, 4, gl.UNSIGNED_SHORT, true, 20, 0); gl.vertexAttribPointer(1, 2, gl.UNSIGNED_SHORT, true, 20, 8); gl.vertexAttribPointer(2, 4, gl.UNSIGNED_BYTE, false, 20, 12); gl.vertexAttribPointer(3, 4, gl.UNSIGNED_BYTE, true, 20, 16);
+    gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, l.ib);
   }
   /** Rest joints of a survivor model, or null while it is loading. */
   const survivor = (name) => { const m = !dead && index && set['op_' + name.toLowerCase()]; return m && m.ready ? m.J : null; };
   function soldier(name, q, tc) { const m = set['op_' + name.toLowerCase()], p = poseSoldier(m.J, q); submit(m, p.B, q.hip, [ONE, ONE, ONE, ONE, tc], 0.95, 1, 1); return p; }
-  function submit(m, B, at, T, burn, glow, alpha) {
-    const cam = r.state.cam, dist = Math.hypot(at[0] - cam[0], at[1] - cam[1], at[2] - cam[2]), zoom = r.state.fov < 0.7 ? 2 : 1, l = m.lods[Math.min(m.lods.length - 1, dist > 24 * zoom ? 2 : dist > 11 * zoom ? 1 : 0)], U = prog.u;
+  function submit(m, B, at, T, burn, glow, alpha, batch, heat = 0) {
+    const l = lodOf(m, at), U = prog.u;
+    if (batch && crowd && alpha === 1 && rows < MAXN) {
+      const o = rows * ROW * 4; data.set(B, o); T.forEach((c, i) => data.set(c, o + (51 + i) * 4)); data[o + 224] = burn; data[o + 225] = glow; data[o + 226] = heat;
+      let q = queue.get(l); if (!q) queue.set(l, q = { m, l, rows: [] }); q.rows.push(rows++); return;
+    }
     T.forEach((c, i) => tint.set(c, i * 3));
     gl.useProgram(prog.p); r.common(U);                                                       // camera, sun, fog and dynamic lights, same as the world
-    gl.uniform4fv(U['uB[0]'], B); gl.uniform4fv(U.uQ, m.q); gl.uniform3fv(U['uTints[0]'], tint); gl.uniform1i(U.uNrm, 2); gl.uniform1i(U.uMsk, 3); gl.uniform3f(U.uBurn, burn, glow, 0); gl.uniform1f(U.uAlpha, alpha);
+    gl.uniform4fv(U['uB[0]'], B); gl.uniform4fv(U.uQ, m.q); gl.uniform3fv(U['uTints[0]'], tint); gl.uniform1i(U.uNrm, 2); gl.uniform1i(U.uMsk, 3); gl.uniform3f(U.uBurn, burn, glow, heat); gl.uniform1f(U.uAlpha, alpha);
     gl.activeTexture(gl.TEXTURE2); gl.bindTexture(gl.TEXTURE_2D, m.n); gl.activeTexture(gl.TEXTURE3); gl.bindTexture(gl.TEXTURE_2D, m.k); gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, m.c);
-    gl.bindBuffer(gl.ARRAY_BUFFER, l.vb); for (let i = 0; i < 4; i++) gl.enableVertexAttribArray(i);
-    gl.vertexAttribPointer(0, 4, gl.UNSIGNED_SHORT, true, 20, 0); gl.vertexAttribPointer(1, 2, gl.UNSIGNED_SHORT, true, 20, 8); gl.vertexAttribPointer(2, 4, gl.UNSIGNED_BYTE, false, 20, 12); gl.vertexAttribPointer(3, 4, gl.UNSIGNED_BYTE, true, 20, 16);
-    gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, l.ib); gl.drawElements(gl.TRIANGLES, l.n, gl.UNSIGNED_SHORT, 0); r.state.tris += l.n / 3; r.dirty();
+    attribs(l); gl.drawElements(gl.TRIANGLES, l.n, gl.UNSIGNED_SHORT, 0); r.state.tris += l.n / 3; r.dirty();
   }
-  return { draw, survivor, soldier, preload, get info() { return { off: dead, ready: Object.keys(set).filter(n => set[n].ready), failed: Object.keys(set).filter(n => set[n].failed) }; } };
+  return { draw, flush, survivor, soldier, preload, get info() { return { off: dead, crowd: !!crowd, ready: Object.keys(set).filter(n => set[n].ready), failed: Object.keys(set).filter(n => set[n].failed) }; } };
 }

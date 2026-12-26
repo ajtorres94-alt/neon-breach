@@ -90,6 +90,7 @@ def build_kit(S, parts, GEAR, v, W, J, eye, hs, fn):
     box((.05, .04, .012), (0, fb, v[(np.abs(y - fb) < .03) & (arm < .3), 2].min() - .03), (.3, .3, .3), one(0), r=.004, spec=.7)
 
     # ---- headgear, sized from the skull
+from mathutils import Vector
 def headgear(S, parts, GEAR, v, W, J, eye, hs, fn, solid=None):
     mod, co, setco, noise, BONES, OTHER = (fn[k] for k in ('mod', 'co', 'setco', 'noise', 'BONES', 'OTHER')); K = S['kit']; hat = K.get('hat'); hw = W[:, 4] > .6; hv = v[hw]; up = hv[hv[:, 1] > eye[1] + .03 * hs]; ear = np.abs(up[:, 0]) < 9
     c0 = np.array([0, eye[1] + .035 * hs, (up[:, 2].min() + up[:, 2].max()) / 2]); R = np.array([np.abs(up[up[:, 1] > eye[1] + .05 * hs, 0]).max(), up[:, 1].max() - c0[1], (up[:, 2].max() - up[:, 2].min()) / 2]); n = [0]
@@ -98,7 +99,7 @@ def headgear(S, parts, GEAR, v, W, J, eye, hs, fn, solid=None):
         for nm in BONES: o.vertex_groups.new(name=nm)
         if bevel: mod(o, 'BEVEL', width=bevel, segments=2)
         o.data.shade_smooth(); o['region'] = OTHER; parts[key] = o; GEAR[key] = dict(col=col) | g; return o
-    def finish(o): o.vertex_groups[4].add(list(range(len(o.data.vertices))), 1.0, 'REPLACE')
+    def finish(o, bone=4): o.vertex_groups[bone].add(list(range(len(o.data.vertices))), 1.0, 'REPLACE')
     def box(s, at, col, r=.006, rot=None, **g):
         bm = bmesh.new(); bmesh.ops.create_cube(bm, size=1); bmesh.ops.transform(bm, matrix=Matrix.Translation(at) @ (rot or Matrix()) @ Matrix.Diagonal((*s, 1)), verts=bm.verts); finish(add(bm, col, min(r, min(s) * .45), **g))
     def dome(off, rim, col, squash=2.0, **g):
@@ -143,6 +144,42 @@ def headgear(S, parts, GEAR, v, W, J, eye, hs, fn, solid=None):
         for i in range(5):
             for a in range(56): bm.faces.new((rows[i][a], rows[i][(a + 1) % 56], rows[i + 1][(a + 1) % 56], rows[i + 1][a]))
         o = add(bm, tuple(c * .8 for c in hc), key='fold', knit=True, tris=450); finish(o)
+    elif hat == 'police':                                                                      # peaked cap: band, flared crown, patent visor, badge
+        def ring(rows_, col, key, **g):
+            bm = bmesh.new(); rows = [[bm.verts.new((math.sin(a / 56 * math.tau) * (R[0] + off), eye[1] + (.05 * fr(a / 56 * math.tau) + .004 + h) * hs + tip * math.cos(a / 56 * math.tau), c0[2] - math.cos(a / 56 * math.tau) * (R[2] + off))) for a in range(56)] for off, h, tip in rows_]
+            for i in range(len(rows) - 1):
+                for a in range(56): bm.faces.new((rows[i][a], rows[i][(a + 1) % 56], rows[i + 1][(a + 1) % 56], rows[i + 1][a]))
+            bm.faces.new(rows[-1]); o = add(bm, col, key=key, **g); finish(o)
+        ring([(.004, -.012, 0), (.012, -.008, 0), (.013, .030, 0), (.006, .034, 0)], blk, 'band', spec=.15, tris=380); ring([(.010, .026, 0), (.036, .052, .004), (.042, .062, .008), (.034, .072, .010), (-.02, .078, .010), (-.06, .080, .008)], hc, 'hat', cloth=True, tris=620)
+        bm = bmesh.new(); rows = [[bm.verts.new((math.sin(t_) * (R[0] + .010 + e * max(0, math.cos(t_ * 1.15)) ** .6), eye[1] + (.05 * fr(t_) - .004) * hs - e * .55 - .2 * e * math.sin(t_) ** 2, c0[2] - math.cos(t_) * (R[2] + .010 + e * max(0, math.cos(t_ * 1.15)) ** .6))) for t_ in np.linspace(-1.25, 1.25, 32)] for e in np.linspace(0, .062, 6)]
+        [bm.faces.new((rows[i][a], rows[i][a + 1], rows[i + 1][a + 1], rows[i + 1][a])) for i in range(5) for a in range(31)]; o = add(bm, (.03, .03, .035), key='brim', spec=.9, tris=300); mod(o, 'SOLIDIFY', thickness=.004, offset=0); finish(o)
+        box((.034, .040, .008), (0, eye[1] + .098 * hs, front - .040), (.75, .6, .2), .004, Matrix.Rotation(-.25, 4, 'X'), spec=.9)
+    elif hat == 'wig':                                                                         # clown: curls round the sides and back, a red nose, a ruffled collar
+        rng = np.random.default_rng(5); bm = bmesh.new()
+        for i in range(150):
+            th = rng.uniform(.62, math.tau - .62); el = rng.uniform(-.35, .95); q = np.array([math.sin(th) * (R[0] + .030) * math.cos(el * .9), c0[1] + (R[1] + .028) * math.sin(el) - .012, c0[2] - math.cos(th) * (R[2] + .026) * math.cos(el * .9)]); side = abs(math.sin(th)); q[0] *= 1 + .28 * side * (el < .55)
+            bmesh.ops.create_icosphere(bm, subdivisions=2, radius=rng.uniform(.020, .034) * (1 + .35 * side), matrix=Matrix.Translation(q))
+        o = add(bm, hc, key='wig', strands=True, tris=1300); mod(o, 'REMESH', mode='VOXEL', voxel_size=.007); finish(o)
+        f = v[hw & (np.abs(v[:, 0]) < .012) & (v[:, 1] < eye[1]) & (v[:, 1] > eye[1] - .07 * hs)]; tip = f[np.argmin(f[:, 2])]; bm = bmesh.new(); bmesh.ops.create_uvsphere(bm, u_segments=28, v_segments=18, radius=.021 * hs, matrix=Matrix.Translation(tip + np.array([0, 0, -.004]))); finish(add(bm, (.75, .02, .02), key='nose', spec=.8, tris=260))
+    if K.get('ruff'):
+        bm = bmesh.new(); ny = J['neck'][1] - .012; nr = .066; rows = []
+        for i in range(9):
+            t = i / 8; rows.append([bm.verts.new((math.sin(th) * (nr + t * .085), ny - .030 * t + .018 * t * math.sin(th * 14) + .012 * math.sin(t * math.pi), J['neck'][2] + .008 - math.cos(th) * (nr + t * .085))) for th in np.linspace(0, math.tau, 141)[:-1]])
+        [bm.faces.new((rows[i][a], rows[i][(a + 1) % 140], rows[i + 1][(a + 1) % 140], rows[i + 1][a])) for i in range(8) for a in range(140)]; o = add(bm, K['ruff'], key='ruff', cloth=True, tris=900); mod(o, 'SOLIDIFY', thickness=.004, offset=0); finish(o, 2)
+    chest = lambda x, y: v[(np.abs(v[:, 0] - x) < .022) & (np.abs(v[:, 1] - y) < .022) & (W[:, 5:11].sum(1) < .3), 2].min()
+    if K.get('badge'):
+        y = J['chest'][1] + .06; x = -.075; bm = bmesh.new(); bmesh.ops.create_cone(bm, cap_ends=True, segments=7, radius1=.026, radius2=.020, depth=.007, matrix=Matrix.Translation((x, y, chest(x, y) - .020)) @ Matrix.Rotation(math.pi, 4, 'Y')); finish(add(bm, (.8, .64, .22), key='badge', spec=1.0, tris=60), 2)
+        for d in (-1, 1): box((.070, .010, .045), (d * .135, J['uaL'][1] + .030, J['uaL'][2] + .004), (.03, .035, .06), .003, Matrix.Rotation(-d * .32, 4, 'Z'), key=f'epaulette{d}', spec=.1); finish(parts[f'epaulette{d}'], 2); parts[f'epaulette{d}'].vertex_groups[4].remove(list(range(len(parts[f'epaulette{d}'].data.vertices))))
+        bm = bmesh.new(); y0 = J['pelvis'][1] + .045; b = v[(np.abs(v[:, 1] - y0) < .02) & (W[:, 5:11].sum(1) < .2)]; rx, rz, cz = np.abs(b[:, 0]).max() + .017, (b[:, 2].max() - b[:, 2].min()) / 2 + .017, (b[:, 2].max() + b[:, 2].min()) / 2; rows = [[bm.verts.new((math.sin(t_) * rx, y0 + h, cz - math.cos(t_) * rz)) for t_ in np.linspace(0, math.tau, 57)[:-1]] for h in (-.024, .024)]
+        [bm.faces.new((rows[0][a], rows[0][(a + 1) % 56], rows[1][(a + 1) % 56], rows[1][a])) for a in range(56)]; o = add(bm, (.035, .03, .03), key='belt', spec=.4, tris=240); mod(o, 'SOLIDIFY', thickness=.008, offset=1); finish(o, 0)
+        for q, (x, z, c_) in enumerate(((rx + .012, cz, (.04, .04, .045)), (-rx - .010, cz - .02, (.05, .05, .055)), (0, cz - rz - .006, (.7, .6, .3)))): box((.034 if q < 2 else .048, .11 if q == 0 else .06 if q == 1 else .040, .060 if q < 2 else .010), (x, y0 - (.03 if q == 0 else 0), z), c_, .006, key=f'duty{q}', spec=.35); o = parts[f'duty{q}']; o.vertex_groups[4].remove(list(range(len(o.data.vertices)))); finish(o, 0)
+    if K.get('whistle'):
+        y = J['chest'][1] - .02; z = chest(0, y) - .026; bm = bmesh.new()
+        for d in (-1, 1):
+            pts = [np.array([d * .062, J['neck'][1] - .030, J['neck'][2] + .0])] + [np.array([d * .062 * (1 - t) ** .8, J['neck'][1] - .03 + (y - J['neck'][1] + .03) * t, 0]) for t in np.linspace(.12, 1, 9)]
+            for q in pts[1:]: q[2] = chest(q[0], q[1]) - .021 if q[1] < J['neck'][1] - .035 else J['neck'][2] - .075
+            for a, b in zip(pts, pts[1:]): m = Vector((b - a)); bmesh.ops.create_cone(bm, cap_ends=True, segments=8, radius1=.0035, radius2=.0035, depth=m.length * 1.05, matrix=Matrix.Translation(Vector((a + b) / 2)) @ m.to_track_quat('Z', 'Y').to_matrix().to_4x4())
+        finish(add(bm, (.75, .72, .65), key='cord', tris=320), 2); bm = bmesh.new(); bmesh.ops.create_cone(bm, cap_ends=True, segments=20, radius1=.015, radius2=.015, depth=.020, matrix=Matrix.Translation((0, y - .014, z)) @ Matrix.Rotation(math.pi / 2, 4, 'Y')); bmesh.ops.create_cube(bm, size=1, matrix=Matrix.Translation((0, y - .004, z - .018)) @ Matrix.Diagonal((.018, .010, .034, 1))); finish(add(bm, (.8, .8, .78), key='whistle', spec=1.0, tris=160), 2)
     if K.get('tail'):                                                                          # hair tied back in a tail
         bm = bmesh.new(); rows = []; a0 = np.array([0, eye[1] + .012 * hs, c0[2] + R[2] - .004]); rings = 22
         for i in range(rings + 1):

@@ -480,16 +480,18 @@ export function createRenderer(canvas, opts = {}) {
   }
 
   // ---- Blender characters: same lighting, their own skinned program (client/models.js)
-  let commonRev = 0, modelRev = -1;
+  let commonRev = 0; const modelRev = new Map();
   const models = createModels({ gl, ready() { state.onModels && state.onModels(); }, setScenery(car, props, index, big, bigIndex) { setCar(car); setProps(props, index); setProps(big, bigIndex); const m = state.mapRef; if (m) { state.mapRef = null; setMap(m); boundMesh = null; state.curTex = ''; } }, program: (...a) => program(gl, ...a), FS, state, dirty() { boundMesh = null; state.curTex = ''; },
     common(MU) {
-      if (modelRev === commonRev) return; modelRev = commonRev; common(MU, state.dim); gl.uniform1f(MU.uMicro, 0); gl.uniform1f(MU.uOutlineOn, 0); gl.uniform1f(MU.uEmit, 0); gl.uniform1f(MU.uRim, 0.22);
+      if (modelRev.get(MU) === commonRev) return; modelRev.set(MU, commonRev); common(MU, state.dim); gl.uniform1f(MU.uMicro, 0); gl.uniform1f(MU.uOutlineOn, 0); gl.uniform1f(MU.uEmit, 0); gl.uniform1f(MU.uRim, 0.22);
       gl.uniform4fv(MU['uLP[0]'], LP); gl.uniform3fv(MU['uLC[0]'], LC); gl.uniform4fv(MU['uLD[0]'], LD);
     } });
   /** Draw an infected with its Blender model; null while the model is still loading (use the simple body then). */
   /** Same for the survivors: rest joints of an operator's model (null while loading), and drawing it in a given pose. */
   const survivorModel = (name) => models.survivor(name);
   function survivor(name, q, tc) { const p = models.soldier(name, q, tc); gl.useProgram(main.p); return p; }
+  /** Draw the queued horde (figures drawn with `batch`). */
+  function flushCrowd() { const n = models.flush(); gl.useProgram(main.p); return n; }
   function character(e, t, o) { const p = models.draw(e, t, o); if (p) gl.useProgram(main.p); return p; }
 
   // Canvas size and render size are separate: the world renders at `scale` of the canvas and client/post.js upscales it.
@@ -715,7 +717,7 @@ export function createRenderer(canvas, opts = {}) {
     return { x: (cx / cw * 0.5 + 0.5) * canvas.width, y: (1 - (cy / cw * 0.5 + 0.5)) * canvas.height, w: cw };
   }
 
-  return { gl, setMap, resize, begin, occlude, end, get post() { return post && post.info; }, character, survivorModel, survivor, models, onModels(f) { state.onModels = f; }, box, rbox, boxRot, limb, tube, sphere, blob, flame, card, haze, viewBasis, texture, rotate, drawMesh, meshes, rboxMesh, capsuleMesh,
+  return { gl, setMap, resize, begin, occlude, end, flushCrowd, get post() { return post && post.info; }, character, survivorModel, survivor, models, onModels(f) { state.onModels = f; }, box, rbox, boxRot, limb, tube, sphere, blob, flame, card, haze, viewBasis, texture, rotate, drawMesh, meshes, rboxMesh, capsuleMesh,
     transparent, lines, style, loftMesh, drawBaked, setLights, span, beginViewmodel, endViewmodel, project, state, shadowOk, uploadTextures };
 }
 

@@ -14,6 +14,8 @@ A city a few days after it was abandoned. Damp, quiet, lit by whatever still has
 | Accents | faded red, blue, olive, always worn | containers, bus, cars |
 | Reserved | cyan = survivors, saturated red = danger or damage, acid green = Spitter and bile | HUD and gameplay only, never decoration |
 
+Variants in the horde carry one loud, worn accent so they can be picked out of a crowd: clown red wig and purple trousers, policeman blue shirt and cap, coach cap and whistle. The reticle is white; red means a kill.
+
 ## Light
 - One dim, high key light per chapter plus practical lamps. Every bright pool needs a visible source.
 - Chapter `light`: Blackout 0.88, Underpass 0.78, Harbor 0.68. Fog ends at 46, 40 and 50 m.

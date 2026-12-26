@@ -5,12 +5,13 @@ import { P, raycast, rayAABB, norm3, newBody } from '../shared/physics.js';
 import { getMap, MAP_IDS } from '../shared/maps.js';
 import { buildCameras, camsSee, CAM } from '../shared/cameras.js';
 import {
-  WEAPONS, PRIMARY, SIDEARMS, GADGETS, PICKUP_VARIANTS, MODES, PICKUP_RESPAWN, DEFAULT_SETTINGS, MAX_PLAYERS, TICK_RATE, RESPAWN_TIME, PROTECT_TIME,
+  WEAPON_IDS,  WEAPONS, PRIMARY, SIDEARMS, GADGETS, PICKUP_VARIANTS, MODES, PICKUP_RESPAWN, DEFAULT_SETTINGS, MAX_PLAYERS, TICK_RATE, RESPAWN_TIME, PROTECT_TIME,
 } from '../shared/weapons.js';
 import { makeBot, botThink, BOT_NAMES } from './bots.js';
 import { Streaks, UNIT_WIDS } from './streaks.js';
 import { Outbreak } from './outbreak.js';
 import { SURVIVOR_NAMES, DIFFICULTY } from '../shared/outbreak.js';
+import { obWeapon, cleanKit, EMPTY } from '../shared/gunsmith.js';
 
 const DT = 1 / TICK_RATE;
 const nowS = () => Date.now() / 1000;
@@ -366,6 +367,7 @@ export class Room {
       case 'throw': return this.onThrow(p, msg);
       case 'melee': return this.onMelee(p);
       case 'use': if (this.ob && this.phase === 'play') this.ob.onUse(p, msg.h ? 1 : 0); return;
+      case 'kit': { const k = msg.k && typeof msg.k === 'object' ? msg.k : {}; p.kits = {}; for (const id of WEAPON_IDS) if (k[id]) { const c = cleanKit(id, k[id]); if (c !== EMPTY) p.kits[id] = c; } return; }
       case 'heal': if (this.ob && this.phase === 'play') this.ob.onHeal(p, msg.h ? 1 : 0); return;
       case 'pills': if (this.ob && this.phase === 'play') this.ob.onPills(p); return;
       case 'throwi': { if (!this.ob || this.phase !== 'play') return; const o = Array.isArray(msg.o) ? msg.o : null, d = Array.isArray(msg.d) ? msg.d : null; if (!o || !d || ![...o, ...d].every(Number.isFinite)) return; const eye = [p.x, this.eyeY(p), p.z]; this.ob.onThrowItem(p, Math.hypot(o[0] - eye[0], o[1] - eye[1], o[2] - eye[2]) < 2.2 ? o : eye, norm3(d)); return; }
@@ -395,6 +397,7 @@ export class Room {
     const dist = Math.hypot(x - p.x, z - p.z);
     const allowed = (this.ob ? this.ob.speedCap(p) : P.sprint * 1.5) * dt + 1.2;
     if (dist > allowed + 3 || Math.abs(y - p.y) > 14 * dt + 4) { this.send(p, { t: 'tp', x: p.x, y: p.y, z: p.z }); return; }
+    if (this.ob) this.ob.sprint(p, !!m.sp, dist / Math.max(dt, 0.015), Math.min(dt, 0.1));
     p.x = Math.max(-28, Math.min(28, x)); p.z = Math.max(-28, Math.min(28, z)); p.y = Math.max(-10, Math.min(30, y));
     p.yaw = +m.a || 0; p.pitch = Math.max(-1.6, Math.min(1.6, +m.p || 0));
     p.crouch = !!m.c; p.lean = Math.max(-1, Math.min(1, +m.l || 0)); p.ads = !!m.ad;
@@ -415,7 +418,7 @@ export class Room {
   fire(p, wid, origin, dir, ads) {
     if (!p.alive || this.phase !== 'play') return;
     if (this.ob && (p.team !== 0 || p.pinBy || p.use || (p.down && wid !== 'pistol') || this.ob.state !== 'play')) return;
-    const w = WEAPONS[wid] || (wid === 'sentry' ? SENTRY_W : null);
+    const w = this.ob ? obWeapon(wid, p.kits && p.kits[wid]) : WEAPONS[wid] || (wid === 'sentry' ? SENTRY_W : null);
     if (!w || !p.owned.has(wid)) return;
     const t = nowS();
     if (t - (p.lastFire[wid] || 0) < (1 / w.rate) * 0.8) return;
@@ -438,25 +441,16 @@ export class Room {
         d = norm3([dir[0] + (rx[0] * Math.cos(a) + ry[0] * Math.sin(a)) * r, dir[1] + (rx[1] * Math.cos(a) + ry[1] * Math.sin(a)) * r, dir[2] + (rx[2] * Math.cos(a) + ry[2] * Math.sin(a)) * r]);
       }
       const wh = raycast(this.map.boxes, origin, d, w.range);
+      if (this.ob) { this.ob.shotThrough(p, w, wid, origin, d, wh ? wh.t : w.range, ends); continue; }
       let maxT = wh ? wh.t : w.range, victim = null, vhead = false, uhit = null;
       const uh = this.streaks.hitUnits(origin, d, maxT, p);
       if (uh) { maxT = uh.t; uhit = uh.unit; }
-      let ehit = null;
-      if (this.ob) { const eh = this.ob.hitEnts(origin, d, maxT); if (eh) { maxT = eh.t; ehit = eh; vhead = eh.head; } }
       for (const o of this.players.values()) {
         if (o === p || !o.alive || o.id === p.ownerId) continue;
         if (this.teamMode && o.team === p.team) continue;
-        const hd = this.ob && this.ob.hitDims(o);
-        const h = hd ? hd[1] : o.crouch ? P.hc : P.h, R = hd ? hd[0] : 0.45; // slightly generous hitbox to forgive network latency
+        const h = o.crouch ? P.hc : P.h, R = 0.45; // slightly generous hitbox to forgive network latency
         const tt = rayAABB(origin[0], origin[1], origin[2], d[0], d[1], d[2], o.x - R, o.y, o.z - R, o.x + R, o.y + h, o.z + R);
-        if (tt >= 0 && tt < maxT) { maxT = tt; victim = o; uhit = null; ehit = null; vhead = (origin[1] + d[1] * tt) > o.y + h - 0.36; }
-      }
-      if (ehit && !victim) {
-        let dmg = w.dmg * (ehit.head ? (ehit.e.k === 'common' ? 3 : w.hs) : 1);
-        if (!w.nofall) dmg *= 1 - 0.5 * Math.pow(maxT / w.range, 2);
-        ends.push([r2(origin[0] + d[0] * maxT), r2(origin[1] + d[1] * maxT), r2(origin[2] + d[2] * maxT), 1]);
-        this.ob.damageEnt(ehit.e, dmg, p, wid, ehit.head);
-        continue;
+        if (tt >= 0 && tt < maxT) { maxT = tt; victim = o; uhit = null; vhead = (origin[1] + d[1] * tt) > o.y + h - 0.36; }
       }
       ends.push([r2(origin[0] + d[0] * maxT), r2(origin[1] + d[1] * maxT), r2(origin[2] + d[2] * maxT)]);
       if (victim && vhead && victim.helmet) { vhead = false; victim.helmet = false; this.emit({ e: 'helmet', id: victim.id, x: r2(victim.x), y: r2(victim.y + 1.7), z: r2(victim.z) }); }
@@ -470,7 +464,7 @@ export class Room {
       }
     }
     this.emit({ e: 'shot', id: p.id, w: wid, o: [r2(origin[0]), r2(origin[1]), r2(origin[2])], ends });
-    if (this.ob) this.ob.noise(p);
+    if (this.ob) this.ob.noise(p, w.noise);
   }
 
   damage(v, amt, att, wid, head, pierce = false) {

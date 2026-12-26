@@ -23,7 +23,7 @@ const TF = {
 /** Natural size (width, height, length) of each set piece modelled in art/bigprops.py; one collision box holds one or more of them. */
 export const SET_PIECES = { container: [2.5, 2.6, 5.4], dumpster: [2.1, 1.4, 3], bus: [2.94, 3.06, 9], truck: [2.7, 2.98, 5.4], train: [3.44, 3.32, 15], generator: [2.5, 1.95, 2.9], boat: [1.66, 1, 6.1] };
 class Lanes {
-  constructor(tf) { this.mb = new MB(); this.tf = TF[tf]; this.swap = tf === 'rot'; this.lights = []; this.dyn = []; this.items = []; this.weapons = []; this.closets = []; }
+  constructor(tf) { this.mb = new MB(); this.tf = TF[tf]; this.swap = tf === 'rot'; this.lights = []; this.dyn = []; this.items = []; this.weapons = []; this.closets = []; this.holes = []; this.perches = []; this.clips = []; this.safe = []; }
   base(l, u, v) { return [LANE_C[l] + u, DIR[l] > 0 ? -W + v : W - v]; }
   pt(l, u, v) { const [x, z] = this.base(l, u, v); return this.tf(x, z); }
   /** world box from base-space rectangle */
@@ -85,12 +85,40 @@ class Lanes {
     // dividers at x = -14 (open at the -z end), 0 (open at +z), 14 (open at -z)
     for (const [x, open] of [[-14, -1], [0, 1], [14, -1]]) {
       const a = open < 0 ? -W + gapLen : -W, b = open < 0 ? W : W - gapLen;
-      this.raw(this.rect(x - 0.5, x + 0.5, a, b), 0, h, wallMat);
+      this.raw(this.rect(x - 0.5, x + 0.5, a, b), 0, h, wallMat, { divider: true });
     }
+  }
+  /** Safe-room door: a pair of steel leaves in a 3.4 m opening, with a lintel above. zone 'start' | 'end': which safe room is behind it. */
+  safeDoor(id, l, v, zone, wallH = 3.2) { this.box(l, 0, v, 3.4, 0.6, 2.5, wallH, 'concrete'); this.dynBox(id, 'safedoor', l, 0, v, 3.4, 0.24, 2.5, 'metal'); const [x, z] = this.pt(l, 0, v); this.safe.push({ id, zone, x, z }); }
+
+  // ---- high ground: only the infected can get up here. A perch is a standing spot; `at` lists the places on the ground (u, v) where they climb up or drop down.
+  perch(l, u, v, y, at, extra) { const [x, z] = this.pt(l, u, v); this.perches.push({ x, y, z, at: at.map(([a, b, c]) => { const q = this.pt(c ?? l, a, b); return { x: q[0], z: q[1] }; }), ...extra }); }
+  /** A window through the wall between lane l and the next one, `v` along lane l, with a balcony on lane l's side (or the far side: side = 1). Infected cross here from lane to lane. */
+  window(l, v, { y = 3.5, w = 2.2, h = 2.3, side = 0, warm = [1, 0.72, 0.4] } = {}) {
+    const m = l + 1, vm = 56 - v, a = side ? m : l, va = side ? vm : v, s = side ? -1 : 1;                                            // a: the lane with the balcony; s: which edge of it
+    const x = l === 0 ? -14 : l === 1 ? 0 : 14, z = this.base(l, 0, v)[1];
+    this.holes.push({ r: this.rect(x - 0.6, x + 0.6, z - w / 2, z + w / 2), y0: y, y1: y + h });
+    const r = this.lrect(a, s > 0 ? 4.7 : -LW, s > 0 ? LW : -4.7, va - 2.3, va + 2.3); this.raw(r, y - 0.18, y, 'metal');
+    this.mb.deco({ k: 'balcony', x0: r[0], x1: r[1], z0: r[2], z1: r[3], y, wall: this.rect(x - 0.5, x + 0.5, z, z).slice(0, 4), w, h, hx: this.tf(x, z)[0], hz: this.tf(x, z)[1] });
+    this.clips.push({ x0: r[0] - 0.4, x1: r[1] + 0.4, z0: r[2] - 0.4, z1: r[3] + 0.4, y0: y - 0.18, y1: y + 6 });
+    const id = 'w' + this.holes.length;
+    this.perch(a, s * 5.3, va, y, [[s * 4.1, va], [s * 4.1, va + 1.6]], { id, window: true });                                        // out on the balcony
+    this.perch(side ? l : m, side ? 7 : -7, side ? v : vm, y, [[side ? 5.7 : -5.7, side ? v : vm]], { id: id + 'b', to: id, window: true });   // standing in the opening itself
+    const [bx, bz] = this.pt(a, s * 6.1, va); this.lights.push({ kind: 'bulb', x: bx, y: y + h - 0.2, z: bz, r: 7, c: warm, flick: 1 });
+  }
+}
+
+/** Cut the window openings into the walls between the lanes. */
+function cutHoles(L) {
+  for (const h of L.holes) {
+    const [x0, x1, z0, z1] = h.r, B = L.mb.boxes, i = B.findIndex(b => b.divider && x0 < b.x1 && x1 > b.x0 && z0 < b.z1 && z1 > b.z0); if (i < 0) throw new Error('window outside its wall');
+    const b = B[i], alongX = b.x1 - b.x0 > b.z1 - b.z0, k0 = alongX ? 'x0' : 'z0', k1 = alongX ? 'x1' : 'z1', a = alongX ? x0 : z0, c = alongX ? x1 : z1;
+    B.splice(i, 1, { ...b, [k1]: a }, { ...b, [k0]: c }, { ...b, [k0]: a, [k1]: c, y1: h.y0 }, { ...b, [k0]: a, [k1]: c, y0: h.y1 });
   }
 }
 
 function finish(L, o) {
+  cutHoles(L);
   const mb = L.mb, boxes = mb.boxes;
   const fy = (x, z) => Math.max(0, floorAt(boxes.filter(b => !b.dyn), x, z, 2.2));
   const spawns = o.spawns.map(([l, u, v]) => { const [x, z] = L.pt(l, u, v), [fx, fz] = L.pt(l, u, v + 3); return { x, z, y: fy(x, z), yaw: Math.atan2(-(fx - x), -(fz - z)) }; });
@@ -101,7 +129,7 @@ function finish(L, o) {
   const zone = (z) => z && { x0: z[0], x1: z[1], z0: z[2], z1: z[3] };
   const m = {
     id: o.id, name: o.name, desc: o.desc, campaign: true, chapter: o.chapter, next: o.next || null, open: o.open,
-    theme: o.theme, boxes, decor: mb.decor, pickups, lights: L.lights, dyn: L.dyn,
+    perches: L.perches, clips: L.clips, safe: L.safe, theme: o.theme, boxes, decor: mb.decor, pickups, lights: L.lights, dyn: L.dyn,
     start: zone(o.start), end: zone(o.end), closets: L.closets, crescendo: o.crescendo || null, finale: o.finale || null,
     routes: o.routes || [], roofY: o.roofY || 9,
     spawns: { t0: spawns, t1: spawns, ffa: spawns },
@@ -120,6 +148,7 @@ function blackout() {
   L.frame('asphalt', 'brick', 7);
   // ---- lane 0: start safe room, street, a fence choke, a gutted diner to pass through
   L.across(0, 8.5, 3.2, 'concrete', [[-1.7, 1.7]]);            // safe room front wall, door in the middle
+  L.safeDoor('doorS', 0, 8.5, 'start');
   L.roof(0, -LW, LW, 0, 8.5, 3.2);
   L.bulb(0, 0, 4, 2.8, [0.95, 1, 0.9], 9);
   L.box(0, -4.5, 2.5, 3, 1, 0, 0.9, 'wood');                   // weapon table
@@ -190,11 +219,18 @@ function blackout() {
   L.fire(3, 3.5, 40);
   L.item(3, -5.8, 31, ['medkit', 'pills']); L.item(3, 5.8, 35, ['pipe', 'molotov']);
   L.across(3, 47.5, 3.2, 'concrete', [[-1.7, 1.7]]);
+  L.safeDoor('doorE', 3, 47.5, 'end');
   L.roof(3, -LW, LW, 47.5, 56, 3.2);
   L.bulb(3, 0, 52, 2.8, [0.95, 1, 0.9], 9);
   for (const u of [-5, -3.4, 3.4, 5]) L.item(3, u, 54.5, ['medkit']);
   L.item(3, 0, 54.8, ['ammo']);
   L.weapon(3, -5, 50.2, 1, 'smg'); L.weapon(3, 5, 50.2, 2);
+  // ---- windows, balconies and rooftops for the infected
+  L.window(0, 22); L.window(1, 39.5, { side: 1 }); L.window(2, 20);
+  L.perch(0, 0.5, 45.2, 3.75, [[0.5, 46.9]]); L.perch(0, -3.5, 38.8, 3.75, [[0.5, 37.1]]);                       // diner roof
+  L.perch(1, 3.4, 9, 3.75, [[3.4, 7.1]]); L.perch(1, 1.1, 15, 3.75, [[-1, 15]]); L.perch(1, 1.1, 24.5, 3.75, [[-1, 24.5]]); L.perch(1, 3.4, 29, 3.75, [[3.4, 31]]);   // hardware store roof
+  L.perch(3, -2.9, 24.2, 3.6, [[-2.9, 26]]); L.perch(3, 2.9, 12, 3.6, [[2.9, 10]]);                              // overpass
+  L.perch(3, 3.5, 48.4, 3.55, [[3.5, 46.4]]); L.perch(2, -3.6, 36, 3, [[-3.6, 38.4]]);                           // safe-room roof, truck
   return finish(L, {
     id: 'blackout', chapter: 1, next: 'underpass', open: true, name: 'Blackout',
     desc: 'Chapter 1 · City streets after the power failed: a diner, a hardware store and the alarm gate on Fifth.',
@@ -211,6 +247,7 @@ function underpass() {
   L.frame('floor', 'concrete', 6.5, 3.6);
   // ---- lane 0: maintenance office (safe room), station platform with pillars, turnstiles
   L.across(0, 8.5, 3.2, 'concrete', [[-1.7, 1.7]]);
+  L.safeDoor('doorS', 0, 8.5, 'start');
   L.roof(0, -LW, LW, 0, 8.5, 3.2, 'metal');
   L.bulb(0, 0, 4, 2.8, [0.95, 1, 0.9], 9);
   L.box(0, -4.5, 2.5, 3, 1, 0, 0.9, 'metal'); L.weapon(0, -5.2, 2.5, 1, 'mp5'); L.weapon(0, -3.8, 2.5, 1, 'shotgun');
@@ -260,11 +297,16 @@ function underpass() {
   L.box(3, -4, 32, 2.6, 4, 0, 1.4, 'wood'); L.box(3, 3.8, 38, 3.2, 2, 0, 1.4, 'wood');
   L.item(3, -5.8, 28, ['medkit', 'pills']); L.item(3, 5.8, 33, ['pipe', 'molotov', 'bile']);
   L.across(3, 47.5, 3.2, 'concrete', [[-1.7, 1.7]]);
+  L.safeDoor('doorE', 3, 47.5, 'end');
   L.roof(3, -LW, LW, 47.5, 56, 3.2, 'metal');
   L.bulb(3, 0, 52, 2.8, [0.95, 1, 0.9], 9);
   for (const u of [-5, -3.4, 3.4, 5]) L.item(3, u, 54.5, ['medkit']);
   L.item(3, 0, 54.8, ['ammo']); L.weapon(3, -5, 50.2, 2); L.weapon(3, 5, 50.2, 1, 'smg');
   for (const v of [30, 42]) L.bulb(3, 0, v, 5.5, [1.0, 1.15, 1.2], 16);
+  // ---- service windows, galleries and high ledges for the infected
+  L.window(0, 40, { warm: [0.7, 0.9, 1] }); L.window(1, 40, { side: 1, warm: [0.7, 0.9, 1] }); L.window(2, 30, { warm: [1, 0.5, 0.3] });
+  L.perch(1, 1, 12, 3.3, [[1, 9.8]]); L.perch(1, -0.2, 32, 3.3, [[-2.1, 32]]); L.perch(1, 2.2, 22, 3.3, [[4.2, 22]]); L.perch(1, 1, 40, 3.3, [[1, 42.2]]);              // along the top of the train
+  L.perch(0, 4, 8, 3.55, [[4, 9.8]]); L.perch(3, 3.5, 48.4, 3.55, [[3.5, 46.4]]);
   return finish(L, {
     id: 'underpass', chapter: 2, next: 'harbor', open: false, roofY: 6.5, name: 'Underpass',
     desc: 'Chapter 2 · Under the city: a dead station, a derailed train, the flood shutter in the pump room.',
@@ -281,6 +323,7 @@ function harbor() {
   L.frame('concrete', 'concrete', 7);
   // ---- lane 0: harbour master's office (safe room), container stacks
   L.across(0, 8.5, 3.2, 'concrete', [[-1.7, 1.7]]);
+  L.safeDoor('doorS', 0, 8.5, 'start');
   L.roof(0, -LW, LW, 0, 8.5, 3.2);
   L.bulb(0, 0, 4, 2.8, [0.95, 1, 0.9], 9);
   L.box(0, -4.5, 2.5, 3, 1, 0, 0.9, 'wood'); L.weapon(0, -5.2, 2.5, 2); L.weapon(0, -3.8, 2.5, 1, 'shotgun');
@@ -326,6 +369,13 @@ function harbor() {
   L.fire(3, 3, 24);
   L.item(3, 5.8, 40, ['pipe', 'molotov', 'medkit']); L.item(3, -5.8, 44, ['pills', 'pipe', 'bile']); L.item(3, 0, 31, ['ammo']); L.item(3, 2, 43, ['medkit']);
   L.weapon(3, -1.5, 31, 2);
+  L.box(3, 4.9, 30, 2.4, 0.9, 0, 0.9, 'metal'); for (const u of [4.1, 4.9, 5.7]) L.item(3, u, 31, ['medkit']); L.item(3, 4.2, 29, ['molotov']); L.item(3, 5.6, 29, ['pipe']); L.item(3, -3.6, 31, ['molotov', 'pipe']);      // what the harbour crew left by the radio: patch up before calling
+  // ---- windows, container tops and roofs for the infected
+  L.window(0, 20); L.window(1, 15, { side: 1 }); L.window(2, 36);
+  L.perch(0, -3.8, 28, 2.6, [[-3.8, 30.2], [-3.8, 25.8]]); L.perch(0, 3.8, 34, 5.2, [[3.8, 31.8]]); L.perch(0, 2.5, 43, 3.75, [[2.5, 41]]); L.perch(0, -3, 47.2, 3.75, [[0.5, 49.2]]);   // containers, gatehouse
+  L.perch(1, 0, 12, 5.2, [[-2.2, 12]]); L.perch(1, 0, 32, 5.2, [[2.2, 32]]);                                      // the long stack
+  L.perch(2, 0, 28.8, 4.35, [[0, 31]]); L.perch(2, 0, 11.2, 4.35, [[0, 9]]);                                      // warehouse roof
+  L.perch(3, -3.8, 26, 2.6, [[-3.8, 28.2], [-3.8, 23.8]]);
   return finish(L, {
     id: 'harbor', chapter: 3, open: true, name: 'Harbor',
     desc: 'Chapter 3 · Finale. Fight through the container yard to the pier, radio the boat and hold out until it arrives.',

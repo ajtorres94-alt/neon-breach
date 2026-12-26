@@ -77,6 +77,25 @@ export function buildNav(map) {
   return { nodes, grid, cell: CELL, half: HALF };
 }
 
+/** High ground for the infected: extra nodes nobody can walk to, joined to the ground (and to each other) by climbs. A climb is { j: node, pts: [[x, y, z]...], cost }.
+ *  Survivors never see them: `links` stays empty, so paths and the route's flow ignore these nodes. */
+export function addPerches(m) {
+  const nav = m.nav, by = new Map(), join = (a, b, mid, up) => {
+    const A = [a.x, a.y, a.z], B = [b.x, b.y, b.z], len = (p) => { let d = 0; for (let i = 1; i < p.length; i++) d += Math.hypot(p[i][0] - p[i - 1][0], p[i][2] - p[i - 1][2]) + Math.abs(p[i][1] - p[i - 1][1]) * (p[i][1] > p[i - 1][1] ? 1.6 : 0.6); return d; };
+    const go = [A, ...mid, B], back = [...go].reverse(); (a.cl ||= []).push({ j: b.i, pts: go, cost: len(go) + (up ? 2 : 0) }); (b.cl ||= []).push({ j: a.i, pts: back, cost: len(back) + 0.5 });
+  };
+  for (const p of m.perches || []) {
+    const n = { i: nav.nodes.length, x: p.x, y: p.y, z: p.z, links: [], perch: true, window: !!p.window, base: -1 }; nav.nodes.push(n); if (p.id) by.set(p.id, n);
+    const k = Math.floor((p.x + nav.half) / nav.cell) + ',' + Math.floor((p.z + nav.half) / nav.cell); if (!nav.grid.has(k)) nav.grid.set(k, []); nav.grid.get(k).push(n);
+    for (const q of p.at) {
+      let g = null, bd = 4; for (const c of nav.nodes) { if (c.perch || c.y > 1.3 || !(m.flow[c.i] < Infinity)) continue; const d = Math.hypot(c.x - q.x, c.z - q.z); if (d < bd && !hitBox(m.boxes, (c.x + q.x) / 2, c.y + 0.6, (c.z + q.z) / 2, 0.2, 1)) { bd = d; g = c; } }
+      if (!g) continue; if (n.base < 0) n.base = g.i;
+      const fy = Math.max(0, floorAt(m.boxes, q.x, q.z, g.y + 0.6)); join(g, n, [[q.x, fy, q.z], [q.x, p.y + 0.05, q.z]], true);
+    }
+    if (p.to && by.has(p.to)) { const o = by.get(p.to); (n.cl ||= []).push({ j: o.i, pts: [[n.x, n.y, n.z], [o.x, o.y, o.z]], cost: 2 }); (o.cl ||= []).push({ j: n.i, pts: [[o.x, o.y, o.z], [n.x, n.y, n.z]], cost: 2 }); }
+  }
+}
+
 /** true when the link a -> b is passable given the set of closed dynamic boxes */
 export function linkOpen(a, bi, closed) {
   if (!closed || !closed.size) return true;

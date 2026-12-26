@@ -364,6 +364,8 @@ Object.assign(SOUNDS, {
   alarm:  (t, v) => { for (let i = 0; i < 10; i++) { tone('sfx', t + i * 0.6, 880, 660, 0.3, 0.18 * v, 'square', 0, { lp: 2500, send: 0.6 }); tone('sfx', t + i * 0.6 + 0.3, 660, 880, 0.3, 0.18 * v, 'square', 0, { lp: 2500, send: 0.6 }); } },
   radio:  (t, v) => { noise('ui', t, 0.4, 0.15 * v, 'bandpass', 2000, 2000, 0, { q: 0.8 }); for (let i = 0; i < 4; i++) tone('ui', t + 0.4 + i * 0.18, 1200, 1200, 0.1, 0.08 * v, 'square', 0, { lp: 2500 }); },
   rescue: (t, v) => { tone('music', t, 98, 98, 3, 0.3 * v, 'sawtooth', 0, { a: 0.3, lp: 600, send: 0.6, hold: 1 }); tone('music', t + 0.5, 147, 147, 2.5, 0.2 * v, 'sawtooth', 0, { a: 0.3, lp: 800, send: 0.6, hold: 1 }); tone('sfx', t, 60, 60, 3, 0.2 * v, 'sine', 0, { a: 1, hold: 1 }); },
+  squeak: (t, v, p) => { for (let i = 0; i < 3; i++) tone('sfx', t + i * 0.27, 720 + (i % 2) * 130, 1250, 0.09, 0.16 * v, 'triangle', p, { a: 0.01, send: 0.3 }); },
+  whistle: (t, v, p) => { for (const [d, l] of [[0, 0.12], [0.2, 0.5]]) { tone('sfx', t + d, 2350, 2280, l, 0.1 * v, 'square', p, { a: 0.01, send: 0.4 }); tone('sfx', t + d, 2440, 2390, l, 0.09 * v, 'square', p, { a: 0.01, send: 0.4 }); } },
   door:   (t, v, p) => { noise('sfx', t, 0.5, 0.25 * v, 'lowpass', 600, 200, p, { a: 0.02, send: 0.3 }); clack(t + 0.45, v, p, 1400); },
   molotov:(t, v, p) => { noise('sfx', t, 0.2, 0.5 * v, 'highpass', 3000, 1500, p, { a: 0.001 }); noise('sfx', t + 0.05, 1.5, 0.25 * v, 'lowpass', 1600, 400, p, { a: 0.1, send: 0.4 }); },
 });

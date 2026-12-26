@@ -1,12 +1,13 @@
 // Client side of Outbreak: survivor states, the horde and specials (smoothed between snapshots), corpses, thrown
 // items, acid and fire, dynamic map pieces, the survivor / infected HUD, controls for both sides and the audio cues.
-import { INF, ITEMS, SURV, ST, KIND_IDS, SPECIALS } from '/shared/outbreak.js';
+import { INF, ITEMS, SURV, ST, KIND_IDS, SPECIALS, isCommon, unpackEnts } from '/shared/outbreak.js';
 import { WEAPONS, MODES } from '/shared/weapons.js';
 import { P, raycast, dirFromAngles } from '/shared/physics.js';
 import { drawInfected, drawCorpse, drawObItem, drawDyn, drawPanel, drawClaws } from './infected.js';
 import { actionDown, actionPressed, input } from './input.js';
 import { settings } from './settings.js';
 import * as audio from './audio.js';
+import { obWeapon, cleanKit, EMPTY } from '/shared/gunsmith.js';
 
 const $ = (id) => document.getElementById(id);
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
@@ -19,7 +20,7 @@ let C = null;                                   // context from game.js (rendere
 export const OB = {
   ents: new Map(), corpses: [], oj: new Map(), ar: [], st: null, dynKey: '',
   me: null, msgUntil: 0, chapterMsg: null, groanAt: 0, cueAt: {}, tension: 0, hordeAt: -99, bruteOn: false, weeperNear: 0,
-  ghost: false, cls: null, nospawn: '', leap: null, useHeld: false, healHeld: false, lastAtk: new Map(), tongues: new Map(), vomits: [], bileT: 0,
+  ghost: false, cls: null, nospawn: '', leap: null, useHeld: false, healHeld: false, lastAtk: new Map(), tongues: new Map(), vomits: [], bileT: 0, stam: SURV.stamina, stamAt: 0, winded: false, sprinting: false, doorK: new Map(), dealt: [],
 };
 
 export function init(ctx) { C = ctx; buildDom(); window.__ob = OB; }
@@ -28,6 +29,15 @@ const S = () => C.S;
 const me = () => S().players.get(C.game.myId);
 const myO = () => (me() && me().o) || {};
 export const isInfected = () => active() && S().team === 1;
+
+// ------------------------------------------------------------------ gunsmith
+export const kitOf = (id) => cleanKit(id, settings.guns[id]);
+export const weapon = (id) => obWeapon(id, kitOf(id));
+export function sendKit() { const k = {}; for (const id of Object.keys(settings.guns)) { const c = kitOf(id); if (c !== EMPTY) k[id] = c; } if (C) C.send({ t: 'kit', k }); }
+/** After a change in the middle of a match: rounds that no longer fit go back to the spare ammo. */
+export function kitChanged() { sendKit(); const inv = C && C.S.inv; if (!inv || !active()) return; for (const [id, a] of Object.entries(inv)) { const w = weapon(id); if (a.mag > w.mag) { if (a.reserve !== Infinity) a.reserve += a.mag - w.mag; a.mag = w.mag; } if (a.reserve !== Infinity) a.reserve = Math.min(a.reserve, w.reserve); } }
+/** What the player's own body collides with: survivors are also kept off the balconies. */
+export function bodyBoxes() { const m = C.game.map; if (S().team !== 0 || !m.clips || !m.clips.length) return m.boxes; if (OB.bbKey !== OB.dynKey || OB.bbMap !== m) { OB.bbKey = OB.dynKey; OB.bbMap = m; OB.bb = m.boxes.concat(m.clips); } return OB.bb; }
 
 // ------------------------------------------------------------------ map copy (closed dynamic boxes are added to the client's collision)
 export function mapCopy(base) { const m = Object.create(base); m.boxes = base.boxes.slice(); return m; }
@@ -44,12 +54,13 @@ function syncDyn(key) {
 
 export function onMatch(m) {
   OB.ents.clear(); OB.corpses = []; OB.oj.clear(); OB.ar = []; OB.dynKey = '__'; OB.chapterMsg = null; OB.ghost = false; OB.cls = null; OB.tension = 0; OB.bruteOn = false;
+  OB.stam = SURV.stamina; OB.winded = OB.sprinting = false; OB.doorK.clear(); OB.dealt = []; sendKit();
   OB.info = m.ob || {}; document.body.classList.toggle('outbreak', !!(MODES[m.mode] && MODES[m.mode].outbreak));
   if (MODES[m.mode] && MODES[m.mode].outbreak) { audio.setMusic('dread'); C.banner(`CHAPTER ${OB.info.chapter || ''} · ${(OB.info.name || '').toUpperCase()}`, '#e8e2d0', 3200); }
 }
 export function onSpawn(m) {
-  const s = S(); OB.ghost = false;
-  if (m.ob && m.ob.primary && WEAPONS[m.ob.primary]) { const w = WEAPONS[m.ob.primary]; s.inv[m.ob.primary] = { mag: w.mag, reserve: w.reserve }; s.cur = m.ob.primary; }
+  const s = S(); OB.ghost = false; OB.stam = SURV.stamina;
+  if (m.ob && m.ob.primary && WEAPONS[m.ob.primary]) { const w = weapon(m.ob.primary); s.inv[m.ob.primary] = { mag: w.mag, reserve: w.reserve }; s.cur = m.ob.primary; }
   if (m.ob && m.ob.closet) C.toast('YOU ARE IN A RESCUE CLOSET - WAIT FOR YOUR TEAM', '#ffd23f');
   if (m.ob && m.ob.takeover) C.toast('YOU TOOK OVER A SURVIVOR', '#8ef');
 }
@@ -73,10 +84,10 @@ export function onSnapshot(s) {
   if (s.ob) { OB.st = s.ob; syncDyn(s.ob.dyn || ''); }
   if (s.z) {
     const seen = new Set();
-    for (const z of s.z) {
+    for (const z of unpackEnts(s.z)) {
       const [id, ki, x, y, zz, a, st, hp, pin, rage] = z; seen.add(id);
       let e = OB.ents.get(id);
-      if (!e) { e = { id, k: KIND_IDS[ki], rx: x, ry: y, rz: zz, ra: a, walk: Math.random() * 6, speed: 0, seed: (id * 0.6180339) % 1, born: t }; OB.ents.set(id, e); }
+      if (!e) { e = { id, k: KIND_IDS[ki], rx: x, ry: y, rz: zz, ra: a, walk: Math.random() * 6, speed: 0, seed: (id * 0.6180339) % 1, born: t, pc: {}, vis: true, visAt: 0 }; OB.ents.set(id, e); }
       if (Math.hypot(x - e.rx, zz - e.rz) > 8) { e.rx = x; e.ry = y; e.rz = zz; }
       e.tx = x; e.ty = y; e.tz = zz; e.ta = a; e.st = st; e.hp = hp; e.pin = pin; e.rage = rage; e.seenAt = t;
     }
@@ -105,6 +116,8 @@ export function update(dt, t) {
   }
   for (const o of OB.oj.values()) { o.rx = lerp(o.rx, o.tx, k * 1.5); o.ry = lerp(o.ry, o.ty, k * 1.5); o.rz = lerp(o.rz, o.tz, k * 1.5); }
   for (let i = OB.corpses.length - 1; i >= 0; i--) if (t - OB.corpses[i].t0 > 11) OB.corpses.splice(i, 1);
+  const set = C.game.map && C.game.map.safe, shut = new Set((OB.dynKey || '').split(','));
+  if (set) for (const d of set) { const v = OB.doorK.get(d.id) ?? (shut.has(d.id) ? 0 : 1); OB.doorK.set(d.id, clamp(v + (shut.has(d.id) ? -1 : 1) * dt * 3.2, 0, 1)); }
   ambientAudio(t);
 }
 
@@ -120,14 +133,14 @@ export function onEvent(ev) {
       if (OB.corpses.length > 70) OB.corpses.shift();
       OB.ents.delete(ev.i);
       C.spark([ev.x, ev.y + (ev.hs ? 1.55 : 1.1), ev.z], ev.hs ? 14 : 7, [0.5, 0.04, 0.04], ev.hs ? 4 : 3);
-      if (KIND_IDS[ev.k] !== 'common') audio.play('sdie', sp(ev.x, ev.y, ev.z, 1));
+      if (!isCommon(KIND_IDS[ev.k])) audio.play('sdie', sp(ev.x, ev.y, ev.z, 1));
       else if (Math.random() < 0.35) audio.play('zdie', sp(ev.x, ev.y, ev.z, 0.7));
       return true;
     }
     case 'horde': OB.hordeAt = t; audio.play(ev.big ? 'hordebig' : 'horde', sp(ev.x, 1, ev.z, 1.5)); if (s.team === 0) C.toast(ev.big ? 'THE HORDE IS COMING!' : 'INFECTED INCOMING', '#ff8a5a'); return true;
     case 'brute': OB.bruteOn = true; audio.play('brute'); C.banner('BRUTE!', '#ff7a5a', 1800); return true;
     case 'rage': { const e = ent(ev.i); audio.play('weeperrage', e ? sp(e.rx, e.ry, e.rz, 1.5) : {}); C.toast('YOU STARTLED THE WEEPER', '#ffb3c7'); return true; }
-    case 'spawnz': { const k = KIND_IDS[ev.k]; if (k && k !== 'common' && k !== 'weeper' && k !== 'brute' && k !== 'crawler') OB.cueAt[k] = t + 2 + Math.random() * 3; return true; }
+    case 'spawnz': { const k = KIND_IDS[ev.k]; if (k && !isCommon(k) && k !== 'weeper' && k !== 'brute' && k !== 'crawler') OB.cueAt[k] = t + 2 + Math.random() * 3; return true; }
     case 'pin': {
       const v = s.players.get(ev.v), who = ev.v === myId ? 'YOU ARE' : (v ? v.name.toUpperCase() + ' IS' : 'SOMEONE IS');
       audio.play({ tongue: 'tether', carry: 'rammer', grab: 'crawler' }[ev.k] || 'lurker', v ? sp(v.rx, v.ry, v.rz, 1.3) : {});
@@ -162,6 +175,10 @@ export function onEvent(ev) {
     case 'banner': C.banner(ev.msg, '#ffd9a0', 2600); return true;
     case 'door': audio.play('door'); return true;
     case 'closet': return true;
+    case 'sdoor': { const d = (C.game.map.safe || []).find(q => q.id === ev.id); audio.play('door', d ? sp(d.x, 1.2, d.z, 1.2) : {}); if (!ev.by && ev.open && s.team === 0) C.toast('THEY BROKE THE DOOR OPEN', '#ff6a5a'); return true; }
+    case 'slock': { const d = (C.game.map.safe || []).find(q => q.id === ev.id); audio.play('click', d ? sp(d.x, 1.2, d.z, 1) : {}); if (ev.by === myId) C.toast(ev.on ? 'DOOR LOCKED' : 'DOOR UNLOCKED', ev.on ? '#ff9a7a' : '#8f8'); return true; }
+    case 'bang': { const d = (C.game.map.safe || []).find(q => q.id === ev.id); audio.play('thud', d ? sp(d.x, 1.2, d.z, 1.3) : {}); return true; }
+    case 'doorno': C.toast(ev.why, '#ffb36a'); return true;
     case 'rescued': if (ev.id === myId) C.toast('RESCUED!', '#8f8'); else C.toast(`${((s.players.get(ev.id) || {}).name || 'A SURVIVOR').toUpperCase()} WAS RESCUED`, '#8f8'); return true;
     case 'fire': audio.play('molotov', sp(ev.x, ev.y, ev.z, 1)); return true;
     case 'splash': audio.play('bile', sp(ev.x, ev.y, ev.z, 0.8)); return true;
@@ -180,14 +197,18 @@ export function onEvent(ev) {
 
 // ------------------------------------------------------------------ local control
 /** Movement options for this frame (speed, locked while pinned/down/busy, ballistic Lurker leap). */
-export function moveOpts(t) {
+export function moveOpts(t, want, dt) {
   const o = myO(), s = S();
   if (s.team === 1) {
     const I = INF[OB.cls] || INF.common, ghost = OB.ghost;
-    return { speed: ghost ? 9 : I.speed, lock: !ghost && !!o.lk, air: !!(OB.leap && t < OB.leap.until), jumpV: ghost ? 9 : OB.cls === 'lurker' ? 9.5 : P.jump, crouchSpeed: OB.cls === 'lurker' ? 4.5 : 3 };
+    return { speed: ghost ? 9 : I.speed, lock: !ghost && !!o.lk, air: !!(OB.leap && t < OB.leap.until), wall: !ghost && !o.lk, jumpV: ghost ? 9 : OB.cls === 'lurker' ? 9.5 : P.jump, crouchSpeed: OB.cls === 'lurker' ? 4.5 : 3 };
   }
   const hp = s.hp + (o.tp || 0);
-  return { speed: hp < SURV.limpBelow ? SURV.limp : SURV.run, lock: !!o.lk, crouchSpeed: SURV.walkCrouch };
+  // sprint: five seconds' worth of stamina, back after a breather; run it dry and it takes a second's worth to go again
+  if (OB.stam <= 0) OB.winded = true; else if (OB.stam >= SURV.staminaMin) OB.winded = false;
+  const go = !!want && !o.lk && !OB.winded && OB.stam > 0 && o.st === ST.OK; OB.sprinting = go;
+  if (go) { OB.stam = Math.max(0, OB.stam - dt); OB.stamAt = t; } else if (t - OB.stamAt > SURV.staminaWait) OB.stam = Math.min(SURV.stamina, OB.stam + dt * SURV.stamina / SURV.staminaBack);
+  return { speed: (hp < SURV.limpBelow ? SURV.limp : SURV.run) * weapon(s.cur).move * (go ? SURV.sprint : 1), sprinting: go, lock: !!o.lk, crouchSpeed: SURV.walkCrouch };
 }
 /** Follow the server position while locked (pinned, downed, being dragged, reviving). */
 export function followServer(dt) {
@@ -213,7 +234,7 @@ export function actions(t, ctl, eye) {
   if (s.team === 1) {
     if (OB.ghost) { if (actionPressed('fire')) C.send({ t: 'spawnme' }); return; }
     if (!s.alive) return;
-    if (actionDown('fire') && t >= (OB.clawCd || 0)) { OB.clawCd = t + (INF[OB.cls] || INF.common).hitEvery; C.send({ t: 'melee' }); OB.swingAt = t; }
+    if (actionDown('fire') && t >= (OB.clawCd || 0)) { OB.clawCd = t + (INF[OB.cls] || INF.common).hitEvery; C.send({ t: 'melee' }); OB.swingAt = t; OB.swingN = (OB.swingN || 0) + 1; }
     if (o.bd) { if (actionPressed('use')) { C.send({ t: 'use', h: 1 }); C.send({ t: 'use', h: 0 }); } return; }      // steering a common: no ability, use = take the special once it is ready
     if (actionPressed('ads') || actionPressed('use')) C.send({ t: 'ab', d: dirFromAngles(s.yaw, s.pitch) });
     return;
@@ -222,13 +243,13 @@ export function actions(t, ctl, eye) {
   const useD = actionDown('use'); if (useD !== OB.useHeld) { OB.useHeld = useD; C.send({ t: 'use', h: useD ? 1 : 0 }); }
   const healD = actionDown('heal'); if (healD !== OB.healHeld) { OB.healHeld = healD; C.send({ t: 'heal', h: healD ? 1 : 0 }); }
   if (actionPressed('pills')) C.send({ t: 'pills' });
-  if (actionPressed('throwi') && (o.it || '').match(/[pmb]$/)) { C.send({ t: 'throwi', o: eye, d: dirFromAngles(s.yaw, s.pitch) }); s.meleeAt = t - 0.1; }
+  if (actionPressed('throwi') && (o.it || '').match(/[pmb]$/)) { C.send({ t: 'throwi', o: eye, d: dirFromAngles(s.yaw, s.pitch) }); s.throwAt = t; }
 }
 
 // ------------------------------------------------------------------ lights
 export function extraLights(cam, t) {
   const out = [], s = S();
-  if (s.team === 0 && s.alive) { const f = dirFromAngles(s.yaw, s.pitch); out.push({ x: cam.x + Math.cos(s.yaw) * 0.25, y: cam.y - 0.12, z: cam.z - Math.sin(s.yaw) * 0.25, r: 28, c: [1.35, 1.28, 1.1], dir: f, cone: 0.87 }); }
+  if (s.team === 0 && s.alive) { const f = dirFromAngles(s.yaw, s.pitch), L = weapon(s.cur).light || 1; out.push({ x: cam.x + Math.cos(s.yaw) * 0.25, y: cam.y - 0.12, z: cam.z - Math.sin(s.yaw) * 0.25, r: 28 * (L > 1 ? 1.35 : 1), c: [1.35 * L, 1.28 * L, 1.1 * L], dir: f, cone: L > 1 ? 0.8 : 0.87 }); }
   const mates = [...s.players.values()].filter(p => p.id !== C.game.myId && p.al && p.team === 0).sort((a, b) => Math.hypot(a.rx - cam.x, a.rz - cam.z) - Math.hypot(b.rx - cam.x, b.rz - cam.z)).slice(0, 2);
   for (const p of mates) { const f = dirFromAngles(p.ra, p.rp || 0); out.push({ x: p.rx + f[0] * 0.4, y: p.ry + 1.45, z: p.rz + f[2] * 0.4, r: 24, c: [1.3, 1.25, 1.1], dir: f, cone: 0.86 }); }
   for (const a of OB.ar) if (a[1] === 'fire' && out.length < 5) out.push({ x: a[2], y: a[3] + 0.8, z: a[4], r: 10, c: [1.8 + Math.sin(t * 23) * 0.3, 0.8, 0.25] });
@@ -240,14 +261,16 @@ function entFromPlayer(p, t) {
   return { id: p.id, k: KIND_IDS[p.o.cl] || 'lurker', rx: p.rx, ry: p.ry, rz: p.rz, ra: p.ra, st: p.o.ch ? (p.o.ch === 1 ? 12 : 11) : p.o.pv ? 5 : p.o.li ? 10 : (p.speed > 1 ? 1 : 0), walk: p.walk, speed: p.speed, seed: (p.id * 0.37) % 1, atk: OB.lastAtk.get(p.id) || -9 };
 }
 export function drawWorld(R, t, cam) {
-  const s = S(), map = C.game.map, fx = -Math.sin(cam.yaw), fz = -Math.cos(cam.yaw);
+  const s = S(), map = C.game.map, fx = -Math.sin(cam.yaw), fz = -Math.cos(cam.yaw), heat = s.team === 0 && s.alive && s.adsT > 0.6 && !!weapon(s.cur).thermal; let shown = 0;
   R.style({ outline: 0.004, rim: 0.3 });
   for (const e of OB.ents.values()) {
     const dx = e.rx - cam.x, dz = e.rz - cam.z, d = Math.hypot(dx, dz);
     if (d > 3 && (dx * fx + dz * fz) / d < 0.15) continue;
     if (d > 62) continue;
+    if (t > e.visAt) { e.visAt = t + 0.12 + e.seed * 0.1; e.vis = d < 7 || seen(cam, e, d); if (e.vis) e.visT = t; }                                              // the ones behind walls cost nothing
+    if (!e.vis && t - (e.visT || 0) > 0.35) continue;
     e.atk = OB.lastAtk.get(e.id) || -9;
-    drawInfected(R, e, t);
+    drawInfected(R, e, t, { batch: true, heat }); shown++;
   }
   for (const p of s.players.values()) {
     if (p.team !== 1 || !p.o || p.id === C.game.myId) continue;
@@ -256,9 +279,10 @@ export function drawWorld(R, t, cam) {
     if (ghost && s.team !== 1) continue;
     drawInfected(R, entFromPlayer(p, t), t, { ghost });
   }
-  if (window.__obShow) for (const e of window.__obShow) { if (e.corpse) drawCorpse(R, { ...e, t0: t - (e.age || 3) }, t); else drawInfected(R, { walk: t * 1.5, speed: e.st === 1 ? 5 : 0, ...e, atk: e.atk != null ? t - e.atk : -9 }, t, { ghost: e.ghost }); }   // test hook: a lineup
+  if (window.__obShow) for (const e of window.__obShow) { if (e.corpse) drawCorpse(R, { ...e, t0: t - (e.age || 3) }, t); else drawInfected(R, { walk: t * 1.5, speed: e.st === 1 ? 5 : 0, ...e, atk: e.atk != null ? t - e.atk : -9 }, t, { ghost: e.ghost, batch: true, heat }); }   // test hook: a lineup
   R.style({ outline: 0, rim: 0.2 });
-  for (const c of OB.corpses) if (Math.hypot(c.x - cam.x, c.z - cam.z) < 50) drawCorpse(R, c, t);
+  for (const c of OB.corpses) if (Math.hypot(c.x - cam.x, c.z - cam.z) < 50 && ((c.x - cam.x) * fx + (c.z - cam.z) * fz) > -3) drawCorpse(R, c, t);
+  OB.shown = shown; OB.calls = R.flushCrowd();
   // thrown things in flight
   for (const o of OB.oj.values()) {
     if (o.k === 'rock') R.rbox(o.rx, o.ry, o.rz, 0.7, 0.55, 0.6, t * 5, t * 3, [0.5, 0.48, 0.45], 0.12);
@@ -267,17 +291,29 @@ export function drawWorld(R, t, cam) {
   }
   for (const a of OB.ar) if (a[1] === 'pipe') drawObItem(R, 'pipe', a[2], a[3] + 0.05, a[4], 0, t);
   // closed dynamic pieces, the alarm panel, the radio
-  if (map && map.dyn) for (const d of map.dyn) if (map.boxes.includes(d.box)) drawDyn(R, d, t);
+  if (map && map.dyn) for (const d of map.dyn) { if (d.kind === 'safedoor') { const q = map.safe.find(x => x.id === d.id), z = map[q.zone], b = d.box, ax = b.x1 - b.x0 > b.z1 - b.z0; drawDyn(R, { ...d, open: OB.doorK.get(d.id) ?? 0, locked: ((OB.st || {}).lk || '').split(',').includes(d.id), into: Math.sign(ax ? (z.z0 + z.z1) / 2 - q.z : (z.x0 + z.x1) / 2 - q.x) || 1 }, t); } else if (map.boxes.includes(d.box)) drawDyn(R, d, t); }
   const st = OB.st || {};
   if (map && map.crescendo) drawPanel(R, map.crescendo, 'panel', st.cr > 0 ? st.cr : 0, t);
   if (map && map.finale) drawPanel(R, map.finale.radio, 'radio', st.fn > 0 ? 1 : 0, t);
   R.style();
 }
+/** Can any part of it be seen from the camera? Head, chest and either side. */
+function seen(cam, e, d) {
+  const h = e.k === 'brute' ? 2.4 : e.k === 'crawler' ? 0.5 : 1.7, px = -(e.rz - cam.z) / d * 0.45, pz = (e.rx - cam.x) / d * 0.45;
+  for (const [x, y, z] of [[0, h, 0], [px, h * 0.7, pz], [-px, h * 0.7, -pz], [0, 0.3, 0]]) { const v = [e.rx + x - cam.x, e.ry + y - cam.y, e.rz + z - cam.z], l = Math.hypot(...v); if (!raycast(C.game.map.boxes, [cam.x, cam.y, cam.z], [v[0] / l, v[1] / l, v[2] / l], l)) return true; }
+  return false;
+}
 export function drawTransparent(R, t, cam) {
   const s = S();
+  // laser sight: a dot where the gun points
+  if (s.team === 0 && s.alive && weapon(s.cur).laser && !(s.sprintT > 0.4)) {
+    const f = dirFromAngles(s.yaw, s.pitch), o = [cam.x, cam.y, cam.z], h = raycast(C.game.map.boxes, o, f, 45); let T = h ? h.t : 45;
+    for (const e of OB.ents.values()) { const dx = e.rx - o[0], dz = e.rz - o[2], k = dx * f[0] + dz * f[2]; if (k > 0.5 && k < T && Math.hypot(dx - f[0] * k, dz - f[2] * k) < 0.32) { const y = o[1] + f[1] * k; if (y > e.ry && y < e.ry + 1.8) T = k - 0.25; } }
+    if (T < 44.9) { const r = 0.006 + T * 0.0016, c = weapon(s.cur).laser, q = [o[0] + f[0] * (T - 0.02), o[1] + f[1] * (T - 0.02), o[2] + f[2] * (T - 0.02)]; R.sphere(...q, r, r, r, c, 1, 1); R.sphere(...q, r * 2.6, r * 2.6, r * 2.6, c, 1, 0.22); }
+  }
   // soft contact shadows, so the horde stands on the ground instead of floating over it
   const BR = { common: 0.5, lurker: 0.62, tether: 0.5, bloater: 0.85, spitter: 0.48, brute: 1.15, weeper: 0.55, rammer: 0.75, crawler: 0 };
-  for (const e of window.__obShow ? [...OB.ents.values(), ...window.__obShow.filter(x => !x.corpse)] : OB.ents.values()) if (e.st !== 4 && Math.hypot(e.rx - cam.x, e.rz - cam.z) < 32) for (let i = 0; i < 6; i++) R.blob(e.rx, e.ry + i * 0.002, e.rz, (BR[e.k] || 0.5) * (1.15 - i * 0.17), 0.1);
+  for (const e of window.__obShow ? [...OB.ents.values(), ...window.__obShow.filter(x => !x.corpse)] : OB.ents.values()) if (e.st !== 4 && Math.hypot(e.rx - cam.x, e.rz - cam.z) < 32 && e.vis !== false && e.st !== 13) { const d = Math.hypot(e.rx - cam.x, e.rz - cam.z), n = d < 8 ? 6 : d < 16 ? 3 : 1; for (let i = 0; i < n; i++) R.blob(e.rx, e.ry + i * 0.002, e.rz, (BR[e.k] || 0.5) * (1.15 - i * 1.02 / n - (n < 6 ? 0.2 : 0)), 0.6 / n * (n < 6 ? 0.8 : 1)); }
   for (const a of OB.ar) {
     const [, k, x, y, z, r, left] = a;
     if (k === 'acid') { R.sphere(x, y + 0.03, z, r, 0.035, r, [0.45, 1, 0.15], 0.9, 0.55 * Math.min(1, left / 1.2)); for (let i = 0; i < 4; i++) { const ang = t * 0.7 + i * 1.6, rr = r * 0.6 * ((i % 2) + 0.5) / 1.5; R.sphere(x + Math.cos(ang) * rr, y + 0.1 + Math.abs(Math.sin(t * 3 + i)) * 0.15, z + Math.sin(ang) * rr, 0.12, 0.08, 0.12, [0.6, 1, 0.3], 1, 0.5); } }
@@ -317,7 +353,7 @@ export function drawViewmodel(R, t, cam) {
   if (S().team !== 1 || OB.ghost || !S().alive) return false;
   R.beginViewmodel(Math.max(0.6, cam.fov * 0.62 + 0.1));
   const sw = clamp(1 - (t - (OB.swingAt || -9)) / 0.35, 0, 1), b = S().body;
-  drawClaws(R, OB.cls || 'common', t, Math.sin(sw * Math.PI), Math.min(1, Math.hypot(b.vx, b.vz) / 6));
+  drawClaws(R, OB.cls || 'common', t, Math.sin(sw * Math.PI), Math.min(1, Math.hypot(b.vx, b.vz) / 6), OB.swingN % 2 ? -1 : 1);
   R.endViewmodel();
   return true;
 }
@@ -360,9 +396,22 @@ export function drawHud(h, W, H, t) {
     }
     if (s.team === 1 && p.team === 0 && p.al) {
       const pp = C.project(p.rx, p.ry + 1.0, p.rz); if (!pp) continue;
-      h.globalAlpha = 0.85; h.strokeStyle = p.o.st === ST.DOWN ? '#ffd23f' : '#ff4a3a'; h.lineWidth = 2.5; h.beginPath(); h.ellipse(pp.x, pp.y, 11, 22, 0, 0, 7); h.stroke(); h.globalAlpha = 1;
+      h.globalAlpha = 0.85; h.strokeStyle = p.o.st === ST.DOWN ? '#ffd23f' : '#ff4a3a'; h.lineWidth = 2.5; h.beginPath(); h.ellipse(pp.x, pp.y, 11, 22, 0, 0, 7); h.stroke();
+      const dn = p.o.st === ST.DOWN, v = clamp(dn ? p.o.dh / SURV.downHp : (p.hp + (p.o.tp || 0)) / 100, 0, 1), hot = S().hitOn === p.id && t - (S().hitMark || -9) < 0.25;                        // their health, so you can see what your hits do
+      h.fillStyle = 'rgba(0,0,0,0.65)'; h.fillRect(pp.x - 23, pp.y - 38, 46, 7); h.fillStyle = hot ? '#fff' : dn ? '#ff4040' : v > 0.39 ? '#4cd964' : v > 0.24 ? '#ffb020' : '#ff4040'; h.fillRect(pp.x - 22, pp.y - 37, 44 * v, 5);
+      h.globalAlpha = 1;
     }
   }
+  // threat sensor: special infected nearby, through walls
+  if (s.team === 0 && s.alive && weapon(s.cur).sense) {
+    const R0 = weapon(s.cur).sense, mark = (x, y, z, k) => { const d = Math.hypot(x - s.body.x, z - s.body.z), pp = d < R0 && C.project(x, y + 1, z); if (!pp) return; h.strokeStyle = '#ffcf4a'; h.lineWidth = 2; h.beginPath(); h.moveTo(pp.x, pp.y - 11); h.lineTo(pp.x + 9, pp.y); h.lineTo(pp.x, pp.y + 11); h.lineTo(pp.x - 9, pp.y); h.closePath(); h.stroke(); h.font = '700 11px system-ui'; h.textAlign = 'center'; h.fillStyle = '#ffcf4a'; h.fillText(`${KNAME(k).toUpperCase()} ${Math.round(d)}m`, pp.x, pp.y - 17); };
+    for (const e of OB.ents.values()) if (!isCommon(e.k) && e.st !== 10) mark(e.rx, e.ry, e.rz, e.k);
+    for (const p of s.players.values()) if (p.team === 1 && p.al && p.o && p.o.st !== ST.GHOST && !p.o.bd && p.o.cl >= 0) mark(p.rx, p.ry, p.rz, KIND_IDS[p.o.cl]);
+  }
+  // locking or unlocking a door
+  if (o.dq != null) { h.lineWidth = 7; h.strokeStyle = 'rgba(0,0,0,0.5)'; h.beginPath(); h.arc(cx, cy + 70, 30, 0, 7); h.stroke(); h.strokeStyle = '#ffcf4a'; h.beginPath(); h.arc(cx, cy + 70, 30, -Math.PI / 2, -Math.PI / 2 + o.dq / 100 * Math.PI * 2); h.stroke(); }
+  // stamina: under the reticle, only while it matters
+  if (s.team === 0 && s.alive && OB.stam < SURV.stamina - 0.02) { const k = OB.stam / SURV.stamina, bw = 120; h.fillStyle = 'rgba(0,0,0,0.5)'; h.fillRect(cx - bw / 2 - 1, H * 0.8 - 1, bw + 2, 7); h.fillStyle = OB.winded ? '#ff5a4a' : k < 0.3 ? '#ffb020' : '#e8f4ff'; h.fillRect(cx - bw / 2, H * 0.8, bw * k, 5); }
   // use prompt
   const pr = usePrompt();
   if (pr) { h.font = '700 14px system-ui'; h.textAlign = 'center'; h.lineWidth = 4; h.strokeStyle = 'rgba(0,0,0,0.7)'; h.strokeText(pr, cx, cy + 60); h.fillStyle = '#fff'; h.fillText(pr, cx, cy + 60); }
@@ -380,6 +429,13 @@ export function drawHud(h, W, H, t) {
   if (s.team === 1) drawInfectedHud(h, W, H, t);
 }
 
+/** The infected's own reticle: white, red for a moment when a survivor goes down, with the damage of the last hits beside it. */
+export function drawClawReticle(h, cx, cy, t, s) {
+  if (OB.ghost) return; const kill = t - (s.killAt || -9) < 0.35; h.strokeStyle = h.fillStyle = kill ? '#ff3b3b' : '#fff'; h.globalAlpha = 0.9; h.shadowColor = 'rgba(0,0,0,0.75)'; h.shadowBlur = 3; h.lineWidth = 2.2;
+  h.beginPath(); h.arc(cx, cy, 1.8, 0, 7); h.fill(); for (const a of [-0.6, Math.PI - 0.6 + 1.2]) { h.beginPath(); h.arc(cx, cy, 13, a, a + 1.2); h.stroke(); }
+  const age = t - (s.hitSumAt || -9); if (age < 1.6 && s.hitSum) { h.globalAlpha = Math.min(1, (1.6 - age) * 2); h.textAlign = 'left'; h.font = `800 ${age < 0.12 ? 25 : 21}px system-ui`; h.fillStyle = kill || s.hitKind === 'kill' ? '#ff5a4a' : '#ffd9a0'; h.fillText(s.hitKind === 'kill' ? `${Math.round(s.hitSum)} · DOWN!` : `${Math.round(s.hitSum)}`, cx + 26, cy - 12); }
+  h.shadowBlur = 0; h.globalAlpha = 1;
+}
 function drawInfectedHud(h, W, H, t) {
   const o = myO(), cx = W / 2;
   h.textAlign = 'center';
@@ -405,6 +461,12 @@ function usePrompt() {
   for (const p of s.players.values()) if (p.id !== C.game.myId && p.o && p.o.st === ST.DOWN && Math.hypot(p.rx - b.x, p.rz - b.z) < SURV.useRange) return `${key('use')} HOLD TO REVIVE ${p.name.toUpperCase()}`;
   if (map.crescendo && (OB.st || {}).cr === 0 && Math.hypot(map.crescendo.x - b.x, map.crescendo.z - b.z) < 2.4) return `${key('use')} ${map.crescendo.label} (THIS WILL BE LOUD)`;
   if (map.finale && (OB.st || {}).fn === 0 && Math.hypot(map.finale.radio.x - b.x, map.finale.radio.z - b.z) < 2.4) return `${key('use')} ${map.finale.label}`;
+  { const fx0 = -Math.sin(s.yaw), fz0 = -Math.cos(s.yaw);
+    for (const d of map.safe || []) {
+      const b0 = map.dyn.find(x => x.id === d.id).box, x = clamp(b.x, b0.x0, b0.x1), z = clamp(b.z, b0.z0, b0.z1), l = Math.hypot(x - b.x, z - b.z); if (l > 2.3 || l > 0.7 && ((x - b.x) * fx0 + (z - b.z) * fz0) / l < 0.2) continue;
+      const Z = map[d.zone], inside = b.x > Z.x0 && b.x < Z.x1 && b.z > Z.z0 && b.z < Z.z1, shut = map.boxes.includes(b0), lk = ((OB.st || {}).lk || '').split(',').includes(d.id);
+      return lk ? `HOLD ${key('use')} TO UNLOCK${inside ? '' : ' (3 SECONDS FROM OUTSIDE)'}` : `${key('use')} ${shut ? 'OPEN' : 'CLOSE'}${inside ? ' · HOLD TO LOCK' : ''}`;
+    } }
   for (const c of map.closets || []) if (map.boxes.includes((map.dyn.find(d => d.id === c.door) || {}).box) && Math.hypot(c.out.x - b.x, c.out.z - b.z) < 2.6) return `${key('use')} OPEN THE DOOR`;
   const fx = -Math.sin(s.yaw), fz = -Math.cos(s.yaw);
   let best = null, bs = Infinity;
@@ -442,6 +504,7 @@ export function updateHUD(t) {
   if (st.cr === 1) note = `ALARM · GATE OPENS IN ${st.cro}s`;
   else if (st.fn === 1) note = 'FINALE · HOLD OUT';
   else if (st.fn === 3) note = `THE BOAT LEAVES IN ${st.fl}s · GET TO THE PIER`;
+  else if (st.cu && s.team === 0) note = 'EVERYONE IS IN · SHUT THE DOOR';
   else if (!st.st) note = s.team === 0 ? 'LEAVE THE SAFE ROOM WHEN READY' : 'WAITING FOR THE SURVIVORS';
   else if (OB.bruteOn && [...OB.ents.values()].some(e => e.k === 'brute')) note = 'BRUTE!';
   setH('ob-note', note);
@@ -469,7 +532,7 @@ export function updateHUD(t) {
     else if (o.st === ST.DEAD) stx = 'YOU DIED<small>You will wait in a rescue closet further along the route.</small>';
     else if (o.st === ST.CLOSET) stx = 'RESCUE CLOSET<small>Wait for your team to open the door.</small>';
   }
-  if (s.team === 1 && s.alive && o.bd) {
+  if (s.team === 1 && s.alive && o.bd && !(OB.chapterMsg && t - OB.chapterMsg.t < 8)) {
     const uk = esc((settings.keys.use || '').replace(/^Key/, ''));
     stx = o.rs > 0 ? `<small>Playing as one of the horde · your special is ready in ${o.rs}s</small>` : `YOUR SPECIAL IS READY<small>Press ${uk} to take it, or fight on as you are.</small>`;
   } else if (s.team === 1 && s.alive && !OB.ghost && OB.cls === 'crawler') stx = o.li ? '<small>You look dead. Let a survivor walk past, then use your ability to grab.</small>' : '<small>Keep still to play dead.</small>';
@@ -486,21 +549,21 @@ function ambientAudio(t) {
   if (t > OB.groanAt) {
     OB.groanAt = t + 1.2 + Math.random() * 2.5;
     let best = null, bd = 30;
-    for (const e of OB.ents.values()) if (e.k === 'common') { const d = Math.hypot(e.rx - b.x, e.rz - b.z); if (d < bd && Math.random() < 0.4) { bd = d; best = e; } }
+    for (const e of OB.ents.values()) if (isCommon(e.k)) { const d = Math.hypot(e.rx - b.x, e.rz - b.z); if (d < bd && Math.random() < 0.4) { bd = d; best = e; } }
     if (best) audio.play(best.st === 1 ? 'snarl' : 'groan', C.spatial(best.rx, best.ry + 1.5, best.rz, best.st === 1 ? 0.9 : 0.6));
   }
   for (const e of OB.ents.values()) {
-    if (e.k === 'common' || e.k === 'brute') continue;
+    if (e.k === 'common' || e.k === 'brute' || e.k === 'cop') continue;
     const d = Math.hypot(e.rx - b.x, e.rz - b.z);
     const next = OB.cueAt[e.id] || 0;
     if (t < next || d > (e.st === 10 ? 6 : 34)) continue;                                      // a Crawler playing dead only gives itself away up close
     OB.cueAt[e.id] = t + (e.k === 'weeper' ? 2.6 : 3 + Math.random() * 4);
     if (e.st === 10) { OB.cueAt[e.id] = t + 4 + Math.random() * 4; audio.play('rasp', C.spatial(e.rx, e.ry + 0.3, e.rz, 0.5)); continue; }
-    audio.play(e.k === 'weeper' ? (e.st === 7 ? 'weeperrage' : 'sob') : e.k, C.spatial(e.rx, e.ry + 1.5, e.rz, e.k === 'weeper' ? 1.4 : 1));
+    audio.play(e.k === 'clown' ? 'squeak' : e.k === 'coach' ? 'whistle' : e.k === 'weeper' ? (e.st === 7 ? 'weeperrage' : 'sob') : e.k, C.spatial(e.rx, e.ry + 1.5, e.rz, e.k === 'weeper' ? 1.4 : 1));
   }
   // music intensity: horde nearby, the Brute, the finale
   const chasing = [...OB.ents.values()].filter(e => e.st === 1 || e.st === 2).length, brute = [...OB.ents.values()].some(e => e.k === 'brute') || [...s.players.values()].some(p => p.o && KIND_IDS[p.o.cl] === 'brute' && p.al);
-  const want = brute ? 1 : clamp(chasing / 16, 0, 0.85) + (t - OB.hordeAt < 12 ? 0.25 : 0);
+  const want = brute ? 1 : clamp(chasing / 45, 0, 0.85) + (t - OB.hordeAt < 12 ? 0.25 : 0);
   OB.tension = lerp(OB.tension, want, 0.02);
   audio.setTension(OB.tension, brute);
 }

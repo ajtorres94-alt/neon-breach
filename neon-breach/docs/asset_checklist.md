@@ -24,6 +24,9 @@ Metres everywhere, y up, characters and vehicles face +z, gun muzzles point to -
 | 16 | spitter | about 1.8 high; `art/specs.py` scales each | ground, between the feet | 16.9k | Done |
 | 17 | tether | about 1.8 high; `art/specs.py` scales each | ground, between the feet | 14.6k | Done |
 | 18 | weeper | about 1.8 high; `art/specs.py` scales each | ground, between the feet | 15.2k | Done |
+| 18a | clown | about 1.8 high; horde variant | ground, between the feet | 14.6k | Done |
+| 18b | cop | about 1.8 high; horde variant | ground, between the feet | 14.0k | Done |
+| 18c | coach | about 1.8 high; horde variant | ground, between the feet | 14.1k | Done |
 
 ## Guns (origin = trigger hand)
 
@@ -45,6 +48,7 @@ Metres everywhere, y up, characters and vehicles face +z, gun muzzles point to -
 | 32 | launcher | 0.13 x 0.21 x 1.32 | trigger hand | 24.0k | Done |
 | 33 | golden | 0.03 x 0.18 x 0.27 | trigger hand | 23.1k | Done |
 | 34 | First-person hands (grip, cup, support) | life size | centre of the held grip | 14k each | Done |
+| 34a | Gunsmith parts (50 meshes, `art/attach.py`) | fitted per gun in `client/kits.js` | mounting point | 1.1k to 4.2k | Done |
 
 ## Set pieces
 

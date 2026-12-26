@@ -4,6 +4,7 @@ import { P, stepBody, raycast, dirFromAngles, norm3 } from '../shared/physics.js
 import { nearestNode, findPath } from '../shared/nav.js';
 import { SURV, INF } from '../shared/outbreak.js';
 import { WEAPONS } from '../shared/weapons.js';
+import { obWeapon } from '../shared/gunsmith.js';
 
 const angDiff = (a, b) => { let d = b - a; while (d > Math.PI) d -= 2 * Math.PI; while (d < -Math.PI) d += 2 * Math.PI; return d; };
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
@@ -23,7 +24,8 @@ function scan(ob, p, t) {
     if (raycast(ob.map.boxes, eye, [dir[0] / L, dir[1] / L, dir[2] / L], L - 0.3)) return;
     out.push({ a, k, d, hy });
   };
-  for (const e of ob.ents) { if (e.delay > t || e.dead) continue; if (e.k === 'weeper' && e.st === 'sit') continue; if (e.st === 'lie' && !((e.seed * 97 + p.id * 0.37) % 1 < 0.35 && Math.hypot(e.x - p.x, e.z - p.z) < 5)) continue; if (e.k === 'common' && e.st === 'idle' && Math.hypot(e.x - p.x, e.z - p.z) > 7) continue; consider(e, e.k, e.k === 'brute' ? 1.5 : e.k === 'common' ? 1.35 : e.k === 'crawler' ? 0.28 : 1.1); }
+  let seen = 0; const near = ob.ents.length > 40 ? ob.ents.filter(e => Math.abs(e.x - p.x) < 32 && Math.abs(e.z - p.z) < 32).sort((a, c) => (a.x - p.x) ** 2 + (a.z - p.z) ** 2 - (c.x - p.x) ** 2 - (c.z - p.z) ** 2) : ob.ents;
+  for (const e of near) { if (e.k === 'common' && seen >= 14) continue; if (e.k === 'common') seen++; if (e.delay > t || e.dead) continue; if (e.k === 'weeper' && e.st === 'sit') continue; if (e.st === 'lie' && !((e.seed * 97 + p.id * 0.37) % 1 < 0.35 && Math.hypot(e.x - p.x, e.z - p.z) < 5)) continue; if (e.k === 'common' && e.st === 'idle' && Math.hypot(e.x - p.x, e.z - p.z) > 7) continue; consider(e, e.k, e.k === 'brute' ? 1.5 : e.k === 'common' ? 1.35 : e.k === 'crawler' ? 0.28 : 1.1); }
   for (const q of ob.infectedPlayers()) if (q.alive && !q.ghost && !q.lying) consider(q, q.cls, q.cls === 'brute' ? 1.5 : q.cls === 'crawler' ? 0.28 : 1.0);
   out.sort((a, b) => a.d - b.d);
   return out;
@@ -44,7 +46,7 @@ function goTo(ob, p, b, goal, t) {
   if (!b.path || t >= b.pathAt || b.goalKey !== goal.key) {
     b.pathAt = t + 0.7; b.goalKey = goal.key;
     const a = ob.node(p.x, p.y, p.z), g = ob.node(goal.x, goal.y || 0, goal.z);
-    b.path = a && g ? findPath(nav, a.i, g.i, ob.closed) : null; b.pi = 1;
+    b.path = a && g ? findPath(nav, a.i, g.i, ob.walls) : null; b.pi = 1;
   }
   if (!b.path) { const dg = Math.hypot(goal.x - p.x, goal.z - p.z); if (dg < 5) { const d = dg || 1; return [(goal.x - p.x) / d, (goal.z - p.z) / d, dg]; } return [0, 0, 0]; }
   while (b.pi < b.path.length) { const n = nav.nodes[b.path[b.pi]]; if (Math.hypot(n.x - p.x, n.z - p.z) < 0.9 && Math.abs(n.y - p.y) < 1.2) b.pi++; else break; }
@@ -99,10 +101,18 @@ export function survivorBotThink(ob, p, dt, t) {
   const dyaw = angDiff(p.yaw, wantYaw);
   if (aiming || !p.use) { p.yaw += clamp(dyaw, -turn, turn); p.pitch += clamp(wantPitch - p.pitch, -turn, turn); }
   if (aiming && t >= b.reactAt && Math.abs(dyaw) < 0.14 && !p.pinBy && !p.use) {
-    const w = WEAPONS[p.wpn] || WEAPONS.pistol;
+    const w = obWeapon(p.wpn, p.kits && p.kits[p.wpn]) || WEAPONS.pistol;
     if (t >= (b.nextShot || 0)) { room.fire(p, p.wpn, eye, dirFromAngles(p.yaw, p.pitch), false); b.nextShot = t + 1 / w.rate + (w.auto ? 0 : 0.08 + Math.random() * 0.12); }
   }
   if (p.down || p.pinBy) return;
+  // ---- a crowd coming in: throw what we carry, at its thickest part and not at our own feet
+  if (p.thr && !p.use && t > (b.throwAt || 0)) {
+    b.throwAt = t + 0.6; const c = ob.ents.filter(e => e.k === 'common' && e.st !== 'idle' && !e.trav && Math.hypot(e.x - p.x, e.z - p.z) < 17 && Math.hypot(e.x - p.x, e.z - p.z) > 6 && Math.abs(e.y - p.y) < 2);
+    if (c.length >= 14) {
+      const q = c[(Math.random() * c.length) | 0], dx = q.x - p.x, dz = q.z - p.z, d = Math.hypot(dx, dz);
+      if (!ob.areas.some(a => a.owner === p.id && a.until > t + 2) && c.filter(e => Math.hypot(e.x - q.x, e.z - q.z) < 5).length >= 8 && ob.los(p, 1.5, q, 1.2)) { ob.onThrowItem(p, eye, norm3([dx, Math.min(0.5, d * 0.012) * d, dz])); b.throwAt = t + 9; }
+    }
+  }
   const hazard = ob.areas.some(a => (a.kind === 'acid' || a.kind === 'fire') && Math.hypot(p.x - a.x, p.z - a.z) < a.r + 0.6);
   if (p.use && hazard) ob.endUse(p, false);
   if (p.use) { if (p.use.kind === 'revive' && t - p.use.start > 0.2) return; if (p.use.kind === 'heal') return; }
@@ -161,6 +171,12 @@ export function survivorBotThink(ob, p, dt, t) {
       }
     }
   }
+  // ---- a shut safe-room door between here and there: open it. A locked one is a human's business unless there are none, or the bot is the one left outside.
+  if (goal) for (const d of ob.doors.values()) {
+    if (!ob.shut(d) || ob.insideOf(d, p) === ob.insideOf(d, goal) || Math.hypot(d.x - p.x, d.z - p.z) > 3.2) { if (b.doorId === d.id) b.doorId = null; continue; }
+    if (b.doorId !== d.id) { b.doorId = d.id; b.doorAt = t; }
+    if (d.locked) { if (t - b.doorAt > (ob.insideOf(d, p) && mates.some(q => !q.bot) ? 1e9 : ob.insideOf(d, p) ? 0.5 : 3)) ob.lockDoor(d, false, p); } else if (t - b.doorAt > 0.4) ob.openDoor(d, p);
+  }
   // ---- move
   let wx = 0, wz = 0, moving = false;
   if (goal) {
@@ -183,6 +199,7 @@ export function survivorBotThink(ob, p, dt, t) {
   if (!aiming && moving) { const wy = Math.atan2(-wx, -wz); p.yaw += clamp(angDiff(p.yaw, wy), -turn, turn); p.pitch *= 0.9; }
   let f = 0, r = 0;
   if (moving) { const sy = Math.sin(p.yaw), cy = Math.cos(p.yaw); f = wx * -sy + wz * -cy; r = wx * cy + wz * -sy; }
-  const speed = (p.hp + p.tmp < SURV.limpBelow) ? SURV.limp : SURV.run;
-  stepBody(ob.map.boxes, p, { f, r, yaw: p.yaw, jump: t < b.jumpUntil, crouch: false, ads: false, speed }, dt);
+  const speed = (p.hp + p.tmp < SURV.limpBelow) ? SURV.limp : SURV.run, hurry = moving && !tgt && p.stam > (p.sprinting ? 0.1 : 2.5) && goal && Math.hypot(goal.x - p.x, goal.z - p.z) > 9 && (goal.key === 'lead' || String(goal.key).startsWith('rev') || String(goal.key).startsWith('pin'));
+  ob.sprint(p, !!hurry, hurry ? 9 : 0, dt);
+  stepBody(ob.map.boxes, p, { f, r, yaw: p.yaw, jump: t < b.jumpUntil, crouch: false, ads: false, speed: speed * (hurry ? SURV.sprint : 1) }, dt);
 }

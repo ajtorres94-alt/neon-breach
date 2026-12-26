@@ -1,10 +1,12 @@
 // Menus, staging area, overlays and the settings panel. Game logic lives in game.js.
-import { game, initGame, join, leave, send, sendVote, setTeam, sendCfg, startMatch, backToLobby, setOperator, isHost, requestLock, releaseLock, takeScreenshot } from './game.js';
+import { game, initGame, join, leave, send, sendVote, setTeam, sendCfg, startMatch, backToLobby, setOperator, isHost, requestLock, releaseLock, takeScreenshot, gunPicture } from './game.js';
+import * as OB from './outbreak.js';
+import { SLOTS, PARTS, EMPTY, slotOk, cleanKit, obWeapon, describe } from '/shared/gunsmith.js';
 import { settings, saveSettings, resetSection, onSettings, ACTIONS, bindLabel, OPERATORS, teamInfo, DEFAULTS, setTeamNames } from './settings.js';
 import { input } from './input.js';
 import * as audio from './audio.js';
 import { getMap, mapList } from '/shared/maps.js';
-import { MODES } from '/shared/weapons.js';
+import { MODES, WEAPONS, WEAPON_ORDER } from '/shared/weapons.js';
 import { boardHTML, esc } from './board.js';
 
 const $ = (id) => document.getElementById(id);
@@ -86,6 +88,8 @@ $('btn-create').addEventListener('click', () => doJoin({ create: true }));
 $('btn-join').addEventListener('click', () => { if (codeIn.value.length < 4) { menuError('Enter the 4-character room code.'); codeIn.focus(); return; } doJoin({ room: codeIn.value }); });
 $('btn-settings').addEventListener('click', () => openSettings());
 $('btn-lb-settings').addEventListener('click', () => openSettings());
+$('btn-lb-guns').addEventListener('click', () => openSettings('Gunsmith'));
+$('btn-pause-guns').addEventListener('click', () => openSettings('Gunsmith'));
 $('btn-leave').addEventListener('click', () => doLeave());
 
 let browserTimer = 0;
@@ -257,7 +261,7 @@ const TABS = {
   ] },
   Sight: { reset: ['sight'], items: [
     SEL('sight.shape', 'Reticle shape', [['cross', 'Crosshair'], ['circle', 'Ring'], ['chevron', 'Chevron']]),
-    SEL('sight.color', 'Reticle colour', [['red', 'Red'], ['green', 'Green']]), N('sight.size', 'Reticle size', 0.6, 2.2, 0.1),
+    SEL('sight.color', 'Reticle colour', [['white', 'White'], ['red', 'Red'], ['green', 'Green']], 'Turns red for a moment on every kill'), N('sight.size', 'Reticle size', 0.6, 2.2, 0.1),
   ] },
   Audio: { reset: ['audio'], items: [
     N('audio.master', 'Master', 0, 1, 0.05), N('audio.sfx', 'Effects', 0, 1, 0.05), N('audio.ui', 'Interface', 0, 1, 0.05), N('audio.music', 'Music', 0, 1, 0.05),
@@ -269,6 +273,7 @@ const TABS = {
     N('pad.sens', 'Look sensitivity', 0.3, 2.5, 0.05), N('pad.deadzone', 'Dead zone', 0.05, 0.4, 0.01), C('pad.invert', 'Invert vertical look'),
     { type: 'note', text: 'Left stick move · right stick aim · LT aim · RT fire · A jump · B crouch · X reload · Y switch weapon · LB proximity mine · RB throwing knife · left-stick click laser mine · right-stick click melee · D-pad left-right lean · D-pad up callout wheel (flick the right stick, release) · View scoreboard · Menu pause.' },
   ] },
+  Gunsmith: { reset: [], gunsmith: true, items: [] },
   Operator: { reset: [], operator: true, items: [] },
   HUD: { reset: ['hud'], items: [ C('hud.minimap', 'Show minimap'), N('hud.mapSize', 'Minimap size', 0.7, 1.6, 0.05), C('hud.mapRotate', 'Rotate minimap with view') ] },
   Accessibility: { reset: ['access'], items: [
@@ -288,7 +293,7 @@ window.addEventListener('keydown', (e) => { if (e.key === 'Escape' && !$('settin
 $('settings').addEventListener('mousedown', (e) => { if (e.target === $('settings')) closeSettings(); });
 $('btn-set-reset').addEventListener('click', () => {
   const t = TABS[curTab];
-  if (t.operator) { settings.op = 0; saveSettings(); setOperator(0); } else t.reset.forEach(resetSection);
+  if (t.gunsmith) { delete settings.guns[gsGun]; saveSettings(); OB.kitChanged(); } else if (t.operator) { settings.op = 0; saveSettings(); setOperator(0); } else t.reset.forEach(resetSection);
   renderSettings();
 });
 
@@ -301,6 +306,7 @@ function renderSettings() {
     for (const [act, label] of ACTIONS) body.appendChild(keyRow(act, label));
   }
   if (tab.operator) body.appendChild(operatorPanel());
+  if (tab.gunsmith) body.appendChild(gunsmithPanel());
 }
 $('set-tabs').addEventListener('click', (e) => { const b = e.target.closest('[data-tab]'); if (b) { curTab = b.dataset.tab; renderSettings(); } });
 
@@ -345,6 +351,28 @@ function keyRow(act, label) {
     });
   });
   row.appendChild(b); return row;
+}
+
+// ---- gunsmith: pick a gun, then one of eight parts for each slot. Saved with the settings and sent to the server at once.
+let gsGun = 'pistol', gsSlot = 0, gsTimer = 0; const GS_GUNS = WEAPON_ORDER.filter(id => slotOk(id, 'scope'));
+function gunsmithPanel() {
+  const wrap = document.createElement('div'); wrap.className = 'full gunsmith'; 
+  const code = cleanKit(gsGun, settings.guns[gsGun]), slots = SLOTS.map(([k, l], i) => ({ k, l, i })).filter(q => slotOk(gsGun, q.k)); if (!slots.some(q => q.i === gsSlot)) gsSlot = 0;
+  const a = obWeapon(gsGun, EMPTY), b = obWeapon(gsGun, code), num = (v, d = 0) => (+v).toFixed(d);
+  const rows = [['Damage', a.dmg * a.pellets, b.dmg * b.pellets, 1, 0], ['Headshot', a.dmg * a.pellets * a.hs, b.dmg * b.pellets * b.hs, 1, 0], ['Shots a second', a.rate, b.rate, 1, 1], ['Magazine', a.mag, b.mag, 1, 0], ['Spare ammo', a.reserve, b.reserve, 1, 0], ['Reload', a.reload, b.reload, -1, 2, ' s'], ['Hip spread', a.spread * 100, b.spread * 100, -1, 1], ['Aimed spread', a.adsSpread * 100, b.adsSpread * 100, -1, 2], ['Recoil', a.recoil * 1000, b.recoil * 1000, -1, 0], ['Range', a.range, b.range, 1, 0, ' m'], ['Move speed', 100, b.move * 100, 1, 0, '%'], ['Zoom', a.zoom, b.zoom, 1, 1, 'x']];
+  const chip = (n, p) => `<button class="gpart ${+code[gsSlot] === n ? 'on' : ''}" data-part="${n}"><b>${esc(p ? p.name : 'Factory')}</b><span>${p ? describe(p).map(q => `<i class="${q.good ? 'up' : 'dn'}">${esc(q.text)}</i>`).join('') : 'as it comes'}</span></button>`;
+  wrap.innerHTML = `<div class="gguns">${GS_GUNS.map(id => `<button class="${id === gsGun ? 'on' : ''}" data-gun="${id}">${esc(WEAPONS[id].name)}${settings.guns[id] && cleanKit(id, settings.guns[id]) !== EMPTY ? ' <em>•</em>' : ''}</button>`).join('')}</div>
+    <div class="gtop"><div class="gpic"><img id="gs-pic" alt="${esc(WEAPONS[gsGun].name)}"></div><table class="gstat">${rows.map(([l, x, y, dir, d, u = '']) => { const inf = !Number.isFinite(x), dl = inf ? 0 : y - x, c = Math.abs(dl) < 1e-6 ? '' : Math.sign(dl) === dir ? 'up' : 'dn'; return `<tr><td>${l}</td><td class="${c}">${inf ? '∞' : num(y, d) + u}</td><td>${c ? num(x, d) + u : ''}</td></tr>`; }).join('')}</table></div>
+    <div class="gslots">${slots.map(q => `<button class="${q.i === gsSlot ? 'on' : ''}" data-slot="${q.i}">${q.l}<small>${esc(+code[q.i] ? PARTS[q.k][+code[q.i] - 1].name : 'Factory')}</small></button>`).join('')}</div>
+    <div class="gparts">${chip(0, null)}${PARTS[SLOTS[gsSlot][0]].map((p, i) => chip(i + 1, p)).join('')}</div>`;
+  wrap.addEventListener('click', (e) => {
+    const g = e.target.closest('[data-gun]'), sl = e.target.closest('[data-slot]'), p = e.target.closest('[data-part]'); if (!g && !sl && !p) return;
+    if (g) gsGun = g.dataset.gun; if (sl) gsSlot = +sl.dataset.slot;
+    if (p) { const c = [...code]; c[gsSlot] = p.dataset.part; settings.guns[gsGun] = cleanKit(gsGun, c.join('')); saveSettings(); OB.kitChanged(); }
+    const y = $('set-body').scrollTop; renderSettings(); $('set-body').scrollTop = y;
+  });
+  clearTimeout(gsTimer); const pic = () => { const im = $('gs-pic'); if (!im || curTab !== 'Gunsmith' || $('settings').classList.contains('hidden')) return; const u = gunPicture(gsGun, cleanKit(gsGun, settings.guns[gsGun])); if (u) im.src = u; else gsTimer = setTimeout(pic, 400); }; gsTimer = setTimeout(pic, 0);
+  return wrap;
 }
 
 function operatorPanel() {

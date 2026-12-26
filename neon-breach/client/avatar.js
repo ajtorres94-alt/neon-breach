@@ -234,7 +234,7 @@ function drawSoldierRaw(R, pl, t, o) {
   const A = (lx, ly, lz) => { const dy = ly - (hipY + 0.5), dz = lz; return wp(lean + lx, hipY + 0.5 + dy * cpp - dz * spp, dy * spp + dz * cpp); };
   const ox = 0.2, oy = hipY + 0.42 - 0.0, oz = -0.34;
   const g0 = R.state.tris;
-  drawGun(R, gun, { origin: A(ox, oy, oz), yaw: pl.ra, pitch: pl.rp, accent: o.accent, gold: o.gold, far: !!o.far, mid: !o.hi });
+  drawGun(R, gun, { origin: A(ox, oy, oz), yaw: pl.ra + mk * 0.95, pitch: pl.rp + mk * 0.15, accent: o.accent, gold: o.gold, far: !!o.far, mid: !o.hi, kit: pl.o && pl.o.kt });
   R.state.gunTris = R.state.tris - g0;
   const Mg = Array.from(R.rotate(pl.ra, pl.rp)), og = A(ox, oy, oz);                              // gun frame (same rotation drawGun uses)
   const Pg = (lx, ly, lz) => [og[0] + lx * Mg[0] + ly * Mg[3] + lz * Mg[6], og[1] + lx * Mg[1] + ly * Mg[4] + lz * Mg[7], og[2] + lx * Mg[2] + ly * Mg[5] + lz * Mg[8]];
@@ -290,10 +290,10 @@ function drawModelled(R, pl, t, o, wp, skin, J) {
     toes.push(-Math.max(0, -st) * 0.6 * amp + Math.max(0, st) * 0.22 * amp - (pl.crouch && i ? 0.7 : 0));
   }
   // weapon and the hands gripping it come first; the arms then reach for those wrists
-  const cpp = Math.cos(pl.rp), spp = Math.sin(pl.rp), A = (lx, ly, lz) => { const dy = ly - (hipY + 0.5); return wp(lean + lx, hipY + 0.5 + dy * cpp - lz * spp, dy * spp + lz * cpp); }, og = A(0.13, hipY + 0.44, -0.27), g0 = R.state.tris;
-  drawGun(R, gun, { origin: og, yaw: pl.ra, pitch: pl.rp, accent: o.accent, gold: o.gold, far: !!o.far, mid: !o.hi });
+  const cpp = Math.cos(pl.rp), spp = Math.sin(pl.rp), A = (lx, ly, lz) => { const dy = ly - (hipY + 0.5); return wp(lean + lx, hipY + 0.5 + dy * cpp - lz * spp, dy * spp + lz * cpp); }, mk = pl.o && pl.meleeAt ? Math.sin(clamp01((t - pl.meleeAt) / 0.42) * Math.PI) : 0, og = A(0.13 - mk * 0.08, hipY + 0.44 + mk * 0.1, -0.27 - mk * 0.26), g0 = R.state.tris;
+  drawGun(R, gun, { origin: og, yaw: pl.ra, pitch: pl.rp, accent: o.accent, gold: o.gold, far: !!o.far, mid: !o.hi, kit: pl.o && pl.o.kt });
   R.state.gunTris = R.state.tris - g0;
-  const M = Array.from(R.rotate(pl.ra, pl.rp)), P = (lx, ly, lz) => [og[0] + lx * M[0] + ly * M[3] + lz * M[6], og[1] + lx * M[1] + ly * M[4] + lz * M[7], og[2] + lx * M[2] + ly * M[5] + lz * M[8]];
+  const M = Array.from(R.rotate(pl.ra + mk * 0.95, pl.rp + mk * 0.15)), P = (lx, ly, lz) => [og[0] + lx * M[0] + ly * M[3] + lz * M[6], og[1] + lx * M[1] + ly * M[4] + lz * M[7], og[2] + lx * M[2] + ly * M[5] + lz * M[8]];
   pl.mz = P(0, 0.02, gun.muzzle - 0.01);
   const glove = agent ? [0.05, 0.045, 0.045] : [0.15, 0.145, 0.13], { w1, w2, c1, c2 } = drawGunHands(R, gun, { M, P, skin, glove, lod: o.far ? 1 : 0 });
   const bob = Math.abs(Math.sin(ph)) * 0.02 * amp, breath = Math.sin(t * 1.6 + (pl.id || 0)) * 0.004;

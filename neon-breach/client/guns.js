@@ -620,7 +620,7 @@ function bakeGroup(gun, group, accent, gold, nParts, worn = false) {
  */
 export function drawGun(R, gun, o) {
   const { origin, yaw = 0, pitch = 0, roll = 0, accent = [0.5, 0.5, 0.5], far = false, scale = 1 } = o, gold = !!gun.gold || !!o.gold;
-  if (drawGunModel(R, gun.id, origin, Array.from(R.rotate(yaw, pitch, roll)), { lod: far ? 2 : o.mid ? 1 : 0, gold, scale, kick: o.kick, pump: o.pump, noMag: o.noMag })) return;      // Blender model; below: the procedural stand-in
+  if (drawGunModel(R, gun.id, origin, Array.from(R.rotate(yaw, pitch, roll)), { lod: far ? 2 : o.mid ? 1 : 0, gold, scale, kick: o.kick, pump: o.pump, noMag: o.noMag, kit: o.kit })) return;      // Blender model; below: the procedural stand-in
   const smooth = !!o.smooth, n = far ? gun.nBase : o.mid ? gun.nDetail : gun.parts.length, rot = R.rotate(yaw, pitch, roll);
   const key = `gun:${gun.id}:${gold ? 'g' : accent.map(v => Math.round(v * 20)).join('.')}:${far ? 0 : o.mid ? 2 : 1}${smooth ? 's' : ''}`;
   for (const [name, spec, emit] of GROUPS) {

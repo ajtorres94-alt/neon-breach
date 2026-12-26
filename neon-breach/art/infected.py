@@ -224,6 +224,10 @@ def build(name, S):
         cover |= (W[:, 7] + W[:, 10] > 0.35) | ((arm > 0.5) & (armT > 0.95))                                                      # the game draws the hands, wrapped round whichever gun is held
         if S['kit'].get('hat') and 'hair' in parts and S['hair'] != 'long': P = co(parts['hair']); drop(parts['hair'], P[:, 1] > eye[1] + 0.075 * hs)
         if S['kit'].get('hat') and S.get('hair') == 'long': P = co(parts['hair']); drop(parts['hair'], P[:, 1] > eye[1] + 0.045 * hs)
+    if S.get('costume'):                                                                                                     # the horde's specialists: hats, wigs and badges on an ordinary infected
+        fn = dict(mesh_obj=mesh_obj, mod=mod, co=co, nor=nor, setco=setco, drop=drop, boundary=boundary, noise=noise, faces=faces, along=along, BONES=BONES, OTHER=OTHER, G=G)
+        gear.headgear(S | {'kit': S['costume']}, parts, GEAR, v, W, J, eye, hs, fn)
+        if 'hair' in parts and S['costume']['hat'] != 'wig': P = co(parts['hair']); drop(parts['hair'], P[:, 1] > eye[1] + 0.06 * hs)
     if clean: bpy.data.objects.remove(parts.pop('mouth'))
     drop(body, cover[np.unique(np.concatenate([np.array(f) for f in G['body']]))])
     bpy.data.objects.remove(collider)
@@ -294,6 +298,9 @@ def build(name, S):
             c = np.tile(C(1, 1, 1), (N, 1)) * base[:, None]; e = boundary(o); c *= (0.72 + 0.28 * sst(0, 5, e))[:, None]; disp += 0.0022 * (1 - sst(1, 4, e)) + 0.0025 * (fbm(p, 42, 3, 82) - 0.5)
             if key == 'pants': fade = sst(0.45, 0.75, fbm(p, 6, 2, 83)); c = c * (0.85 + 0.35 * fade)[:, None]; seam = np.exp(-((p[:, 2] - np.where(p[:, 1] > J['caL'][1], J['thL'][2], J['caL'][2])) / 0.0035) ** 2); c *= (1 - 0.4 * seam)[:, None]; disp += 0.0015 * seam
             if key == 'shirt' and S['shirt'].get('placket'): f = (p[:, 2] < J['chest'][2]) ; pl = f * np.exp(-((np.abs(p[:, 0]) - 0.016) / 0.0022) ** 2); c *= (1 - 0.45 * pl)[:, None]; disp += 0.002 * f * (np.abs(p[:, 0]) < 0.016); bt = f * (np.hypot(p[:, 0], (p[:, 1] % 0.085) - 0.04) < 0.006); c = np.where(bt[:, None], 0.9, c); disp += 0.0025 * bt
+            if key == 'shirt' and S['shirt'].get('dots'):                                                  # big polka dots on a staggered grid; the dots keep their own colour
+                a = np.arctan2(p[:, 0], -(p[:, 2] - J['chest'][2])) * .17; u = a / .085; q = p[:, 1] / .078; row = np.floor(q); u = u + .5 * (row % 2); dd = np.hypot((u % 1 - .5) * .085, (q % 1 - .5) * .078); on = 1 - sst(.017, .020, dd); hue = np.array([(.75, .05, .05), (.05, .2, .65), (.08, .5, .15)])[((np.floor(u) + row) % 3).astype(int)]; c = lerp(c, hue * base[:, None], on); tint *= 1 - on
+            if key == 'shirt' and S['shirt'].get('trim') is not None: sl_ = np.abs(p[:, 0]) > abs(J['uaL'][0]) + .02; aT = np.where(p[:, 0] > 0, along(p, 'uaR', 'haR'), along(p, 'uaL', 'haL')); k = np.maximum(sl_ * (aT > sl - .07), (p[:, 1] > neckY - .03) * 1.); c = lerp(c, np.array(S['shirt']['trim']) * base[:, None], k); tint *= 1 - k
             if key == 'shirt' and S['shirt'].get('stripes'): c *= np.where(((p[:, 1] / 0.034) % 1 < 0.5)[:, None], 1.0, 0.62)
             if clean:
                 tint *= 0; tie = 0

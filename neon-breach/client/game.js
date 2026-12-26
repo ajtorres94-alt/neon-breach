@@ -19,6 +19,8 @@ import { input, bindCanvas, beginFrame, endFrame, actionDown, actionPressed, pad
 import * as audio from './audio.js';
 import { boardHTML, esc } from './board.js';
 import * as OB from './outbreak.js';
+import { scopeLine, muzzleAdd } from './kits.js';
+import { scopeHeights, loadKits, gunReady } from './gunmodels.js';
 import { INF, ST } from '/shared/outbreak.js';
 
 const $ = (id) => document.getElementById(id);
@@ -310,7 +312,7 @@ function onEvent(ev) {
         if (shooter && !shooter.al) break;
         S.spotted.set(ev.id, t + 2);
       }
-      if (S.mz) S.mz.push({ x: muzzle[0], y: muzzle[1], z: muzzle[2], t });
+      if (S.mz && !(mine && OB.active() && wdef(ev.w) && wdef(ev.w).noFlash)) S.mz.push({ x: muzzle[0], y: muzzle[1], z: muzzle[2], t });
       if (OB.active()) { let n = 0; for (const end of ev.ends) if (end[3]) { spark(end, 3, [0.32, 0.02, 0.02], 2.5); if (n++ < 3) IMPACT.flesh(end, t); } }
       if (mine && !settings.access.reduceShake) S.fovKick = Math.min(1, (S.fovKick || 0) + 0.25 + (WEAPONS[ev.w] ? WEAPONS[ev.w].recoil * 7 : 0));
       if (mine && settings.gfx.particles) { const f = dirFromAngles(S.yaw, S.pitch), r = [Math.cos(S.yaw), 0, -Math.sin(S.yaw)], k = lerp(0.2, 0.05, S.adsT); IMPACT.muzzle(muzzle, [o[0] + f[0] * 0.42 + r[0] * k, o[1] + f[1] * 0.42 - lerp(0.12, 0.05, S.adsT), o[2] + f[2] * 0.42 + r[2] * k], f, r, t, ev.w !== 'launcher' && ev.w !== 'revolver'); }
@@ -326,6 +328,8 @@ function onEvent(ev) {
       break;
     }
     case 'hit':
+      if (ev.kill) S.killAt = t;
+      if (ev.d) { if (t - (S.hitSumAt || 0) > 1.6) S.hitSum = 0; S.hitSum = (S.hitSum || 0) + ev.d; S.hitSumAt = t; S.hitOn = ev.v; }
       S.hitMark = t; S.hitKind = ev.kill ? 'kill' : ev.hs ? 'head' : 'hit';
       audio.play(ev.kill ? 'kill' : ev.hs ? 'headshot' : 'hit');
       break;
@@ -421,9 +425,9 @@ function onPick(ev) {
   else if (T === 'laser') toast('LASER MINES +2', '#ff6a8a');
   else if (T === 'knives') toast('THROWING KNIVES +3', '#dfe8f0');
   else if (T === 'item') { const it = { medkit: ['MEDKIT · HOLD F TO HEAL', '#ff7b8b'], pills: ['PILLS · Q FOR +50 TEMP HEALTH', '#7dffb0'], pipe: ['PIPE BOMB · G TO THROW', '#ffb35c'], molotov: ['MOLOTOV · G TO THROW', '#ff8a4a'], bile: ['BILE JAR · G TO THROW', '#d8e05a'] }[ev.k]; if (it) toast(it[0], it[1]); }
-  else if (T === 'ammo') { for (const k of Object.keys(S.inv)) { const w = WEAPONS[k]; if (w.reserve !== Infinity) S.inv[k].reserve = w.reserve; } toast('AMMO', '#ffe66d'); }
+  else if (T === 'ammo') { for (const k of Object.keys(S.inv)) { const w = wdef(k); if (w.reserve !== Infinity) S.inv[k].reserve = w.reserve; } toast('AMMO', '#ffe66d'); }
   else if (T === 'weapon' || T === 'golden') {
-    const id = ev.w, w = WEAPONS[id];
+    const id = ev.w, w = wdef(id);
     if (ev.drop) { delete S.inv[ev.drop]; if (S.cur === ev.drop) S.cur = 'pistol'; }
     if (S.inv[id]) S.inv[id].reserve = w.reserve; else S.inv[id] = { mag: w.mag, reserve: w.reserve };
     if (id === 'golden') S.golden = true;
@@ -560,9 +564,11 @@ function updateWheel() {
 
 // ------------------------------------------------------------------ weapons
 function owned() { return WEAPON_ORDER.filter(w => S.inv[w]); }
+/** A weapon's numbers: in Outbreak with the campaign's values and the player's gunsmith parts. */
+const wdef = (id) => (OB.active() ? OB.weapon(id) : WEAPONS[id]);
 function selectWeapon(id, silent) {
   if (!S.inv[id] || id === S.cur && !silent) return;
-  S.cur = id; S.reloadEnd = 0; S.switchEnd = now() + 0.3; S.vmKick = 0.5;
+  S.cur = id; S.reloadEnd = 0; S.switchEnd = now() + 0.3 * ((wdef(id) || {}).swap || 1); S.vmKick = 0.5;
   if (!silent) audio.play('click');
 }
 function digitSwitch(dig) {
@@ -577,12 +583,12 @@ function cycleWeapon(dir) {
   const i = o.indexOf(S.cur); selectWeapon(o[(i + dir + o.length) % o.length]);
 }
 function startReload() {
-  const w = WEAPONS[S.cur], inv = S.inv[S.cur];
+  const w = wdef(S.cur), inv = S.inv[S.cur];
   if (!inv || S.reloadEnd || inv.mag >= w.mag || inv.reserve <= 0) return;
   S.reloadEnd = now() + w.reload; S.rlCues = new Set(); if (audio.hasSample('reload')) audio.play('reload');
 }
 function finishReload() {
-  const w = WEAPONS[S.cur], inv = S.inv[S.cur];
+  const w = wdef(S.cur), inv = S.inv[S.cur];
   if (inv) { const take = Math.min(w.mag - inv.mag, inv.reserve); inv.mag += take; if (inv.reserve !== Infinity) inv.reserve -= take; }
   S.reloadEnd = 0;
 }
@@ -601,7 +607,7 @@ function eyePos() {
 }
 
 function tryFire(t, pressed, held) {
-  const w = WEAPONS[S.cur], inv = S.inv[S.cur];
+  const w = wdef(S.cur), inv = S.inv[S.cur];
   if (!inv || S.phase !== 'play' || t < S.switchEnd) return;
   const want = w.auto ? held : pressed;
   if (!want) return;
@@ -609,13 +615,13 @@ function tryFire(t, pressed, held) {
   if (inv.mag <= 0) { if (pressed) audio.play('empty'); startReload(); return; }
   if (t - S.lastShot < 1 / w.rate) return;
   S.lastShot = t; inv.mag--;
-  const ads = actionDown('ads');
+  const ads = actionDown('ads') && !(S.sprintT > 0.5);
   const o = eyePos(), d = dirFromAngles(S.yaw, S.pitch);
   send({ t: 'fire', w: S.cur, o, d, ad: ads });
   audio.play('gun:' + S.cur, { vol: 0.8 });
-  const kick = w.recoil * (ads ? 0.6 : 1) * (0.85 + Math.random() * 0.3);
+  const kick = w.recoil * (ads ? 0.6 : 1) * (w.bipod && S.body.crouch ? w.bipod : 1) * (0.85 + Math.random() * 0.3);
   S.pitch = Math.min(1.5, S.pitch + kick); S.rcAcc += kick; S.yaw += (Math.random() - 0.5) * kick * 0.6;
-  S.vmKick = Math.min(1, S.vmKick + 0.5 + w.recoil * 10); S.flash = t + 0.05;
+  S.vmKick = Math.min(1, S.vmKick + 0.5 + w.recoil * 10); S.flash = w.noFlash ? 0 : t + 0.05;
   if (!settings.access.reduceShake) S.shake = Math.min(1, S.shake + w.recoil * 6);
   if (inv.mag <= 0 && inv.reserve > 0) setTimeout(() => { if (S.alive) startReload(); }, 150);
 }
@@ -657,12 +663,12 @@ function controlling() { return game.view === 'match' && (input.locked || (input
 
 function updateLocal(dt, t) {
   const b = S.body;
-  const wDef = WEAPONS[S.cur] || WEAPONS.pistol;
+  const wDef = wdef(S.cur) || WEAPONS.pistol;
   const ctl = controlling();
 
   // mouse / stick look, scaled by zoom so ADS aiming feels consistent
   const ads = (ctl && actionDown('ads') || window.__ads) && S.alive && !S.reloadEnd && !OB.isInfected();
-  S.adsT = lerp(S.adsT, ads ? 1 : 0, 1 - Math.exp(-dt * 14));
+  S.adsT = lerp(S.adsT, ads ? 1 : 0, 1 - Math.exp(-dt * 14 / (wDef.aim || 1)));
   const zoom = lerp(1, wDef.zoom, S.adsT);
   if (ctl && S.alive && actionPressed('call') && !OB.isInfected()) openWheel();
   if (S.wheel.open && !(ctl && S.alive && actionDown('call'))) closeWheel(S.alive && ctl);
@@ -687,14 +693,14 @@ function updateLocal(dt, t) {
       f = (actionDown('forward') ? 1 : 0) - (actionDown('back') ? 1 : 0) - input.pad.ly;
       r = (actionDown('right') ? 1 : 0) - (actionDown('left') ? 1 : 0) + input.pad.lx;
       jump = actionDown('jump'); crouch = actionDown('crouch');
-      sprint = actionDown('sprint') && f > 0.3 && !ads && !crouch;
+      sprint = actionDown('sprint') && f > 0.3 && !ads && !crouch && !(OB.active() && actionDown('fire'));
     }
-    const mo = OB.active() ? OB.moveOpts(t) : null;
+    const mo = OB.active() ? OB.moveOpts(t, sprint, dt) : null;
     if (mo) { sprint = false; if (mo.lock) { f = r = 0; jump = false; crouch = OB.isDown(); } }
     const wasG = b.grounded, vy0 = b.vy;
-    stepBody(game.map.boxes, b, { f: clamp(f, -1, 1), r: clamp(r, -1, 1), yaw: S.yaw, jump, crouch, ads, sprint, wall: S.fx.wall, speed: mo && mo.speed, jumpV: mo && mo.jumpV, air: mo && mo.air, crouchSpeed: mo && mo.crouchSpeed }, dt);
+    stepBody(OB.active() ? OB.bodyBoxes() : game.map.boxes, b, { f: clamp(f, -1, 1), r: clamp(r, -1, 1), yaw: S.yaw, jump, crouch, ads, sprint, wall: S.fx.wall || !!(mo && mo.wall), speed: mo && mo.speed, jumpV: mo && mo.jumpV, air: mo && mo.air, crouchSpeed: mo && mo.crouchSpeed }, dt);
     if (mo && mo.lock) OB.followServer(dt);
-    S.sprintT = lerp(S.sprintT || 0, sprint && Math.hypot(b.vx, b.vz) > 5 ? 1 : 0, 1 - Math.exp(-dt * 9));
+    S.sprintT = lerp(S.sprintT || 0, (sprint || mo && mo.sprinting) && Math.hypot(b.vx, b.vz) > 5 ? 1 : 0, 1 - Math.exp(-dt * 9));
     if (!wasG && b.grounded && vy0 < -5) { audio.play('land', { vol: clamp(-vy0 / 14, 0.2, 1) }); S.landDip = clamp(-vy0 / 40, 0.05, 0.25); }
     if (wasG && !b.grounded && b.vy > 3) audio.play('jump');
     const sp = Math.hypot(b.vx, b.vz);
@@ -740,7 +746,7 @@ function updateLocal(dt, t) {
   // send state to the server at 30 Hz
   if (S.alive && game.view === 'match' && t - S.lastSend > 1 / 30) {
     S.lastSend = t;
-    send({ t: 'in', x: round2(b.x), y: round2(b.y), z: round2(b.z), a: round2(S.yaw), p: round2(S.pitch), c: b.crouch ? 1 : 0, l: round2(S.leanVis), ad: ads ? 1 : 0, w: S.cur, vx: round2(b.vx), vz: round2(b.vz), fl: 1 });
+    send({ t: 'in', x: round2(b.x), y: round2(b.y), z: round2(b.z), a: round2(S.yaw), p: round2(S.pitch), c: b.crouch ? 1 : 0, l: round2(S.leanVis), ad: ads ? 1 : 0, w: S.cur, ...(OB.active() && OB.OB.sprinting ? { sp: 1 } : null), vx: round2(b.vx), vz: round2(b.vz), fl: 1 });
   }
 }
 const round2 = (v) => Math.round(v * 100) / 100;
@@ -762,7 +768,7 @@ function computeCamera(dt, t) {
   const aspect = canvas.width / canvas.height;
   const baseH = settings.gfx.fov * Math.PI / 180;
   const baseV = 2 * Math.atan(Math.tan(baseH / 2) / aspect);
-  const wDef = WEAPONS[S.cur] || WEAPONS.pistol;
+  const wDef = wdef(S.cur) || WEAPONS.pistol;
   const zoom = lerp(1, wDef.zoom, S.adsT);
   let fov = 2 * Math.atan(Math.tan(baseV / 2) / zoom) * (1 + 0.05 * (S.sprintT || 0) + 0.018 * (S.fovKick || 0));
   const b = S.body;
@@ -797,12 +803,12 @@ function computeCamera(dt, t) {
 function drawViewmodel(t, cam) {
   if (!S.alive || game.view !== 'match' || window.__showcase) return;
   if (OB.active() && (OB.isInfected() || (S.players.get(game.myId) || {}).o && S.players.get(game.myId).o.st === ST.PINNED)) { OB.drawViewmodel(R, t, cam); return; }
-  const id = S.cur, w = WEAPONS[id], gun = GUNS[id]; if (!gun) return;
-  if (id === 'sniper' && S.adsT > 0.7) return;                     // scope overlay replaces the model
+  const id = S.cur, w = wdef(id), gun = GUNS[id], kit = OB.active() ? OB.kitOf(id) : null; if (!gun) return;
+  if ((w.scoped ?? id === 'sniper') && S.adsT > 0.7) return;                     // scope overlay replaces the model
   const b = S.body, sp = Math.min(1, Math.hypot(b.vx, b.vz) / 8) * (b.grounded ? 1 : 0.3);
   const bob = settings.access.reduceShake ? 0 : 1;
   const a = S.adsT;
-  const ad = gun.ads || { y: 0.105, z: -0.03 };
+  const line = kit && scopeLine(id, kit, scopeHeights()), ad = line || gun.ads || { y: 0.105, z: -0.03 };
   const pst = gun.meta && gun.grip - gun.fore < 0.1;                  // pistols are held further out, so both hands show
   let x = lerp(pst ? 0.15 : 0.18, 0, a), y = lerp(pst ? -0.165 : gun.meta ? -0.185 : -0.2, -ad.y, a), z = lerp(pst ? -0.52 : gun.meta ? -0.42 : -0.38, clamp(-0.3 - ad.z, -0.5, -0.22), a);
   x += Math.cos(S.bob) * 0.012 * sp * bob; y += Math.abs(Math.sin(S.bob)) * 0.014 * sp * bob;
@@ -824,6 +830,15 @@ function drawViewmodel(t, cam) {
   }
   if (tt < S.switchEnd) { const p = (S.switchEnd - tt) / 0.3; y -= p * 0.18; tilt -= p * 0.4; }
   { const sr = S.sprintT || 0; x += sr * 0.1; y -= sr * 0.06; z += sr * 0.03; tilt -= sr * 0.5; }                // gun lowered and angled while sprinting
+  if (OB.active()) {                                                // the shove: the whole gun, both hands and both arms go together: drawn back, turned side-on and driven forward (or straight in with a bayonet)
+    const sp3 = window.__shoveP != null ? window.__shoveP : (tt - S.meleeAt) / 0.46;
+    if (sp3 >= 0 && sp3 < 1) {
+      const e01 = (v) => { v = clamp(v, 0, 1); return v * v * (3 - 2 * v); }, wind = e01(sp3 / 0.22) * (1 - e01((sp3 - 0.22) / 0.16)), hit = e01((sp3 - 0.2) / 0.18) * (1 - e01((sp3 - 0.55) / 0.45)), stab = w.shove ? 1 : 0;
+      z += wind * 0.09 - hit * (stab ? 0.17 : 0.2); y += wind * 0.02 + hit * (stab ? 0.03 : 0.075); x += wind * 0.05 - hit * (stab ? 0.02 : pst ? 0.1 : 0.05);
+      tilt += wind * 0.15 + hit * (stab ? 0.06 : pst ? 0.75 : 0.2); yawG += (stab ? hit * 0.3 : -wind * 0.25 + hit * (pst ? 0.5 : 1.0)); rollG += stab ? hit * 0.45 : hit * (pst ? 0.2 : 0.55);
+    }
+    const th = (tt - (S.throwAt || -9)) / 0.5; if (th >= 0 && th < 1) { const q = Math.sin(th * Math.PI); y -= q * 0.13; x += q * 0.07; tilt -= q * 0.35; rollG -= q * 0.4; }      // a throw: the gun drops out of the way
+  }
   if (window.__vmOff) { x += window.__vmOff[0]; y += window.__vmOff[1]; z += window.__vmOff[2]; }
   const cp = Math.cos(tilt), sp2 = Math.sin(tilt);
   R.beginViewmodel(Math.max(0.6, cam.fov * 0.62 + 0.1));
@@ -832,12 +847,14 @@ function drawViewmodel(t, cam) {
   const gold = id === 'golden';
   // local (weapon-space) point -> view space, rotated about X by `tilt`
   const P = (lx, ly, lz) => [x + lx * gm[0] + ly * gm[3] + lz * gm[6], y + lx * gm[1] + ly * gm[4] + lz * gm[7], z + lx * gm[2] + ly * gm[5] + lz * gm[8]];
-  drawGun(R, gun, { origin: P(0, 0, 0), yaw: yawG, pitch: tilt, roll: rollG, accent, gold, smooth: true, kick: Math.min(1, S.vmKick * 1.3), pump: rl ? rl.pump || 0 : 0, noMag: !!(rl && rl.noMag) });
-  { const mv = P(0, 0.02, gun.muzzle - 0.03), vf = Math.max(0.6, cam.fov * 0.62 + 0.1), asp = R.gl.canvas.width / R.gl.canvas.height, th = Math.tan(vf / 2);
+  drawGun(R, gun, { origin: P(0, 0, 0), yaw: yawG, pitch: tilt, roll: rollG, accent, gold, smooth: true, kick: Math.min(1, S.vmKick * 1.3), pump: rl ? rl.pump || 0 : 0, noMag: !!(rl && rl.noMag), kit });
+  if (kit && a > 0.5 && line && !w.scoped) { const q = P(0, ad.y, ad.z - 0.06); R.sphere(q[0], q[1], q[2], 0.0011, 0.0011, 0.0011, t - (S.killAt || -9) < 0.35 ? [1, 0.1, 0.05] : [1, 0.25, 0.15], 1); }
+  const mzAdd = kit ? muzzleAdd(kit) : 0;
+  { const mv = P(0, 0.02, gun.muzzle - 0.03 - mzAdd), vf = Math.max(0.6, cam.fov * 0.62 + 0.1), asp = R.gl.canvas.width / R.gl.canvas.height, th = Math.tan(vf / 2);
     S.vmMz = { nx: mv[0] / -mv[2] / (th * asp), ny: mv[1] / -mv[2] / th, fov: cam.fov, asp, x: cam.x, y: cam.y, z: cam.z, t }; }
   if (rl && rl.props.length) drawProps(R, rl.props, P, tilt, gun, gm);
   const mp = (tt - S.meleeAt) / 0.35;
-  if (mp >= 0 && mp < 1) {                                          // knife slash (also used for the throw)
+  if (!OB.active() && mp >= 0 && mp < 1) {                                          // knife slash (also used for the throw)
     const sw = Math.sin(mp * Math.PI), kx = lerp(0.34, -0.2, mp), ky = -0.12 + sw * 0.1, kz = -0.42 - sw * 0.1, yw = lerp(-0.9, 0.9, mp);
     R.rbox(kx, ky, kz, 0.022, 0.05, 0.34, yw, -0.2, [0.85, 0.9, 0.95], 0.008, 0.2, 1, 1.2);
     R.rbox(kx + 0.03, ky - 0.01, kz + 0.19, 0.045, 0.05, 0.13, yw, -0.2, [0.1, 0.1, 0.12], 0.02, 0, 1, 0.5);
@@ -859,7 +876,7 @@ function drawViewmodel(t, cam) {
   else { arm(w1, 0.1, 0.5); arm(w2, w2[0] < w1[0] - 0.06 ? -0.2 : 0.12, 0.45); }
   if (t < S.flash) {
     R.transparent(true);
-    const f = P(0, 0.02, gun.muzzle - 0.04), r = 0.04 + Math.random() * 0.025;
+    const f = P(0, 0.02, gun.muzzle - 0.04 - mzAdd), r = 0.04 + Math.random() * 0.025;
     R.sphere(f[0], f[1], f[2], r, r, r * 2.4, [1, 0.85, 0.4], 1, 0.9);
     R.sphere(f[0], f[1], f[2], r * 0.5, r * 0.5, r * 3.4, [1, 1, 0.8], 1, 0.9);
     R.transparent(false);
@@ -1150,8 +1167,20 @@ export function getPortraits() {
   return portraitCache;
 }
 
+/** A picture of a gun with its parts fitted, for the gunsmith screen (drawn in the sky above the map). Null until the models are in. */
+export function gunPicture(id, kit, W0 = 760, H0 = 330) {
+  const g = GUNS[id]; if (!R || !game.map || !g) return null; loadKits(); if (!gunReady(id) || !scopeHeights()) return null;
+  let url = null;
+  try {
+    R.resize(W0, H0); const rear = WEAPONS[id].cat === 'side' ? 0.07 : 0.33, len = Math.abs(g.muzzle) + 0.14 + rear, mid = (rear - Math.abs(g.muzzle) - 0.14) / 2, d = Math.max(0.5, len * 0.98);
+    R.begin({ x: d, y: 99.985 + d * 0.2, z: mid - d * 0.32, yaw: Math.PI / 2 + 0.31, pitch: -0.2, roll: 0, fov: 0.55 }, { brightness: 3.6, weather: 'clear', fogScale: 1, time: 0, shadowQuality: 1 });
+    R.style({ outline: 0, rim: 0.35 }); drawGun(R, g, { origin: [0, 100, 0], yaw: 0, pitch: 0, accent: [0.5, 0.5, 0.5], kit }); R.style(); R.end(); url = canvas.toDataURL('image/png');
+  } catch (e) { console.error(e); }
+  resizeAll(); return url;
+}
+
 // ------------------------------------------------------------------ HUD canvas (reticle, markers, tags, indicators)
-const RETICLE = { red: '#ff3b3b', green: '#46ff7a' };
+const RETICLE = { white: '#ffffff', red: '#ff3b3b', green: '#46ff7a' };
 function drawHud(t) {
   const W = S.W, H = S.H, hd = S.hd;
   hctx.setTransform(hd, 0, 0, hd, 0, 0); hctx.clearRect(0, 0, W, H);
@@ -1164,7 +1193,8 @@ function drawHud(t) {
 
   if (S.alive) {
     const ads = S.adsT;
-    if (S.cur === 'sniper' && ads > 0.6) drawScope(cx, cy, W, H);
+    if (OB.isInfected()) OB.drawClawReticle(hctx, cx, cy, t, S);
+    else if ((wdef(S.cur).scoped ?? S.cur === 'sniper') && ads > 0.6) drawScope(cx, cy, W, H);
     else drawReticle(cx, cy, ads, t);
   }
   if (OB.active()) OB.drawHud(hctx, W, H, t); else drawMarkers(t, cx, cy, W, H);
@@ -1190,7 +1220,7 @@ function drawHud(t) {
 }
 
 function drawReticle(cx, cy, ads, t) {
-  const s = settings.sight, col = RETICLE[s.color] || RETICLE.red, sz = s.size, w = WEAPONS[S.cur], b = S.body;
+  const s = settings.sight, col = t - (S.killAt || -9) < 0.35 ? RETICLE.red : RETICLE[s.color] || RETICLE.white, sz = s.size, w = wdef(S.cur), b = S.body;
   const shape = s.shape === 'dot' ? 'cross' : s.shape;
   // dynamic gap (pixels): weapon spread + movement + jumping + recoil, tightened by crouching and aiming
   const speed = Math.min(1.3, Math.hypot(b.vx, b.vz) / 8);
@@ -1215,7 +1245,7 @@ function drawScope(cx, cy, W, H) {
   const r = Math.min(W, H) * 0.42;
   hctx.fillStyle = '#000'; hctx.beginPath(); hctx.rect(0, 0, W, H); hctx.arc(cx, cy, r, 0, Math.PI * 2, true); hctx.fill('evenodd');
   hctx.strokeStyle = 'rgba(0,0,0,0.9)'; hctx.lineWidth = 2; hctx.beginPath(); hctx.moveTo(cx - r, cy); hctx.lineTo(cx + r, cy); hctx.moveTo(cx, cy - r); hctx.lineTo(cx, cy + r); hctx.stroke();
-  hctx.fillStyle = RETICLE[settings.sight.color] || RETICLE.red; hctx.beginPath(); hctx.arc(cx, cy, 2, 0, 7); hctx.fill();
+  hctx.fillStyle = performance.now() / 1000 - (S.killAt || -9) < 0.35 ? RETICLE.red : RETICLE[settings.sight.color] || RETICLE.white; hctx.beginPath(); hctx.arc(cx, cy, 2, 0, 7); hctx.fill();
 }
 
 function clampToScreen(p, W, H, m = 40) {
@@ -1427,7 +1457,7 @@ function updateHUD(t) {
   setText('h-hp', String(Math.max(0, Math.round(S.hp)))); setStyle('h-hpbar', 'width', clamp(S.hp, 0, 100) + '%');
   setStyle('h-hpbar', 'background', S.hp > 50 ? '#4cd964' : S.hp > 25 ? '#ffb020' : '#ff4040');
   setText('h-armor', String(Math.round(S.armor))); setStyle('h-armorbar', 'width', clamp(S.armor, 0, 100) + '%');
-  const w = WEAPONS[S.cur], inv = S.inv[S.cur];
+  const w = wdef(S.cur), inv = S.inv[S.cur];
   setText('h-wpn', w ? w.name : '');
   if (inv) {
     setText('h-mag', S.reloadEnd ? 'RELOADING' : String(inv.mag));

@@ -24,7 +24,7 @@ class Heap {
 export function buildField(nav, sources, closed, maxDist = 400) {
   const n = nav.nodes.length, d = new Float64Array(n).fill(Infinity), h = new Heap();
   // walk the links backwards: d[i] is the distance FROM node i TO the nearest source (links are one-way where there is a drop)
-  if (!nav.rev) { nav.rev = nav.nodes.map(() => []); for (const a of nav.nodes) for (const j of a.links) nav.rev[j].push(a.i); }
+  if (!nav.rev) { nav.rev = nav.nodes.map(() => []); for (const a of nav.nodes) for (const j of a.links) nav.rev[j].push(a.i); nav.revC = nav.nodes.map(() => []); for (const a of nav.nodes) for (const c of a.cl || []) nav.revC[c.j].push([a.i, c.cost]); }
   for (const [i, c] of sources) if (i != null && c < d[i]) { d[i] = c; h.push(c, i); }
   while (h.size) {
     const i = h.pop(), di = h.lastKey;
@@ -37,6 +37,7 @@ export function buildField(nav, sources, closed, maxDist = 400) {
       const nd = di + Math.hypot(b.x - a.x, b.z - a.z) + Math.abs(b.y - a.y);
       if (nd < d[j]) { d[j] = nd; h.push(nd, j); }
     }
+    for (const [j, c] of nav.revC[i]) if (di + c < d[j]) { d[j] = di + c; h.push(di + c, j); }                       // up a wall, off a roof, through a window
   }
   return d;
 }
@@ -50,4 +51,11 @@ export function downhill(nav, field, i, closed) {
     if (field[j] < bv - 1e-6) { bv = field[j]; best = j; }
   }
   return best;
+}
+
+/** The climb that starts at node i, when that is the shortest way on; otherwise null. */
+export function climbFrom(nav, field, i) {
+  const a = nav.nodes[i]; if (!a.cl) return null;
+  for (const c of a.cl) if (field[c.j] + c.cost <= field[i] + 1e-6) return c;
+  return null;
 }

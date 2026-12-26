@@ -3,18 +3,21 @@
 // Until a file has arrived (or if it never does) the callers draw the older procedural shapes from guns.js / hands.js.
 import * as G from './geom.js';
 import { GUNS } from './guns.js';
+import { cutsFor, placed } from './kits.js';
 
 const get = (u, bin) => fetch(u).then(q => { if (!q.ok) throw new Error('missing ' + u); return bin ? q.arrayBuffer() : q.json(); });
 let index = null, handIndex = null, hands = null, started = null;
 const files = new Map();                                             // gun id -> { buf } once loaded, null while loading or failed
 
-/** Unpack one part. `keep(cls)` picks classes, `col(rgb, cls)` maps the baked colour. */
-function unpack(buf, nv, [v0, , i0, ni], keep, col) {
-  const d = new DataView(buf), at = nv * 20 + i0 * 2; let n = 0;
-  for (let t = 0; t < ni; t += 3) if (keep(d.getUint8((v0 + d.getUint16(at + t * 2, true)) * 20 + 15))) n += 3;
+/** Unpack one part. `keep(cls)` picks classes, `col(rgb, cls)` maps the baked colour. `cut`: boxes [z0, z1, y0, y1]; triangles whose middle falls in one are left out (a stock or a sight that a fitted part replaces). */
+function unpack(buf, nv, [v0, , i0, ni], keepCls, col, cut) {
+  const d = new DataView(buf), at = nv * 20 + i0 * 2, vtx = (i) => (v0 + d.getUint16(at + i * 2, true)) * 20; let n = 0, T = 0;
+  const gone = cut ? (t) => { let y = 0, z = 0; for (let q = 0; q < 3; q++) { const o = vtx(t + q); y += d.getFloat32(o + 4, true) / 3; z += d.getFloat32(o + 8, true) / 3; } return cut.some(b => z > b[0] && z < b[1] && y > b[2] && y < b[3]); } : () => false;
+  const keep = (c) => keepCls(c) && !gone(T);
+  for (let t = 0; t < ni; t += 3) { T = t; if (keep(d.getUint8(vtx(t) + 15))) n += 3; }
   const out = new Float32Array(n * G.STRIDE); let k = 0;
   for (let t = 0; t < ni; t += 3) {
-    if (!keep(d.getUint8((v0 + d.getUint16(at + t * 2, true)) * 20 + 15))) continue;
+    T = t; if (!keep(d.getUint8((v0 + d.getUint16(at + t * 2, true)) * 20 + 15))) continue;
     for (let q = 0; q < 3; q++, k += G.STRIDE) {
       const o = (v0 + d.getUint16(at + (t + q) * 2, true)) * 20, c = col([d.getUint8(o + 16) / 255, d.getUint8(o + 17) / 255, d.getUint8(o + 18) / 255], d.getUint8(o + 15));
       for (let a = 0; a < 3; a++) { out[k + a] = d.getFloat32(o + a * 4, true); out[k + 3 + a] = d.getInt8(o + 12 + a) / 127; out[k + 6 + a] = c[a]; }
@@ -41,16 +44,29 @@ export function preloadGuns() {
     for (const id of FIRST) await loadGun(id);
   })();
 }
+// ---- the gunsmith's parts: one file with all of them, fetched the first time one is needed
+let kitIndex = null, kitBuf = null, kitAsked = false;
+export function loadKits() {
+  if (kitAsked) return; kitAsked = true;
+  Promise.all([get('/models/guns/parts.json'), get('/models/guns/parts.bin', true)]).then(([j, b]) => { if (b.byteLength !== j.nv * 20 + Object.values(j.parts).reduce((a, p) => a + (p.p[3] + p.l[3]) * 2, 0)) throw new Error('file and index are out of step'); kitIndex = j; kitBuf = b; }).catch(e => console.warn('gun parts: ' + e.message));
+}
+/** Height of every scope's sight line above its rail, once loaded. */
+export const scopeHeights = () => kitIndex && (kitIndex.heights ||= Object.fromEntries(Object.entries(kitIndex.parts).filter(([, p]) => p.h).map(([k, p]) => [k, p.h])));
+export function drawKitPart(R, name, at, rot, { scale = 1, low = false } = {}) {
+  const p = kitIndex && kitIndex.parts[name]; if (!p) return false;
+  GROUPS.forEach(([tex, cls, spec, emit], gi) => { const mesh = R.loftMesh(`kit:${name}:${gi}${low ? 'l' : ''}`, () => unpack(kitBuf, kitIndex.nv, low ? p.l : p.p, c => cls.includes(c), c => c)); if (mesh && mesh.count) { R.texture(tex, 1); R.drawBaked(mesh, at[0], at[1], at[2], rot, spec, emit, scale); } });
+  R.texture('plain'); return true;
+}
 export const gunReady = (id) => { const f = files.get(id); if (!f && index && !files.has(id)) loadGun(id); return !!f; };
 
 // ---- guns. Class: 0 blued steel, 1 polymer, 2 wood, 3 olive polymer, 4 bare steel, 5 brass, 6 lens, 7 lit dot, 8 accent
 const GROUPS = [['gunmetalS', [0, 4], 0.5, 0], ['polymerS', [1, 3, 8], 0.22, 0], ['gunwoodS', [2], 0.3, 0], ['plain', [5, 6], 0.7, 0], ['plain', [7], 0, 1]];
 /** Draw one part of a gun (body | mov | mag | pump | lod1 | lod2) with its origin at `at` and orientation `rot`. `about` re-centres the part (loose magazines turn about their middle). */
-export function drawGunPart(R, id, part, at, rot, { gold = false, scale = 1, about = null } = {}) {
+export function drawGunPart(R, id, part, at, rot, { gold = false, scale = 1, about = null, cut = null } = {}) {
   const f = files.get(id), p = f && index[id].parts[part]; if (!p) return false;
   GROUPS.forEach(([tex, cls, spec, emit], gi) => {
-    const make = (keep, col) => () => { const m = unpack(f.buf, index[id].nv, p, keep, col); if (about) for (let i = 0; i < m.length; i += G.STRIDE) for (let a = 0; a < 3; a++) m[i + a] -= about[a]; return m; };
-    const key = `gunB:${id}:${part}:${gi}${about ? 'c' : ''}`, plate = gold && gi === 0;
+    const make = (keep, col) => () => { const m = unpack(f.buf, index[id].nv, p, keep, col, cut && cut.out); if (about) for (let i = 0; i < m.length; i += G.STRIDE) for (let a = 0; a < 3; a++) m[i + a] -= about[a]; return m; };
+    const key = `gunB:${id}:${part}:${gi}${about ? 'c' : ''}${cut ? 'x' + cut.key : ''}`, plate = gold && gi === 0;
     const mesh = R.loftMesh(key + (plate ? 'x' : ''), make(c => cls.includes(c) && !(plate && c === 4), c => c));
     if (mesh && mesh.count) { R.texture(tex, 1); R.drawBaked(mesh, at[0], at[1], at[2], rot, spec, emit, scale); }
     if (plate) { const g = R.loftMesh(key + 'g', make(c => c === 4, c => { const v = Math.min(1, c[1] / 0.5); return [v, v * 0.76, v * 0.2]; })); if (g && g.count) { R.texture('plain', 1); R.drawBaked(g, at[0], at[1], at[2], rot, 1.1, 0.2, scale); } }
@@ -58,12 +74,20 @@ export function drawGunPart(R, id, part, at, rot, { gold = false, scale = 1, abo
   R.texture('plain'); return true;
 }
 /** Whole gun. kick 0..1 slides the action back, pump = metres the forend is pulled, noMag hides the magazine. */
-export function drawGunModel(R, id, at, rot, { lod = 0, gold = false, scale = 1, kick = 0, pump = 0, noMag = false } = {}) {
+export function drawGunModel(R, id, at, rot, { lod = 0, gold = false, scale = 1, kick = 0, pump = 0, noMag = false, kit = null } = {}) {
   if (!gunReady(id)) return false;
-  if (lod) return drawGunPart(R, id, 'lod' + lod, at, rot, { gold, scale });
+  let cut = null;
+  if (kit && kit !== '000000' && lod < 2) {
+    loadKits();
+    if (kitIndex) {
+      cut = cutsFor(id, kit);
+      for (const [name, p, moves, sc = 1] of placed(id, kit)) { if (moves === 'mag' && noMag) continue; const z = p[2] + (moves === 'pump' ? Math.min(pump, index[id].meta.pump || 0) : 0), w = [p[0] * scale, p[1] * scale, z * scale]; drawKitPart(R, name, [0, 1, 2].map(a => at[a] + rot[a] * w[0] + rot[3 + a] * w[1] + rot[6 + a] * w[2]), rot, { scale: scale * sc, low: lod > 0 }); }
+    }
+  }
+  if (lod) return drawGunPart(R, id, 'lod' + lod, at, rot, { gold, scale, cut });
   const ps = index[id].parts, m = index[id].meta, back = (d) => [at[0] + rot[6] * d * scale, at[1] + rot[7] * d * scale, at[2] + rot[8] * d * scale];
-  drawGunPart(R, id, 'body', at, rot, { gold, scale });
-  if (ps.mov) drawGunPart(R, id, 'mov', back(kick * (m.travel || 0)), rot, { gold, scale });
+  drawGunPart(R, id, 'body', at, rot, { gold, scale, cut });
+  if (ps.mov) drawGunPart(R, id, 'mov', back(kick * (m.travel || 0)), rot, { gold, scale, cut });
   if (ps.pump) drawGunPart(R, id, 'pump', back(Math.min(pump, m.pump || 0)), rot, { gold, scale });
   if (ps.mag && !noMag) drawGunPart(R, id, 'mag', at, rot, { gold, scale });
   return true;

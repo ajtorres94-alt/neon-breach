@@ -3,7 +3,7 @@
 // Team 0 (CIPHER) defends z=+22, team 1 (EMBER) defends z=-22. Maps are 56x56 (x,z in [-28,28]).
 
 import { floorAt } from './physics.js';
-import { buildNav, nearestNode } from './nav.js';
+import { buildNav, nearestNode, addPerches } from './nav.js';
 
 import { MB, W } from './mb.js';
 import { CAMPAIGN, CAMPAIGN_IDS } from './campaign.js';
@@ -387,6 +387,7 @@ function computeFlow(m) {
 function finishCampaign(m) {
   m.nav = buildNav(m);
   m.flow = computeFlow(m);
+  addPerches(m); { const f = new Float64Array(m.nav.nodes.length).fill(Infinity); f.set(m.flow); m.flow = f; }
   const goal = m.end || (m.finale && { x0: m.finale.zone[0], x1: m.finale.zone[1], z0: m.finale.zone[2], z1: m.finale.zone[3] });
   m.goal = goal;
   const gn = nearestNode(m.nav, (goal.x0 + goal.x1) / 2, 0, (goal.z0 + goal.z1) / 2);

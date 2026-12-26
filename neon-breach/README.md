@@ -26,7 +26,13 @@ Deploy anywhere that runs Node ≥ 18 (Railway, Fly, Render…): the start comma
   - **Spitter**: lobs acid that leaves a burning pool, to break up a team holding a corner.
   - **Rammer**: braces for half a second, then charges in a straight line, carries off the first survivor it hits and pounds them into the ground. It can't be shoved; kill it or sidestep and let it hit a wall.
   - **Crawler**: lies in a pool of blood pretending to be dead on the team's path, grabs the first survivor who walks past and holds them on the spot. Shove it off, or shoot suspicious bodies from a distance.
-  - Bosses: the **Brute** (4000 health, punches survivors across the room, throws slabs of concrete) and the **Weeper** (sits sobbing in the dark; startle her and she incapacitates one survivor instantly).
+  - **Horde variants** that lift the ordinary infected around them: the **clown** pulls a crowd along with him, the **policeman** has 30% more health and makes those near him hit 10% harder, the **coach** runs 15% faster and so does everyone near him. Kill them first.
+  - Bosses: the **Brute** (6000 health, punches survivors across the room, throws slabs of concrete) and the **Weeper** (sits sobbing in the dark; startle her and she incapacitates one survivor instantly).
+- **Numbers**: about 20 infected around you in quiet stretches, 100 or more at once in a horde (up to 160-200 on Hard and Expert, never above 200). Only a few can claw one survivor at a time.
+- **Height**: infected climb to windows, fire escapes, container tops and roofs and drop on the team from there; player infected can climb the same spots.
+- **Safe-room doors**: tap Use to open or close, hold it to lock or unlock (from inside). The infected pound on a shut door: a locked one holds far longer. A chapter ends when everyone is in and the door is shut.
+- **Sprint**: hold Sprint for up to 5 seconds of stamina; it refills in 8 after a short pause.
+- **Gunsmith**: eight scopes, barrels, magazines, grips, stocks and attachments per gun, each with a drawback (`shared/gunsmith.js`). Head shots shorten every weapon's time to kill.
 - **Choke points and events**: every chapter is one route snaking through four lanes with narrow gaps, doorways, an overpass corridor and a stairwell. Each chapter has a **route the Director closes** (one of two paths is barricaded each run), a **crescendo** (an alarm gate / flood shutter: start it and hold out until it opens) and, in Harbor, a **finale** (radio the boat, survive the waves and two Brutes, then get everyone onto the pier).
 
 ## How the AI Director works
@@ -65,13 +71,14 @@ server/fields.js       flow fields for the horde
 server/survivorbots.js survivor bots: follow the team, shoot (pinners first), shove, free pins, revive, heal, pick up
 shared/campaign.js     the three chapters, authored in lane coordinates (barricades, gates, closets, item spots, lights)
 shared/outbreak.js     survivor rules, infected classes, items, director tuning, difficulty
-shared/maps.js         map assembly, flow distance; shared/nav.js navigation (links tagged by the dynamic boxes that block them)
+shared/gunsmith.js     gun parts and what they change; shared/maps.js map assembly, flow distance; shared/nav.js navigation (links tagged by the dynamic boxes that block them)
 client/outbreak.js     client side: snapshots, controls for both sides, HUD, audio cues, lights (flashlights, fires)
-client/models.js       Blender characters: loading, skeleton, skinning
+client/models.js       Blender characters: loading, skeleton, skinning, the horde drawn in batches
+client/kits.js         where each gunsmith part sits on each gun
 client/post.js         ambient shadows, bloom, anti-aliasing, upscaling
 client/infected.js     corpses, items, barricades/gates/doors, panels, claws; client/avatar.js draws the infected bodies
 test/                  validate-campaign, sim-outbreak (four bots vs the Director on every chapter; OB_SEED=n replays a run),
-                       versus (node test/versus.js <seed>), standing-on-props, plus the engine tests
+                       versus (node test/versus.js <seed>), horde (hordes, variants, doors, climbing, sprint, parts), standing-on-props, plus the engine tests
 ```
 
 The original arena modes and maps (deathmatch, CTF, …) are still in the code (`ARENA_IDS`, hidden modes) and their tests still run, but they are no longer offered in the menus.

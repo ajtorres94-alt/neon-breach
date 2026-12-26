@@ -281,3 +281,15 @@ body.outbreak #h-vitals { bottom: 18px; }
 #ob-state { position: absolute; top: 33%; left: 0; right: 0; text-align: center; font-size: 26px; font-weight: 900; letter-spacing: 0.2em; color: #ff6a5a; text-shadow: 0 2px 8px #000; pointer-events: none; }
 #ob-state small { display: block; font-size: 13px; font-weight: 600; letter-spacing: 0.08em; color: #eee; margin-top: 6px; }
 body.outbreak #h-banner { color: #f0e0c0; text-shadow: 0 2px 10px #000; }
+
+/* gunsmith */
+.gunsmith .gguns, .gunsmith .gslots { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 10px; }
+.gunsmith button { font: inherit; color: inherit; cursor: pointer; background: rgba(255,255,255,.05); border: 1px solid rgba(255,255,255,.14); border-radius: 6px; padding: 6px 10px; text-align: left; }
+.gunsmith button:hover { background: rgba(255,255,255,.11); } .gunsmith button.on { border-color: #ffb35c; background: rgba(255,179,92,.16); } .gunsmith button:focus-visible { outline: 2px solid #ffb35c; outline-offset: 2px; }
+.gunsmith .gguns button { font-size: 13px; } .gunsmith .gguns em { color: #ffb35c; font-style: normal; }
+.gunsmith .gtop { display: grid; grid-template-columns: 1.7fr 1fr; gap: 14px; margin-bottom: 10px; } .gunsmith .gpic { background: linear-gradient(#20262d, #12161a); border-radius: 8px; overflow: hidden; display: grid; place-items: center; min-height: 210px; } .gunsmith .gpic img { width: 100%; display: block; } .gunsmith .gpic img:not([src]) { visibility: hidden; }
+.gunsmith .gstat { width: 100%; border-collapse: collapse; font-size: 13px; } .gunsmith .gstat td { padding: 2px 4px; } .gunsmith .gstat td:nth-child(2) { text-align: right; font-weight: 700; font-variant-numeric: tabular-nums; } .gunsmith .gstat td:nth-child(3) { width: 4.5em; text-align: right; opacity: .55; text-decoration: line-through; font-variant-numeric: tabular-nums; }
+.gunsmith .up { color: #7fe08a; } .gunsmith .dn { color: #ff9a86; }
+.gunsmith .gslots button { flex: 1 1 110px; } .gunsmith .gslots small { display: block; opacity: .7; font-size: 12px; }
+.gunsmith .gparts { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; } .gunsmith .gpart { padding: 8px 10px; } .gunsmith .gpart span { display: flex; flex-wrap: wrap; gap: 0 10px; font-size: 12px; opacity: .92; } .gunsmith .gpart i { font-style: normal; }
+@media (max-width: 820px) { .gunsmith .gtop { grid-template-columns: 1fr; } .gunsmith .gparts { grid-template-columns: 1fr 1fr; } }

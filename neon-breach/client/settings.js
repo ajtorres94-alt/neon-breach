@@ -14,7 +14,9 @@ export const DEFAULTS = {
   audio: { master: 0.8, sfx: 1, ui: 0.8, music: 0.35 },
   mouse: { sens: 1.0, adsMult: 0.7, invert: false },
   pad: { sens: 1.0, deadzone: 0.15, invert: false },
-  sight: { shape: 'cross', color: 'red', size: 1 },
+  sight: { shape: 'cross', color: 'white', size: 1 },
+  guns: {},                                // gunsmith set-ups: weapon id -> six-digit code (shared/gunsmith.js)
+  v: 2,
   hud: { minimap: true, mapSize: 1, mapRotate: true },
   access: { colorVision: 'none', shapeCues: false, reduceShake: false },
   keys: {
@@ -40,7 +42,10 @@ export const settings = (() => {
   try {
     const saved = JSON.parse(localStorage.getItem(KEY) || 'null');
     if (saved && saved.keys && !saved.keys.use) delete saved.keys;          // bindings from the arena version: start from the Outbreak layout
-    return merge(DEFAULTS, saved);
+    if (saved && !(saved.v >= 2) && saved.sight) { delete saved.sight.color; }        // the reticle used to be red by default
+    const out = merge(DEFAULTS, saved); out.v = 2;
+    if (saved && saved.guns && typeof saved.guns === 'object') for (const [k, c] of Object.entries(saved.guns)) if (/^\w{2,12}$/.test(k) && /^[0-8]{6}$/.test(c)) out.guns[k] = c;
+    return out;
   } catch { return merge(DEFAULTS, null); }
 })();
 

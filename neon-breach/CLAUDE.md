@@ -10,3 +10,5 @@ Browser co-op zombie shooter: Node server (`server/`, authoritative), rules and 
 - Respect settings: Low quality, impact particles off, reduced camera shake.
 - `npm test` must exit 0 before a push. Work goes on `outbreak`; `main` deploys to Railway, so merge only when the owner says so.
 - Look at the result: run the server, take screenshots, and compare them with the art bible.
+- Gun parts: numbers in `shared/gunsmith.js`, meshes in `art/attach.py`, positions in `client/kits.js`. A set-up is a six-digit code; the server cleans whatever a client sends.
+- Up to 200 infected are alive at once: anything done per infected per tick must be cheap (`around()` grid, flow fields), and drawing goes through the batches in `client/models.js`.

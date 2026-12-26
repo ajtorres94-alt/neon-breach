@@ -19,6 +19,13 @@ def ash(p, c, emit, J, mouth, hs, sst, fbm, lerp):
     k = np.maximum(1 - sst(0.1, 0.3, hand + 0.14 * (fbm(p, 24, 3, 211) - 0.5)), (np.abs(y) < 0.06) * (p[:, 1] > J['neck'][1]) * (1 - sst(0.012, 0.032, np.abs(y) + 0.02 * (fbm(p, 60, 3, 212) - 0.5))))
     return lerp(c, np.array([0.055, 0.05, 0.055]), 0.9 * k), emit
 
+def greasepaint(p, c, emit, J, mouth, hs, sst, fbm, lerp):
+    """Clown make-up, cracked and running: white face, blue diamonds over the eyes, a wide red mouth."""
+    face = (p[:, 2] < J['eyeL'][2] + .055 * hs) * (p[:, 1] > mouth[1] - .055 * hs); wear = sst(.30, .50, fbm(p, 34, 4, 221)); c = lerp(c, np.array([.80, .79, .74]), .92 * face * wear)
+    for s in ('eyeL', 'eyeR'):
+        d = (p - J[s]) / hs; k = 1 - sst(.85, 1.0, np.abs(d[:, 0]) / .022 + np.abs(d[:, 1] - .004) / .056); drip = (np.abs(d[:, 0]) < .004 + .003 * fbm(p, 60, 2, 222)) * (d[:, 1] < 0) * (d[:, 1] > -.075); c = lerp(c, np.array([.05, .12, .42]), .9 * np.maximum(k * (np.hypot(d[:, 0], d[:, 1]) > .013), .7 * drip) * face)
+    d = (p - mouth) / hs; r = np.hypot(d[:, 0] / .046, (d[:, 1] - .016 * np.abs(d[:, 0] / .046) ** 2) / .026); return lerp(c, np.array([.55, .02, .02]), .92 * (1 - sst(.85, 1.05, r)) * (r > .42) * face), emit
+
 back = lambda p, J: (p[:, 1] > J['chest'][1] - 0.12) & (p[:, 1] < J['head'][1]) & (np.abs(p[:, 0]) < 0.24) & (p[:, 2] > -0.02)
 belly = lambda p, J: (p[:, 1] > J['pelvis'][1] - 0.05) & (p[:, 1] < J['chest'][1] + 0.18) & (np.abs(p[:, 0]) < 0.42)
 brow = lambda p, J: (p[:, 1] > J['eyeL'][1] + 0.035) & (p[:, 2] < J['head'][2] + 0.01)
@@ -33,6 +40,11 @@ SPECS = {
     'common_b': dict(seed=8, height=1.68, morphs={**macro('female', 0.0, -0.4), **snarl(0.9), **gaunt(0.9)}, skin=(0.6, 0.58, 0.53), hair='long', shirt=dict(sleeve=0.86, hem=0.02), wounds=4, slashes=5),
     'common_c': dict(seed=14, height=1.79, morphs={**macro('male', -0.2, 0.75, age='old'), **snarl(1.1), **both('eyes/@-eye-bag-incr', 1.0)}, skin=(0.58, 0.54, 0.5), hair='short', shirt=dict(sleeve=0.9, placket=True, hem=0.03), wounds=4),
     'common_d': dict(seed=21, height=1.83, morphs={**macro('male', 0.35, -0.7, race='african'), **snarl(1.0), **gaunt(1.0)}, skin=(0.4, 0.36, 0.32), hair=None, shirt=dict(sleeve=0.2, stripes=True, hem=0.08), wounds=8, rag=0.08, slashes=4),
+    # ---- the horde's own specialists: commons that lift the ones around them
+    'clown': dict(seed=91, height=1.75, morphs={**macro('male', -0.2, 0.2), **snarl(1.25), **gaunt(0.7), U + 'mouth-corner-puller': 0.8}, skin=(0.6, 0.57, 0.52), hair=None, shirt=dict(sleeve=0.92, hem=0.0, dots=True, trim=(.75, .72, .66)), wounds=2, slashes=2, gore=0.45, paint_skin=greasepaint, eyeglow=(1.0, 0.9, 0.5),
+                  costume=dict(hat='wig', hatcol=(0.62, 0.06, 0.03), ruff=(0.72, 0.68, 0.6)), budget=dict(boots=520)),
+    'cop': dict(seed=95, height=1.80, morphs={**macro('male', 0.3, 0.35), **snarl(1.0), **both('eyes/@-eye-bag-incr', 0.8)}, skin=(0.56, 0.54, 0.49), hair='short', shirt=dict(sleeve=0.4, hem=0.1, placket=True, trim=(.03, .04, .09)), wounds=3, slashes=2, gore=0.5, costume=dict(hat='police', hatcol=(0.035, 0.05, 0.12), badge=True)),
+    'coach': dict(seed=99, height=1.80, morphs={**macro('male', 0.45, 0.6, age='old'), **snarl(1.2), **both('arms/@-upperarm-muscle-incr', 0.5)}, skin=(0.62, 0.52, 0.46), hair='short', shirt=dict(sleeve=0.4, hem=0.08, trim=(.75, .73, .68)), pants=dict(hem=0.36), wounds=3, slashes=2, gore=0.5, costume=dict(hat='cap', hatcol=(0.5, 0.05, 0.04), whistle=True)),
     # ---- specials
     'lurker': dict(poly=2.1, seed=31, height=1.76, morphs={**macro('male', 0.65, -0.95), **snarl(1.15), **gaunt(1.3), **long_fingers(1.4), 'measure-none': 0}, skin=(0.6, 0.57, 0.55), hair=None, shirt=None, pants=dict(hem=0.16), boots=False, wounds=6, veins=1.0, rag=0.1,
                    curl=(0.3, 0.45, 0.4), eyeglow=(1.0, 0.86, 0.35), paint_skin=ash, gore=0.5, budget=dict(body=5200)),
