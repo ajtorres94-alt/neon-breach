@@ -252,6 +252,7 @@ const TABS = {
     N('gfx.brightness', 'Brightness', 0.6, 1.6, 0.05), N('gfx.fov', 'Field of view', 70, 110, 1, 'Horizontal, in degrees'),
     N('gfx.fogScale', 'View distance', 0.6, 1.8, 0.05), C('gfx.particles', 'Impact particles'),
     C('gfx.ao', 'Ambient shadows', 'Soft shading in corners and where things touch the ground'), C('gfx.bloom', 'Bloom', 'Glow around lamps, fire and muzzle flashes'),
+    N('gfx.film', 'Film look', 0, 1, 0.05, 'Grain, lens smudges and slight colour fringing at the edges'), C('gfx.mist', 'Haze and mist', 'Glow in the air around lamps, mist along the ground'),
     N('gfx.sharpen', 'Sharpening', 0, 1, 0.05), C('gfx.dynRes', 'Dynamic resolution', 'Drops the render resolution when the frame rate falls, and restores it after'),
   ] },
   Sight: { reset: ['sight'], items: [

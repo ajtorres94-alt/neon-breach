@@ -60,7 +60,9 @@ void main(){ vec3 c = textureLod(uTex, uv, 0.0).rgb * 4.0; for (int i = 0; i < 4
 const UP_FS = HEAD + `uniform sampler2D uTex; uniform vec2 uPx; uniform float uAmt;
 void main(){ vec3 c = vec3(0.0); for (int j = -1; j <= 1; j++) for (int i = -1; i <= 1; i++) c += textureLod(uTex, uv + uPx * vec2(float(i), float(j)), 0.0).rgb * float((2 - abs(i)) * (2 - abs(j))); o = vec4(c / 16.0 * uAmt, 1.0); }`;
 // FXAA (edge direction from luma, blend along it) + bloom.
-const COMP_FS = HEAD + `uniform sampler2D uTex; uniform sampler2D uBloom; uniform vec2 uPx; uniform float uBloomAmt;
+const COMP_FS = HEAD + `uniform sampler2D uTex; uniform sampler2D uBloom; uniform vec2 uPx; uniform float uBloomAmt; uniform float uFilm;
+float hd(vec2 p){ p = fract(p * vec2(123.34, 456.21)); p += dot(p, p + 45.32); return fract(p.x * p.y); }
+float dirt(vec2 p){ float s = 0.0; for (int k = 0; k < 2; k++) { vec2 q = p * (k == 0 ? 7.0 : 15.0), i = floor(q), f = fract(q); float r = hd(i + float(k) * 7.0); vec2 c = vec2(hd(i + 3.1), hd(i + 5.7)) * 0.5 + 0.25; s += step(0.55, r) * smoothstep(0.32 * r, 0.05, length(f - c)) * r; } return s; }   // smudges on the lens: only seen where something bright glows behind them
 float L(vec3 c){ return dot(c, vec3(0.299, 0.587, 0.114)); }
 vec3 S(vec2 p){ return textureLod(uTex, p, 0.0).rgb; }
 vec3 fxaa(){
@@ -73,8 +75,8 @@ vec3 fxaa(){
   vec3 A = 0.5 * (S(uv - dir * 0.1667) + S(uv + dir * 0.1667)), B = A * 0.5 + 0.25 * (S(uv - dir * 0.5) + S(uv + dir * 0.5)); float lb = L(B);
   return (lb < lo || lb > hi) ? A : B;
 }
-void main(){ vec3 c = fxaa(), g = textureLod(uBloom, uv, 0.0).rgb * uBloomAmt; o = vec4(1.0 - (1.0 - clamp(c, 0.0, 1.0)) * (1.0 - clamp(g, 0.0, 1.0)), 1.0); }`;   // screen blend: never clips
-const FINAL_FS = HEAD + `uniform sampler2D uTex; uniform vec2 uSize; uniform float uSharp; uniform float uScaled;
+void main(){ vec3 c = fxaa(), g = textureLod(uBloom, uv, 0.0).rgb * uBloomAmt; if (uFilm > 0.0) g *= 1.0 + uFilm * 1.1 * dirt(uv * vec2(uPx.y / uPx.x, 1.0)); o = vec4(1.0 - (1.0 - clamp(c, 0.0, 1.0)) * (1.0 - clamp(g, 0.0, 1.0)), 1.0); }`;   // screen blend: never clips
+const FINAL_FS = HEAD + `uniform sampler2D uTex; uniform vec2 uSize; uniform float uSharp; uniform float uScaled; uniform float uFilm; uniform float uSeed;
 vec3 S(vec2 p){ return textureLod(uTex, p, 0.0).rgb; }
 void main(){
   vec2 px = 1.0 / uSize; vec3 c;
@@ -90,6 +92,13 @@ void main(){
   // contrast-adaptive sharpening: strong in soft areas, backs off where contrast is already high
   vec3 amp = sqrt(clamp(min(lo, 1.0 - hi) / max(hi, 1e-3), 0.0, 1.0)); vec3 k = -amp * mix(0.0, 0.19, uSharp);
   c = clamp((c + (n + s + w + e) * k) / (1.0 + 4.0 * k), 0.0, 1.0);
+  if (uFilm > 0.0) {
+    vec2 q = uv - 0.5; float e = dot(q, q); vec2 off = q * e * 0.0042 * uFilm;                                    // the lens splits colours slightly towards the corners, never at the crosshair
+    if (e > 0.06) { c.r += S(uv + off).r - m.r; c.b += S(uv - off).b - m.b; }
+    c = mix(c, c * 0.955 + vec3(0.019, 0.022, 0.026), uFilm);                                                    // blacks stop short of zero, so dark corners stay readable
+    float l = dot(c, vec3(0.299, 0.587, 0.114)), gr = fract(sin(dot(gl_FragCoord.xy + uSeed, vec2(12.9898, 78.233))) * 43758.5453) + fract(sin(dot(gl_FragCoord.xy - uSeed, vec2(39.3461, 11.135))) * 24634.6345) - 1.0;
+    c = clamp(c + gr * uFilm * 0.030 * (1.0 - 0.75 * smoothstep(0.0, 0.8, l)) * (0.35 + smoothstep(0.0, 0.12, l)), 0.0, 1.0);
+  }
   float d = fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715)))) - 0.5;
   o = vec4(c + d / 255.0, 1.0);
 }`;
@@ -181,8 +190,8 @@ export function createPost(gl) {
         for (let i = B.length - 1; i > 0; i--) pass(P.up, B[i - 1].fb, B[i - 1].w, B[i - 1].h, (u) => { gl.uniform1i(u.uTex, bind(0, B[i].tex)); gl.uniform2f(u.uPx, 1 / B[i].w, 1 / B[i].h); gl.uniform1f(u.uAmt, 1.0); });
         gl.disable(gl.BLEND);
       }
-      pass(P.comp, T.comp.fb, W, H, (u) => { gl.uniform1i(u.uTex, bind(0, T.scene.tex)); gl.uniform1i(u.uBloom, bind(1, B[0].tex)); gl.uniform2f(u.uPx, 1 / W, 1 / H); gl.uniform1f(u.uBloomAmt, o.bloom || 0); });
-      pass(P.final, null, outW, outH, (u) => { gl.uniform1i(u.uTex, bind(0, T.comp.tex)); gl.uniform2f(u.uSize, W, H); gl.uniform1f(u.uSharp, o.sharp); gl.uniform1f(u.uScaled, W === outW && H === outH ? 0 : 1); });
+      pass(P.comp, T.comp.fb, W, H, (u) => { gl.uniform1i(u.uTex, bind(0, T.scene.tex)); gl.uniform1i(u.uBloom, bind(1, B[0].tex)); gl.uniform2f(u.uPx, 1 / W, 1 / H); gl.uniform1f(u.uBloomAmt, o.bloom || 0); gl.uniform1f(u.uFilm, o.film || 0); });
+      pass(P.final, null, outW, outH, (u) => { gl.uniform1i(u.uTex, bind(0, T.comp.tex)); gl.uniform2f(u.uSize, W, H); gl.uniform1f(u.uSharp, o.sharp); gl.uniform1f(u.uFilm, o.film || 0); gl.uniform1f(u.uSeed, Math.random() * 91); gl.uniform1f(u.uScaled, W === outW && H === outH ? 0 : 1); });
       if (window.__showAO) pass(P.down, null, outW, outH, (u) => { gl.uniform1i(u.uTex, bind(0, T.ao.tex)); gl.uniform2f(u.uPx, 0, 0); });   // test hook: the occlusion buffer (red = visible)
       gl.activeTexture(gl.TEXTURE0); gl.depthMask(true);
     },

@@ -79,7 +79,7 @@ varying vec3 vWorld; varying vec3 vNor; varying vec3 vCol; varying vec2 vUV; var
 uniform sampler2D uTex; uniform sampler2D uShadow;
 uniform vec3 uTint; uniform float uUseTint; uniform float uEmit; uniform float uAlpha; uniform float uSpec;
 uniform vec3 uSun; uniform vec3 uSunCol; uniform vec3 uSky; uniform vec3 uGnd;
-uniform vec3 uFog; uniform vec2 uFogRange; uniform vec3 uCam; uniform float uFogOn;
+uniform vec3 uFog; uniform vec2 uFogRange; uniform vec3 uCam; uniform float uFogOn; uniform float uMist; uniform float uTime2;
 uniform float uBright; uniform float uLight; uniform float uFlash; uniform float uDark;
 #define NL 8
 #ifdef GUNFX
@@ -208,6 +208,10 @@ void main(){
     float sunAmt = pow(max(dot(normalize(vWorld - uCam), normalize(uSun)), 0.0), 6.0);   // forward scattering: haze warms and brightens toward the sun
     vec3 fogC = uFog + uSunCol * sunAmt * 0.22;
     col = mix(col, fogC, f * f * (3.0 - 2.0 * f));
+    if (uMist > 0.0) {                                                                // damp air lying in the street: thickest at the ankles, drifting, only seen over distance
+      float low = exp(-max(vWorld.y, 0.0) * 0.85) * (1.0 - exp(-max(d - 2.5, 0.0) * 0.085));
+      if (low > 0.01) { float w = vnoise3(vec3(vWorld.x * 0.22 + uTime2 * 0.10, vWorld.y * 0.6, vWorld.z * 0.22 + uTime2 * 0.06)).x; col = mix(col, uFog * 1.9 + vec3(0.060, 0.068, 0.076), low * uMist * smoothstep(0.15, 0.85, w)); }
+    }
   }
   gl_FragColor = vec4(col, uAlpha);
 }`;
@@ -283,6 +287,19 @@ void main(){ vec2 u = vUV.xy; float s = vUV.z, y = u.y;
   float f = body + (w - 0.5) * 1.5 - y * 0.75 + 0.25, a = smoothstep(0.0, 0.55, f) * smoothstep(0.0, 0.08, y) * smoothstep(1.0, 0.8, y) * smoothstep(1.0, 0.75, abs(u.x));
   vec3 c = mix(vec3(0.75, 0.07, 0.01), vec3(1.25, 0.42, 0.05), smoothstep(0.05, 0.55, f)); c = mix(c, vec3(1.5, 1.05, 0.42), smoothstep(0.55, 1.15, f));
   gl_FragColor = vec4(c * a, a * 0.55) * vUV.w; }`;
+// Cards: bullet holes, dust, haze and sparks, all in one batch. Kind: 0 dust, 1 chipped hole, 2 punched steel, 3 splintered wood, 4 glow in the haze, 5 spark streak.
+const CARD_VS = `attribute vec3 aPos; attribute vec4 aUV; attribute vec4 aCol; uniform mat4 uVP; varying vec4 vUV; varying vec4 vC; varying float vD; void main(){ vUV = aUV; vC = aCol; gl_Position = uVP * vec4(aPos, 1.0); vD = gl_Position.w; }`;
+const CARD_FS = `precision highp float; varying vec4 vUV; varying vec4 vC; varying float vD; uniform float uT;
+float h(vec2 p){ p = fract(p * vec2(123.34, 456.21)); p += dot(p, p + 45.32); return fract(p.x * p.y); }
+float n(vec2 p){ vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f); return mix(mix(h(i), h(i + vec2(1, 0)), f.x), mix(h(i + vec2(0, 1)), h(i + vec2(1, 1)), f.x), f.y); }
+void main(){ vec2 u = vUV.xy; float k = vUV.z, s = vUV.w * 37.0, r = length(u), a = 0.0; vec3 c = vC.rgb; float add = 0.0;
+  if (k < 0.5) { float q = n(u * 1.7 + s) * 0.6 + n(u * 4.1 + s * 2.0) * 0.4; a = smoothstep(1.0, 0.15, r + (q - 0.5) * 0.9) * smoothstep(1.0, 0.8, r) * smoothstep(0.15, 0.6, vD); c *= 0.75 + 0.5 * q; }
+  else if (k < 1.5) { float w = n(vec2(atan(u.y, u.x) * 2.2 + s, s)) * 0.35 + n(u * 6.0 + s) * 0.25, e = r + w - 0.25, core = smoothstep(0.24, 0.13, e), chip = smoothstep(0.72, 0.55, e); a = max(core * 0.96, chip * 0.72); float lit = 0.75 + 0.7 * dot(u, vec2(-0.5, -0.7)) + 0.35 * n(u * 9.0 + s); c = mix(c * lit, vec3(0.012), core); }
+  else if (k < 2.5) { float core = smoothstep(0.34, 0.28, r), rim = smoothstep(0.52, 0.42, r) * (1.0 - core), burn = smoothstep(1.0, 0.4, r + n(u * 3.0 + s) * 0.3); a = max(max(core, rim * 0.9), burn * 0.45); c = mix(vec3(0.03), c * (0.7 + 0.9 * smoothstep(-0.3, 0.5, dot(u, vec2(-0.6, -0.8)))) * 1.3, rim); c = mix(c, vec3(0.008), core); }
+  else if (k < 3.5) { float g = n(vec2(u.x * 9.0 + s, u.y * 1.1)), e = length(vec2(u.x * (1.15 + g), u.y * (0.55 + 0.5 * g))), core = smoothstep(0.28, 0.16, length(u * vec2(1.0, 0.75))), tear = smoothstep(0.62, 0.48, e); a = max(core * 0.96, tear * 0.8); c = mix(c * (0.75 + 0.7 * g), vec3(0.015, 0.01, 0.006), core); }
+  else if (k < 4.5) { float g = max(0.0, 1.0 - r); a = g * g * (0.86 + 0.14 * n(u * 2.0 + vec2(uT * 0.12, s))) * smoothstep(0.5, 3.0, vD); add = 1.0; }
+  else { a = smoothstep(1.0, 0.0, abs(u.x)) * smoothstep(-1.0, 0.7, u.y) * smoothstep(1.0, 0.85, u.y); add = 1.0; }
+  a *= vC.a; gl_FragColor = vec4(c * a, a * (1.0 - add)); }`;
 const STRIDE_B = G.STRIDE * 4;
 const SHADOW_SIZE = 2048;
 const shade = (c, k) => c.map(v => Math.max(0, Math.min(1.4, v * k)));
@@ -453,6 +470,7 @@ export function createRenderer(canvas, opts = {}) {
     gl.uniform2f(U.uFogRange, t.fogNear * (dim < 1 ? 0.7 : 1) * state.fogScale, t.fogFar * (dim < 1 ? 0.7 : 1) * state.fogScale);
     gl.uniform1f(U.uLight, t.light * dim); gl.uniform1f(U.uBright, state.bright); gl.uniform1f(U.uDark, 0.8);
     gl.uniform3fv(U.uCam, state.cam); gl.uniform1f(U.uFlash, 0);
+    gl.uniform1f(U.uMist, state.mist || 0); gl.uniform1f(U.uTime2, (state.time || 0) % 600);
     gl.uniform1f(U.uFogOn, 1); gl.uniform1f(U.uShadowOn, shadowOk ? 1 : 0); gl.uniform1f(U.uShadowTexel, 1 / SHADOW_SIZE); gl.uniform1f(U.uShadowQ, state.shadowQ);
     gl.uniform1i(U.uTex, 0); gl.uniform1i(U.uShadow, 1); gl.uniformMatrix4fv(U.uVP, false, state.vp); gl.uniformMatrix4fv(U.uLightVP, false, state.lightVP);
   }
@@ -493,7 +511,7 @@ export function createRenderer(canvas, opts = {}) {
   /** Start a frame: clear, draw sky and the static map. cam = {x,y,z,yaw,pitch,roll,fov}. */
   function begin(cam, o = {}) {
     const w = canvas.width, h = canvas.height, aspect = w / h;
-    state.cam = [cam.x, cam.y, cam.z]; state.bright = o.brightness || 1; state.fogScale = o.fogScale || 1; state.time = o.time || 0;
+    state.cam = [cam.x, cam.y, cam.z]; state.look = { yaw: cam.yaw, pitch: cam.pitch }; state.mist = o.mist || 0; state.bright = o.brightness || 1; state.fogScale = o.fogScale || 1; state.time = o.time || 0;
     state.shadowQ = o.shadowQuality === 0 ? 0 : 1; state.fov = cam.fov; state.fx = o.fx || { ao: 0, bloom: 0, sharp: 0, samples: 4 };
     if (post) { try { post.begin(rw, rh, state.fx.samples || 1); } catch (e) { console.warn(e.message + '; post-processing off'); post = null; } }
     if (!post) { gl.bindFramebuffer(gl.FRAMEBUFFER, null); gl.viewport(0, 0, w, h); }
@@ -619,6 +637,24 @@ export function createRenderer(canvas, opts = {}) {
   /** Queue one flame card standing at x,y,z; the whole batch is drawn at the end of the blended pass. */
   const flameQ = []; let flameP = null, flameB = null;
   function flame(x, y, z, w, h, seed = 0, k = 1) { if (flameQ.length < 160) flameQ.push([x, y, z, w, h, seed, k]); }
+  // Cards: each entry is kind, centre, half-right, half-up, colour + alpha, seed. Holes go first (they lie on walls), then everything else from far to near.
+  const cardQ = []; let cardP = null, cardB = null;
+  function card(kind, p, r, u, c, seed = 0) { if (cardQ.length < 460) cardQ.push([kind, p, r, u, c, seed, 0]); }
+  function viewBasis() { const { yaw, pitch } = state.look, cy = Math.cos(yaw), sy = Math.sin(yaw), cp = Math.cos(pitch), sp = Math.sin(pitch); return { f: [-sy * cp, sp, -cy * cp], r: [cy, 0, -sy], u: [sy * sp, cp, cy * sp] }; }
+  /** Lamp seen through damp air: a soft additive glow that faces the camera. */
+  function haze(x, y, z, size, col, a) { const b = viewBasis(); card(4, [x, y, z], b.r.map(v => v * size), b.u.map(v => v * size), [...col, a], (x * 0.13 + z * 0.29) % 1); }
+  function flushCards() {
+    if (!cardQ.length) return;
+    cardP ||= program(gl, CARD_VS, CARD_FS, ['aPos', 'aUV', 'aCol']); cardB ||= gl.createBuffer(); const cam = state.cam, d = new Float32Array(cardQ.length * 66); let o = 0;
+    for (const c of cardQ) c[6] = c[0] >= 1 && c[0] <= 3 ? 1e6 : Math.hypot(c[1][0] - cam[0], c[1][1] - cam[1], c[1][2] - cam[2]);
+    cardQ.sort((a, b) => b[6] - a[6]);
+    for (const [k, p, r, u, c, s] of cardQ) for (const [a, b] of [[-1, -1], [1, -1], [1, 1], [-1, -1], [1, 1], [-1, 1]]) { d.set([p[0] + r[0] * a + u[0] * b, p[1] + r[1] * a + u[1] * b, p[2] + r[2] * a + u[2] * b, a, b, k, s, c[0], c[1], c[2], c[3]], o); o += 11; }
+    cardQ.length = 0;
+    gl.useProgram(cardP.p); gl.uniformMatrix4fv(cardP.u.uVP, false, state.vp); gl.uniform1f(cardP.u.uT, performance.now() / 1000 % 600); gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA); gl.enable(gl.POLYGON_OFFSET_FILL); gl.polygonOffset(-1, -2);
+    gl.bindBuffer(gl.ARRAY_BUFFER, cardB); gl.bufferData(gl.ARRAY_BUFFER, d, gl.DYNAMIC_DRAW); gl.disableVertexAttribArray(3);
+    [[0, 3, 0], [1, 4, 12], [2, 4, 28]].forEach(([i, n, at]) => { gl.enableVertexAttribArray(i); gl.vertexAttribPointer(i, n, gl.FLOAT, false, 44, at); });
+    gl.drawArrays(gl.TRIANGLES, 0, d.length / 11); gl.disable(gl.POLYGON_OFFSET_FILL); gl.useProgram(main.p); boundMesh = null;
+  }
   function flushFlames() {
     if (!flameQ.length) return;
     flameP ||= program(gl, FLAME_VS, FLAME_FS, ['aPos', 'aUV']); flameB ||= gl.createBuffer();
@@ -636,7 +672,7 @@ export function createRenderer(canvas, opts = {}) {
   /** Switch to blended, non-depth-writing mode for particles / beams. */
   function transparent(on) {
     if (on) { gl.enable(gl.BLEND); gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA); gl.depthMask(false); gl.disable(gl.CULL_FACE); }
-    else { if (!state.inVM) flushFlames(); gl.disable(gl.BLEND); gl.depthMask(true); gl.enable(gl.CULL_FACE); }
+    else { if (!state.inVM) { flushCards(); flushFlames(); } gl.disable(gl.BLEND); gl.depthMask(true); gl.enable(gl.CULL_FACE); }
   }
 
   /** World-space line list [x,y,z,x,y,z,...] in one colour. */
@@ -679,7 +715,7 @@ export function createRenderer(canvas, opts = {}) {
     return { x: (cx / cw * 0.5 + 0.5) * canvas.width, y: (1 - (cy / cw * 0.5 + 0.5)) * canvas.height, w: cw };
   }
 
-  return { gl, setMap, resize, begin, occlude, end, get post() { return post && post.info; }, character, survivorModel, survivor, models, onModels(f) { state.onModels = f; }, box, rbox, boxRot, limb, tube, sphere, blob, flame, texture, rotate, drawMesh, meshes, rboxMesh, capsuleMesh,
+  return { gl, setMap, resize, begin, occlude, end, get post() { return post && post.info; }, character, survivorModel, survivor, models, onModels(f) { state.onModels = f; }, box, rbox, boxRot, limb, tube, sphere, blob, flame, card, haze, viewBasis, texture, rotate, drawMesh, meshes, rboxMesh, capsuleMesh,
     transparent, lines, style, loftMesh, drawBaked, setLights, span, beginViewmodel, endViewmodel, project, state, shadowOk, uploadTextures };
 }
 

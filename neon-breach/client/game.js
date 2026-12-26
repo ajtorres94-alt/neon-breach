@@ -3,6 +3,7 @@ import { createRenderer, MATERIALS } from './gl.js';
 import { getMap } from '/shared/maps.js';
 import { GUNS, drawGun } from './guns.js';
 import * as G from './geom.js';
+import { createImpacts } from './impacts.js';
 import { drawGunHands } from './hands.js';
 import { preloadGuns, sleeveMesh, SLEEVE } from './gunmodels.js';
 import { drawSoldier } from './avatar.js';
@@ -159,7 +160,7 @@ function resetStreaks() { clearBarriers(); S.units = []; S.uSm.clear(); S.fx = {
 function resetSession() {
   resetStreaks();
   S.players.clear(); game.roster.clear(); game.room = null; game.code = ''; game.myId = 0;
-  S.alive = false; S.phase = 'lobby'; S.flags = null; S.tokens = []; S.minesWorld = []; S.pj = []; S.lz = []; S.tracers = []; S.sparks = []; S.booms = [];
+  S.alive = false; S.phase = 'lobby'; S.flags = null; S.tokens = []; S.minesWorld = []; S.pj = []; S.lz = []; S.tracers = []; IMPACT.clear(); S.sparks = []; S.booms = [];
   $('h-feed').innerHTML = ''; audio.setRain(false); releaseLock();
 }
 
@@ -310,13 +311,16 @@ function onEvent(ev) {
         S.spotted.set(ev.id, t + 2);
       }
       if (S.mz) S.mz.push({ x: muzzle[0], y: muzzle[1], z: muzzle[2], t });
-      if (OB.active()) { for (const end of ev.ends) if (end[3]) spark(end, 4, [0.45, 0.03, 0.03], 2.5); }
+      if (OB.active()) { let n = 0; for (const end of ev.ends) if (end[3]) { spark(end, 3, [0.32, 0.02, 0.02], 2.5); if (n++ < 3) IMPACT.flesh(end, t); } }
+      if (mine && !settings.access.reduceShake) S.fovKick = Math.min(1, (S.fovKick || 0) + 0.25 + (WEAPONS[ev.w] ? WEAPONS[ev.w].recoil * 7 : 0));
+      if (mine && settings.gfx.particles) { const f = dirFromAngles(S.yaw, S.pitch), r = [Math.cos(S.yaw), 0, -Math.sin(S.yaw)], k = lerp(0.2, 0.05, S.adsT); IMPACT.muzzle(muzzle, [o[0] + f[0] * 0.42 + r[0] * k, o[1] + f[1] * 0.42 - lerp(0.12, 0.05, S.adsT), o[2] + f[2] * 0.42 + r[2] * k], f, r, t, ev.w !== 'launcher' && ev.w !== 'revolver'); }
+      let pellet = 0;
       const col = WEAPONS[ev.w] ? hex(WEAPONS[ev.w].color) : [1, 1, 1];
       for (const end of ev.ends) {
         const len = Math.hypot(end[0] - muzzle[0], end[1] - muzzle[1], end[2] - muzzle[2]);
         if (len < 0.5) continue;
         S.tracers.push({ a: muzzle, b: end, t, life: window.__tracerLife || 0.1, col: ev.w === 'sniper' || ev.w === 'golden' ? col : [1, 0.95, 0.7], w: ev.w === 'sniper' ? 0.035 : 0.018 });
-        if (len < (WEAPONS[ev.w] ? WEAPONS[ev.w].range - 1 : 100) && !end[3]) spark(end, 5, [1, 0.8, 0.4], 3);
+        if (len < (WEAPONS[ev.w] ? WEAPONS[ev.w].range - 1 : 100) && !end[3]) IMPACT.world(game.map.boxes, o, end, t, settings.gfx.particles ? 1 : 0.35, pellet++);
       }
       if (!mine) S.flashRemote = (S.flashRemote || new Map()).set(ev.id, t + 0.06);
       break;
@@ -444,6 +448,7 @@ function onFlagEvent(ev) {
 }
 
 // ------------------------------------------------------------------ effects
+const IMPACT = createImpacts(); window.__impacts = IMPACT;
 function spark(p, n, col, speed) {
   if (!settings.gfx.particles) n = Math.ceil(n / 3);
   for (let i = 0; i < n; i++) {
@@ -726,7 +731,9 @@ function updateLocal(dt, t) {
     if (S.reloadEnd && t >= S.reloadEnd) finishReload();
     if (S.cur === 'golden' && !S.golden) selectBest();
   }
-  S.vmKick = Math.max(0, S.vmKick - dt * 7);
+  S.vmKick = Math.max(0, S.vmKick - dt * 7); S.fovKick = Math.max(0, (S.fovKick || 0) - dt * 6);
+  { let dy = S.yaw - (S.swayYaw ?? S.yaw); if (dy > Math.PI) dy -= Math.PI * 2; else if (dy < -Math.PI) dy += Math.PI * 2; const k = 1 - Math.exp(-dt * 12), cap = (v) => clamp(v / Math.max(dt, 0.004), -6, 6);      // the gun trails behind quick turns
+    S.swX = lerp(S.swX || 0, cap(dy), k); S.swY = lerp(S.swY || 0, cap(S.pitch - (S.swayPitch ?? S.pitch)), k); S.swayYaw = S.yaw; S.swayPitch = S.pitch; }
   S.shake = Math.max(0, S.shake - dt * 2.5);
   S.landDip = Math.max(0, S.landDip - dt * 0.6);
 
@@ -757,7 +764,7 @@ function computeCamera(dt, t) {
   const baseV = 2 * Math.atan(Math.tan(baseH / 2) / aspect);
   const wDef = WEAPONS[S.cur] || WEAPONS.pistol;
   const zoom = lerp(1, wDef.zoom, S.adsT);
-  let fov = 2 * Math.atan(Math.tan(baseV / 2) / zoom) * (1 + 0.05 * (S.sprintT || 0));
+  let fov = 2 * Math.atan(Math.tan(baseV / 2) / zoom) * (1 + 0.05 * (S.sprintT || 0) + 0.018 * (S.fovKick || 0));
   const b = S.body;
   if (game.view !== 'match') {
     // slow orbit around the map for the menu / lobby backdrop
@@ -801,6 +808,10 @@ function drawViewmodel(t, cam) {
   x += Math.cos(S.bob) * 0.012 * sp * bob; y += Math.abs(Math.sin(S.bob)) * 0.014 * sp * bob;
   z += S.vmKick * 0.07; y += S.vmKick * 0.012;
   let tilt = S.vmKick * 0.12;
+  if (bob) {                                                        // breathing (slower and smaller when aiming or crouched) and the drag of a quick turn
+    const br = now() * (a > 0.5 ? 1.1 : 1.5), amp = lerp(1, 0.16, a) * (b.crouch ? 0.6 : 1), lag = lerp(1, 0.25, a);
+    x += (Math.sin(br * 0.7) * 0.0022 * amp) + (S.swX || 0) * 0.0045 * lag; y += Math.sin(br) * 0.0034 * amp - (S.swY || 0) * 0.0035 * lag; tilt += Math.sin(br + 0.6) * 0.004 * amp;
+  }
   const tt = now();
   let rl = null, yawG = 0, rollG = 0;
   if (S.reloadEnd || window.__reloadP != null) {                    // per-gun reload animation (client/reload.js)
@@ -1052,6 +1063,8 @@ function drawTransparent(t, cam) {
     R.sphere(b.x, b.y - s * 0.05, b.z, s * 0.3, s * 0.3, s * 0.3, [1, 0.9, 0.5], 1, a);
     R.sphere(b.x, b.y + s * 0.25 * k, b.z, s * 0.55, s * 0.4, s * 0.55, [0.2, 0.18, 0.16], 0, a * 0.35 * k);
   }
+  IMPACT.draw(R, t, (game.map.theme && game.map.theme.light) || 0.8, S.body.grounded ? S.body.y : 0);
+  if (settings.gfx.mist && S.lights) drawBeams(R, S.lights, cam, t, 1);
   // sparks
   const dts = 1 / 60;
   for (let i = S.sparks.length - 1; i >= 0; i--) {
@@ -1081,14 +1094,14 @@ function drawTransparent(t, cam) {
 /** Post-processing strengths from the graphics settings (client/post.js). */
 function postFx() {
   const g = settings.gfx, low = g.quality === 'low';
-  return { ao: g.ao && !low ? 1 : 0, bloom: g.bloom ? 0.85 : 0, sharp: g.sharpen, samples: g.quality === 'high' ? 4 : 2 };
+  return { film: low ? 0 : g.film ?? 0.6, ao: g.ao && !low ? 1 : 0, bloom: g.bloom ? 0.85 : 0, sharp: g.sharpen, samples: g.quality === 'high' ? 4 : 2 };
 }
 function render(t, dt) {
   const cam = computeCamera(dt, t);
   S.cam = cam;
   if (window.__cam) Object.assign(cam, window.__cam);                                                                                     // test hook: free camera
   if (window.__tp) { cam.x += Math.sin(cam.yaw) * window.__tp; cam.z += Math.cos(cam.yaw) * window.__tp; cam.y += 0.7; }     // test hook: pull the camera back
-  R.begin(cam, { brightness: settings.gfx.brightness, weather: S.weather, fogScale: settings.gfx.fogScale, time: t, shadowQuality: settings.gfx.quality === 'low' ? 0 : 1, fx: postFx() });
+  R.begin(cam, { brightness: settings.gfx.brightness, weather: S.weather, fogScale: settings.gfx.fogScale, time: t, shadowQuality: settings.gfx.quality === 'low' ? 0 : 1, mist: settings.gfx.mist && settings.gfx.quality !== 'low' && OB.active() ? (game.map.theme.mist ?? 0.75) : 0, fx: postFx() });
   if (game.view === 'match' && S.lights) {
     const ex = [];
     if (t < S.flash) { const f = dirFromAngles(S.yaw, S.pitch); ex.push({ x: cam.x + f[0] * 0.9, y: cam.y + f[1] * 0.9 - 0.1, z: cam.z + f[2] * 0.9, r: 9, c: [1.5, 1.1, 0.6] }); }

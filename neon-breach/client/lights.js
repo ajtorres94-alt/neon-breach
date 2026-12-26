@@ -104,5 +104,12 @@ export function drawFixtures(R, built, cam, t) {
   }
 }
 
-/** Soft volumetric beams: none now that the cone lamps and flood lights are gone (kept so callers stay valid). */
-export function drawBeams() {}
+/** Light caught in the damp air: a soft glow round each lamp and fire near the camera. Call inside the blended pass. */
+export function drawBeams(R, built, cam, t, amount = 1) {
+  if (!built || amount <= 0) return;
+  for (const l of built.list) {
+    const d = Math.hypot(l.x - cam.x, l.y - cam.y, l.z - cam.z); if (d > 45 || l.kind === 'floor' || l.kind === 'tube') continue;
+    const k = Math.min(1.3, intensity(l, t)) * amount * (1 - d / 45); if (k < 0.02) continue;
+    R.haze(l.x, l.y, l.z, l.kind === 'fire' ? 3.4 : 2.8, l.c.map(v => Math.min(1.2, v)), 0.34 * k);
+  }
+}

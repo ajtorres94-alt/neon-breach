@@ -1,0 +1,12 @@
+# Neon Breach
+
+Browser co-op zombie shooter: Node server (`server/`, authoritative), rules and maps (`shared/`), dependency-free WebGL client (`client/`), Blender build scripts (`art/`). No build step.
+
+## Rules
+- Read `docs/art_bible.md` before adding or changing anything visible, and `docs/asset_checklist.md` before making a model. Update both when they change.
+- The server decides movement limits, hits and damage. Effects in the client are cosmetic and must not alter aim or hits.
+- Shaders are GLSL 1.00 and must still run on WebGL 1; post effects are WebGL 2 only and optional. A missing model or texture falls back to the generated one.
+- Units are metres, y up. Hits are instant traces: ranges are short and lag compensation depends on it.
+- Respect settings: Low quality, impact particles off, reduced camera shake.
+- `npm test` must exit 0 before a push. Work goes on `outbreak`; `main` deploys to Railway, so merge only when the owner says so.
+- Look at the result: run the server, take screenshots, and compare them with the art bible.

@@ -1,0 +1,104 @@
+# Asset checklist
+
+Metres everywhere, y up, characters and vehicles face +z, gun muzzles point to -z. Everything marked Done is built by a script in `art/` and shipped in `client/models/` or `client/textures/`. Sizes and triangle counts are read from the shipped files (closest level of detail).
+
+## Characters
+
+| # | Asset | Size W x H x L (m) | Pivot | Triangles | Status |
+|---|---|---|---|---|---|
+| 1 | bloater | about 1.8 high; `art/specs.py` scales each | ground, between the feet | 16.5k | Done |
+| 2 | brute | about 1.8 high; `art/specs.py` scales each | ground, between the feet | 16.0k | Done |
+| 3 | common_a | about 1.8 high; `art/specs.py` scales each | ground, between the feet | 11.5k | Done |
+| 4 | common_b | about 1.8 high; `art/specs.py` scales each | ground, between the feet | 12.2k | Done |
+| 5 | common_c | about 1.8 high; `art/specs.py` scales each | ground, between the feet | 11.5k | Done |
+| 6 | common_d | about 1.8 high; `art/specs.py` scales each | ground, between the feet | 10.5k | Done |
+| 7 | crawler | about 1.8 high; `art/specs.py` scales each | ground, between the feet | 15.0k | Done |
+| 8 | lurker | about 1.8 high; `art/specs.py` scales each | ground, between the feet | 13.9k | Done |
+| 9 | op_halo | about 1.8 high; `art/specs.py` scales each | ground, between the feet | 22.4k | Done |
+| 10 | op_moss | about 1.8 high; `art/specs.py` scales each | ground, between the feet | 21.8k | Done |
+| 11 | op_orchid | about 1.8 high; `art/specs.py` scales each | ground, between the feet | 22.2k | Done |
+| 12 | op_saffron | about 1.8 high; `art/specs.py` scales each | ground, between the feet | 22.9k | Done |
+| 13 | op_slate | about 1.8 high; `art/specs.py` scales each | ground, between the feet | 20.9k | Done |
+| 14 | op_viper | about 1.8 high; `art/specs.py` scales each | ground, between the feet | 18.9k | Done |
+| 15 | rammer | about 1.8 high; `art/specs.py` scales each | ground, between the feet | 14.6k | Done |
+| 16 | spitter | about 1.8 high; `art/specs.py` scales each | ground, between the feet | 16.9k | Done |
+| 17 | tether | about 1.8 high; `art/specs.py` scales each | ground, between the feet | 14.6k | Done |
+| 18 | weeper | about 1.8 high; `art/specs.py` scales each | ground, between the feet | 15.2k | Done |
+
+## Guns (origin = trigger hand)
+
+| # | Asset | Size W x H x L (m) | Pivot | Triangles | Status |
+|---|---|---|---|---|---|
+| 19 | pistol | 0.03 x 0.18 x 0.27 | trigger hand | 23.1k | Done |
+| 20 | revolver | 0.05 x 0.20 x 0.38 | trigger hand | 24.0k | Done |
+| 21 | deagle | 0.04 x 0.20 x 0.38 | trigger hand | 23.8k | Done |
+| 22 | smg | 0.05 x 0.24 x 0.59 | trigger hand | 24.0k | Done |
+| 23 | mp5 | 0.06 x 0.30 x 0.80 | trigger hand | 24.0k | Done |
+| 24 | p90 | 0.05 x 0.24 x 0.52 | trigger hand | 24.0k | Done |
+| 25 | rifle | 0.06 x 0.34 x 1.08 | trigger hand | 24.0k | Done |
+| 26 | m4 | 0.07 x 0.31 x 0.99 | trigger hand | 24.0k | Done |
+| 27 | aug | 0.05 x 0.30 x 0.74 | trigger hand | 24.0k | Done |
+| 28 | shotgun | 0.07 x 0.19 x 1.02 | trigger hand | 24.0k | Done |
+| 29 | mossberg | 0.05 x 0.15 x 1.14 | trigger hand | 24.0k | Done |
+| 30 | spas | 0.08 x 0.20 x 1.02 | trigger hand | 24.0k | Done |
+| 31 | sniper | 0.10 x 0.24 x 1.38 | trigger hand | 24.0k | Done |
+| 32 | launcher | 0.13 x 0.21 x 1.32 | trigger hand | 24.0k | Done |
+| 33 | golden | 0.03 x 0.18 x 0.27 | trigger hand | 23.1k | Done |
+| 34 | First-person hands (grip, cup, support) | life size | centre of the held grip | 14k each | Done |
+
+## Set pieces
+
+| # | Asset | Size W x H x L (m) | Pivot | Triangles | Status |
+|---|---|---|---|---|---|
+| 35 | container | 2.50 x 2.60 x 5.40 | ground, centre | 4.6k | Done |
+| 36 | dumpster | 2.10 x 1.40 x 3.00 | ground, centre | 2.2k | Done |
+| 37 | bus | 2.94 x 3.06 x 9.00 | ground, centre | 16.7k | Done |
+| 38 | truck | 2.70 x 2.98 x 5.40 | ground, centre | 11.1k | Done |
+| 39 | train | 3.44 x 3.32 x 15.00 | ground, centre | 25.9k | Done |
+| 40 | generator | 2.50 x 1.95 x 2.90 | ground, centre | 4.0k | Done |
+| 41 | boat | 1.66 x 1.00 x 6.10 | ground, centre | 2.7k | Done |
+
+## Props
+
+| # | Asset | Size W x H x L (m) | Pivot | Triangles | Status |
+|---|---|---|---|---|---|
+| 42 | barrel | 0.66 x 0.96 x 0.66 | ground, centre | 5.1k | Done |
+| 43 | lamp | 1.28 x 5.06 x 0.34 | ground, centre | 1.4k | Done |
+| 44 | trashbag | 0.58 x 0.48 x 0.52 | ground, centre | 0.8k | Done |
+| 45 | cone | 0.36 x 0.69 x 0.36 | ground, centre | 1.3k | Done |
+| 46 | tire | 0.66 x 0.19 x 0.66 | ground, centre | 1.6k | Done |
+| 47 | pallet | 1.11 x 0.14 x 1.02 | ground, centre | 1.0k | Done |
+| 48 | carton | 0.63 x 0.48 x 0.52 | ground, centre | 0.4k | Done |
+| 49 | bucket | 0.31 x 0.29 x 0.33 | ground, centre | 1.0k | Done |
+| 50 | rubble | 1.16 x 0.21 x 1.19 | ground, centre | 4.0k | Done |
+| 51 | toolbox | 0.47 x 0.27 x 0.22 | ground, centre | 0.5k | Done |
+
+## Surfaces (tiling)
+
+| # | Surface | Resolution | Maps | Status |
+|---|---|---|---|---|
+| 52 | brick | 2048 | colour, slope + gloss | Done |
+| 53 | asphalt | 2048 | colour, slope + gloss | Done |
+| 54 | concrete | 2048 | colour, slope + gloss | Done |
+| 55 | floor | 2048 | colour, slope + gloss | Done |
+| 56 | stone | 1024 | colour, slope + gloss | Done |
+| 57 | wood | 1024 | colour, slope + gloss | Done |
+| 58 | crate | 1024 | colour, slope + gloss | Done |
+| 59 | metal | 1024 | colour, slope + gloss | Done |
+| 60 | rust | 1024 | colour, slope + gloss | Done |
+| 61 | olive | 1024 | colour, slope + gloss | Done |
+| 62 | blue | 1024 | colour, slope + gloss | Done |
+| 63 | red | 1024 | colour, slope + gloss | Done |
+| 64 | wall | 1024 | colour, slope + gloss | Done |
+
+## Still wanted, in this order
+
+| # | Asset | Size (m) | Pivot | Budget | Why |
+|---|---|---|---|---|---|
+| 65 | Storefront kit: shutter, door, awning, sign frame | 3 wide modules, 3.2 high | ground, left edge | 3k a module | Blackout walls are long runs of plain brick |
+| 66 | Window kit: broken, boarded, lit | 1.2 x 1.5 | centre of the sill | 1.5k | Same walls; lit windows also add practical light |
+| 67 | Paper and rubbish, crumpled | 0.05 - 0.3 | ground | 200 | Litter is flat rectangles today |
+| 68 | Overhead cables and pipes | spans of 6 - 12 | one end | 500 | Breaks up the empty night sky |
+| 69 | Medkit, pills, ammo pile | 0.3 - 0.6 | ground, centre | 2k | Pickups still use the old generated shapes |
+| 70 | Pipe bomb, molotov, bile jar | 0.25 | centre of grip | 2k | Held in the hand, next to detailed guns |
+| 71 | Harbour crane, distant | 20 high | ground, centre | 4k | Harbor has no landmark on its horizon |
