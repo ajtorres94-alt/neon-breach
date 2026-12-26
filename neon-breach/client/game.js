@@ -279,7 +279,7 @@ function onSnapshot(s) {
   if (s.ev) for (const ev of s.ev) onEvent(ev);
 }
 
-function nameOf(id) { const p = S.players.get(id) || game.roster.get(id); return p ? p.name : 'Unknown'; }
+function nameOf(id) { const p = S.players.get(id) || game.roster.get(id); return !p ? 'Unknown' : id !== game.myId && OB.hudCut() >= 3 ? 'Teammate' : p.name; }
 function teamOf(id) { const p = S.players.get(id) || game.roster.get(id); return p ? (p.team != null ? p.team : p.tm) : 0; }
 function teamMode() { return !!(game.match && MODES[game.mode] && MODES[game.mode].team); }
 
@@ -333,7 +333,7 @@ function onEvent(ev) {
       if (ev.kill) S.killAt = t;
       if (ev.d) { if (t - (S.hitSumAt || 0) > 1.6) S.hitSum = 0; S.hitSum = (S.hitSum || 0) + ev.d; S.hitSumAt = t; S.hitOn = ev.v; }
       S.hitMark = t; S.hitKind = ev.kill ? 'kill' : ev.hs ? 'head' : 'hit';
-      audio.play(ev.kill ? 'kill' : ev.hs ? 'headshot' : 'hit');
+      audio.play(ev.kill ? (ev.hs ? 'killhead' : 'kill') : ev.hs ? 'headshot' : 'hit');
       break;
     case 'dmg': {
       const fwd = ev.x * -Math.sin(S.yaw) + ev.z * -Math.cos(S.yaw), rgt = ev.x * Math.cos(S.yaw) + ev.z * -Math.sin(S.yaw);
@@ -753,7 +753,7 @@ function updateLocal(dt, t) {
   // send state to the server at 30 Hz
   if (S.alive && game.view === 'match' && t - S.lastSend > 1 / 30) {
     S.lastSend = t;
-    send({ t: 'in', x: round2(b.x), y: round2(b.y), z: round2(b.z), a: round2(S.yaw), p: round2(S.pitch), c: b.crouch ? 1 : 0, l: round2(S.leanVis), ad: ads ? 1 : 0, w: S.cur, ...(OB.active() && OB.OB.sprinting ? { sp: 1 } : null), vx: round2(b.vx), vz: round2(b.vz), fl: 1 });
+    send({ t: 'in', x: round2(b.x), y: round2(b.y), z: round2(b.z), a: round2(S.yaw), p: round2(S.pitch), c: b.crouch ? 1 : 0, l: round2(S.leanVis), ad: ads ? 1 : 0, w: S.cur, ...(OB.active() && OB.OB.sprinting ? { sp: 1 } : null), vx: round2(b.vx), vz: round2(b.vz), fl: OB.OB.light ? 1 : 0 });
   }
 }
 const round2 = (v) => Math.round(v * 100) / 100;
@@ -1174,12 +1174,13 @@ export function getPortraits() {
 }
 
 /** A picture of a gun with its parts fitted, for the gunsmith screen (drawn in the sky above the map). Null until the models are in. */
-export function gunPicture(id, kit, W0 = 760, H0 = 330) {
+export function gunPicture(id, kit, turn = 0, tilt = 0, W0 = 760, H0 = 330) {
   const g = GUNS[id]; if (!R || !game.map || !g) return null; loadKits(); if (!gunReady(id) || !scopeHeights()) return null;
   let url = null;
   try {
     R.resize(W0, H0); const rear = WEAPONS[id].cat === 'side' ? 0.07 : 0.33, len = Math.abs(g.muzzle) + 0.14 + rear, mid = (rear - Math.abs(g.muzzle) - 0.14) / 2, d = Math.max(0.5, len * 0.98);
-    R.begin({ x: d, y: 99.985 + d * 0.2, z: mid - d * 0.32, yaw: Math.PI / 2 + 0.31, pitch: -0.2, roll: 0, fov: 0.55 }, { brightness: 3.6, weather: 'clear', fogScale: 1, time: 0, shadowQuality: 1 });
+    const yw = Math.PI / 2 + 0.31 + turn, pt = -0.2 - tilt, far = d * 1.05, cp = Math.cos(pt);                                   // the camera circles the middle of the gun
+    R.begin({ x: Math.sin(yw) * cp * far, y: 99.985 - Math.sin(pt) * far, z: mid + Math.cos(yw) * cp * far, yaw: yw, pitch: pt, roll: 0, fov: 0.55 }, { brightness: 3.6, weather: 'clear', fogScale: 1, time: 0, shadowQuality: 1 });
     R.style({ outline: 0, rim: 0.35 }); drawGun(R, g, { origin: [0, 100, 0], yaw: 0, pitch: 0, accent: [0.5, 0.5, 0.5], kit }); R.style(); R.end(); url = canvas.toDataURL('image/png');
   } catch (e) { console.error(e); }
   resizeAll(); return url;
@@ -1299,7 +1300,7 @@ function drawNametags(t) {
   const tm = teamMode(), sc = S.W / canvas.width, scy = S.H / canvas.height;
   for (const pl of S.players.values()) {
     if (pl.id === game.myId || !pl.al) continue;
-    const ally = tm && pl.team === S.team;
+    const ally = tm && pl.team === S.team; if (ally && OB.hudCut() >= 3) continue;      // Expert: no names
     if (!ally && !settings.access.shapeCues) continue;
     const p = R.project(pl.rx, pl.ry + (pl.crouch ? 1.35 : 1.95), pl.rz); if (!p) continue;
     const eye = eyePos(), head = [pl.rx, pl.ry + 1.5, pl.rz];
@@ -1311,7 +1312,7 @@ function drawNametags(t) {
     hctx.lineWidth = 3; hctx.strokeStyle = 'rgba(0,0,0,0.65)';
     const label = (settings.access.shapeCues && tm ? ti.shape + ' ' : '') + pl.name;
     hctx.strokeText(label, x, y - 10); hctx.fillStyle = tm ? ti.css : '#fff'; hctx.fillText(label, x, y - 10);
-    if (ally && OB.hudCut() < 3) { hctx.fillStyle = 'rgba(0,0,0,0.55)'; hctx.fillRect(x - 20, y - 6, 40, 4); hctx.fillStyle = pl.hp > 40 ? '#6f6' : '#f66'; hctx.fillRect(x - 20, y - 6, 40 * clamp(pl.hp / 100, 0, 1), 4); }
+    if (ally) { hctx.fillStyle = 'rgba(0,0,0,0.55)'; hctx.fillRect(x - 20, y - 6, 40, 4); hctx.fillStyle = pl.hp > 40 ? '#6f6' : '#f66'; hctx.fillRect(x - 20, y - 6, 40 * clamp(pl.hp / 100, 0, 1), 4); }
     if (!ally && settings.access.shapeCues) { hctx.fillStyle = '#ff5050'; hctx.fillText('▼', x, y + 4); }
     hctx.globalAlpha = 1;
   }

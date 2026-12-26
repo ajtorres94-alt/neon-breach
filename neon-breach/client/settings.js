@@ -4,7 +4,7 @@ export const ACTIONS = [
   ['forward', 'Move forward'], ['back', 'Move back'], ['left', 'Strafe left'], ['right', 'Strafe right'],
   ['jump', 'Jump'], ['crouch', 'Crouch (hold)'], ['sprint', 'Sprint (hold)'], ['fire', 'Fire'], ['ads', 'Aim down sights'],
   ['reload', 'Reload'], ['use', 'Use · pick up · revive (hold)'], ['heal', 'Use medkit (hold)'], ['pills', 'Take pills'], ['throwi', 'Throw pipe bomb / molotov / bile'], ['melee', 'Shove (infected: claw is Fire)'],
-  ['next', 'Next weapon'], ['prev', 'Previous weapon'], ['call', 'Callout wheel (hold)'], ['score', 'Scoreboard (hold)'],
+  ['light', 'Flashlight on / off'], ['beam', 'Laser sight on / off (laser part fitted)'], ['next', 'Next weapon'], ['prev', 'Previous weapon'], ['call', 'Callout wheel (hold)'], ['score', 'Scoreboard (hold)'],
 ];
 
 export const DEFAULTS = {
@@ -21,7 +21,7 @@ export const DEFAULTS = {
   access: { colorVision: 'none', shapeCues: false, reduceShake: false },
   keys: {
     forward: 'KeyW', back: 'KeyS', left: 'KeyA', right: 'KeyD', jump: 'Space', crouch: 'KeyC', sprint: 'ShiftLeft',
-    fire: 'Mouse0', ads: 'Mouse2', reload: 'KeyR', use: 'KeyE', heal: 'KeyV', pills: 'KeyQ', throwi: 'KeyG', melee: 'KeyF',
+    fire: 'Mouse0', ads: 'Mouse2', reload: 'KeyR', use: 'KeyE', heal: 'KeyV', pills: 'KeyQ', throwi: 'KeyG', melee: 'KeyF', light: 'KeyT', beam: 'KeyX',
     mine: '', laser: '', knife: '', leanL: '', leanR: '',
     next: 'Wheel+', prev: 'Wheel-', call: 'KeyZ', score: 'Tab',
   },

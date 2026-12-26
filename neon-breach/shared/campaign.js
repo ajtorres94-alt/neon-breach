@@ -195,6 +195,8 @@ function cutHoles(L) {
   }
 }
 
+/** What no lamp reaches is this much of what a chapter's theme says. 0.67 measures as 30% darker on screen; the lamps themselves are set in client/lights.js. */
+const DARK = 0.67, darker = (t) => ({ ...t, light: t.light * DARK, sky: t.sky.map(v => v * DARK), fog: t.fog.map(v => v * DARK) });
 function finish(L, o) {
   cutHoles(L);
   const mb = L.mb, boxes = mb.boxes;
@@ -207,7 +209,7 @@ function finish(L, o) {
   const zone = (z) => z && { x0: z[0], x1: z[1], z0: z[2], z1: z[3] };
   const m = {
     id: o.id, name: o.name, desc: o.desc, campaign: true, chapter: o.chapter, next: o.next || null, open: o.open,
-    perches: L.perches, clips: L.clips, safe: L.safe, theme: o.theme, boxes, decor: mb.decor, pickups, lights: L.lights, dyn: L.dyn,
+    perches: L.perches, clips: L.clips, safe: L.safe, theme: darker(o.theme), boxes, decor: mb.decor, pickups, lights: L.lights, dyn: L.dyn,
     start: zone(o.start), end: zone(o.end), closets: L.closets, crescendos: L.crescendos.sort((a, b) => a.l - b.l), hx: L.swap ? W : HX, hz: L.swap ? HX : W, lane: { c: LANE_C, swap: L.swap, mir: L.tf === TF.mir }, finale: o.finale || null,
     routes: [...(o.routes || []), ...L.routes], roofY: o.roofY || 9,
     spawns: { t0: spawns, t1: spawns, ffa: spawns },

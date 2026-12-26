@@ -398,11 +398,12 @@ export class Room {
     const allowed = (this.ob ? this.ob.speedCap(p) : P.sprint * 1.5) * dt + 1.2;
     if (dist > allowed + 3 || Math.abs(y - p.y) > 14 * dt + 4) { this.send(p, { t: 'tp', x: p.x, y: p.y, z: p.z }); return; }
     if (this.ob) this.ob.sprint(p, !!m.sp, dist / Math.max(dt, 0.015), Math.min(dt, 0.1));
-    p.x = Math.max(-28, Math.min(28, x)); p.z = Math.max(-28, Math.min(28, z)); p.y = Math.max(-10, Math.min(30, y));
+    const hx = this.map.hx || 28, hz = this.map.hz || 28;      // half the size of this map (campaign blocks are far longer than the 56 m arenas)
+    p.x = Math.max(-hx, Math.min(hx, x)); p.z = Math.max(-hz, Math.min(hz, z)); p.y = Math.max(-10, Math.min(30, y));
     p.yaw = +m.a || 0; p.pitch = Math.max(-1.6, Math.min(1.6, +m.p || 0));
     p.crouch = !!m.c; p.lean = Math.max(-1, Math.min(1, +m.l || 0)); p.ads = !!m.ad;
     if (WEAPONS[m.w] && p.owned.has(m.w)) p.wpn = m.w;
-    if (this.ob) { p.vx = +m.vx || 0; p.vz = +m.vz || 0; p.flash = !!m.fl; }
+    if (this.ob) { p.vx = +m.vx || 0; p.vz = +m.vz || 0; p.flash = !!m.fl; p.lampOff = m.fl === 0; }
     if (p.y < -9) this.damage(p, 999, null, 'fall', false);
   }
 

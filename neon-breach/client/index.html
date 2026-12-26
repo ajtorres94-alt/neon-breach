@@ -90,6 +90,7 @@
 
     <div class="row">
       <button id="btn-quick" class="btn primary big">Play now <small>join the busiest public match</small></button>
+      <button id="btn-menu-guns" class="btn big">Gunsmith <small>13 guns, 48 parts · build your loadout</small></button>
     </div>
 
     <h2>Server browser</h2>
@@ -112,8 +113,8 @@
 
     <details class="how">
       <summary>How to play</summary>
-      <p><b>Mouse &amp; keyboard</b> — WASD move · mouse aim · click fire · right-click aim · R reload · <b>E</b> use / pick up / hold to revive · <b>V</b> hold to use a medkit · <b>Q</b> pills · <b>G</b> throw a pipe bomb, molotov or bile jar · <b>F</b> shove · hold <b>Shift</b> to sprint · C crouch · Space jump · 1 primary, 2 pistol · hold Z for callouts · Tab scoreboard. As the infected: click to claw, right-click (or E) for your ability; as a ghost, click to spawn.</p>
-      <p><b>Controller</b> — Left stick move · right stick aim · LT aim · RT fire · A jump · B crouch · X reload · Y switch weapon · RB shove · LB throw · D-pad down use / revive · D-pad left medkit · D-pad right pills · D-pad up callouts · Menu pause.</p>
+      <p><b>Mouse &amp; keyboard</b> — WASD move · mouse aim · click fire · right-click aim · R reload · <b>E</b> use / pick up / hold to revive · <b>V</b> hold to use a medkit · <b>Q</b> pills · <b>G</b> throw a pipe bomb, molotov or bile jar · <b>F</b> shove · <b>T</b> flashlight · <b>X</b> laser sight (if fitted) · hold <b>Shift</b> to sprint · C crouch · Space jump · 1 primary, 2 pistol · hold Z for callouts · Tab scoreboard. As the infected: click to claw, right-click (or E) for your ability; as a ghost, click to spawn.</p>
+      <p><b>Controller</b> — Left stick move · right stick aim · LT aim · RT fire · A jump · B crouch · X reload · Y switch weapon · RB shove · right-stick click flashlight · LB throw · D-pad down use / revive · D-pad left medkit · D-pad right pills · D-pad up callouts · Menu pause.</p>
       <p><b>Briefing</b> — Get from the safe room to the next one. Stick together: Lurkers pin, Tethers drag, Bloaters bring the horde, Spitters break up a corner, and nobody survives being pinned alone. Shove infected off your friends, revive them when they go down (how often depends on the difficulty: three times on Easy, twice on Normal, once on Hard, never on Expert; after that you wait in a rescue closet until your team opens the door), and keep your medkit for when it's quiet. Gunfire wakes the wanderers; alarms bring everyone. Leave the Weeper alone. The Director watches how you are doing and sends the next wave when you can least afford it.</p>
     </details>
   </div>
@@ -189,7 +190,7 @@
 </div></div>
 
 <div id="settings" class="overlay hidden"><div class="box wide settings-box">
-  <header><h2>Settings</h2><button id="btn-settings-close" class="btn">Close · Esc</button></header>
+  <header><h2 id="set-title">Settings</h2><button id="btn-settings-close" class="btn">Close · Esc</button></header>
   <p class="hint">Changes apply immediately and are saved on this device.</p>
   <nav id="set-tabs"></nav>
   <div id="set-body"></div>

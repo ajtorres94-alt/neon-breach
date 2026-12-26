@@ -181,6 +181,12 @@
 "gun_spas2.mp3",
 "gun_spas3.mp3"
 ],
+"headshot": [
+"headshot1.mp3",
+"headshot2.mp3",
+"headshot3.mp3",
+"headshot4.mp3"
+],
 "heal": "heal.mp3",
 "heartloop": {
 "f": "heartloop.mp3",
@@ -189,6 +195,12 @@
 1.25
 ]
 },
+"hit": [
+"hit1.mp3",
+"hit2.mp3",
+"hit3.mp3",
+"hit4.mp3"
+],
 "horde": [
 "horde1.mp3",
 "horde2.mp3"
@@ -210,6 +222,20 @@
 "hurt3.mp3"
 ],
 "jump": "jump.mp3",
+"kill": [
+"kill1.mp3",
+"kill2.mp3",
+"kill3.mp3",
+"kill4.mp3",
+"kill5.mp3"
+],
+"killhead": [
+"killhead1.mp3",
+"killhead2.mp3",
+"killhead3.mp3",
+"killhead4.mp3",
+"killhead5.mp3"
+],
 "land": "land.mp3",
 "loader": "loader.mp3",
 "lock": "lock.mp3",

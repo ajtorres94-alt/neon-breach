@@ -182,7 +182,7 @@ void main(){
     if (glossy > 0.0) c += lc * att * cone * pow(max(dot(n, normalize(ld + V)), 0.0), 28.0) * glossy * 0.9;
     dyn += c;
   }
-  dyn = min(dyn * 1.45, vec3(1.1));                                                   // stronger dynamic light against the darker ambient
+  dyn = min(dyn * 1.45, vec3(1.21));                                                   // stronger dynamic light against the darker ambient
   col += base * dyn * 1.0 * uBright + dyn * 0.03 * uBright;
   if (glossy > 0.0) {
     vec3 H = normalize(L + V);
@@ -305,6 +305,15 @@ void main(){ vec2 u = vUV.xy; float k = vUV.z, s = vUV.w * 37.0, r = length(u), 
   else if (k < 1.5) { float w = n(vec2(atan(u.y, u.x) * 2.2 + s, s)) * 0.35 + n(u * 6.0 + s) * 0.25, e = r + w - 0.25, core = smoothstep(0.24, 0.13, e), chip = smoothstep(0.72, 0.55, e); a = max(core * 0.96, chip * 0.72); float lit = 0.75 + 0.7 * dot(u, vec2(-0.5, -0.7)) + 0.35 * n(u * 9.0 + s); c = mix(c * lit, vec3(0.012), core); }
   else if (k < 2.5) { float core = smoothstep(0.34, 0.28, r), rim = smoothstep(0.52, 0.42, r) * (1.0 - core), burn = smoothstep(1.0, 0.4, r + n(u * 3.0 + s) * 0.3); a = max(max(core, rim * 0.9), burn * 0.45); c = mix(vec3(0.03), c * (0.7 + 0.9 * smoothstep(-0.3, 0.5, dot(u, vec2(-0.6, -0.8)))) * 1.3, rim); c = mix(c, vec3(0.008), core); }
   else if (k < 3.5) { float g = n(vec2(u.x * 9.0 + s, u.y * 1.1)), e = length(vec2(u.x * (1.15 + g), u.y * (0.55 + 0.5 * g))), core = smoothstep(0.28, 0.16, length(u * vec2(1.0, 0.75))), tear = smoothstep(0.62, 0.48, e); a = max(core * 0.96, tear * 0.8); c = mix(c * (0.75 + 0.7 * g), vec3(0.015, 0.01, 0.006), core); }
+  else if (k > 8.5) {                                                                // a pool of acid eating into the ground. vC.r = how far it has spread, vC.g = how dry it is
+    float R = vC.r, dry = vC.g, an = atan(u.y, u.x), e0 = n(vec2(cos(an), sin(an)) * 1.5 + s) * 0.34 + n(vec2(cos(an), sin(an)) * 4.2 - s) * 0.17 + n(u * 9.0 + s) * 0.05, rad = R * (0.62 + e0 * 0.72), d = rad - r;
+    vec2 q = u * 4.2 + s, w = vec2(n(q * 0.8 + uT * 0.16), n(q * 0.8 + 7.3 - uT * 0.13)); float flow = n(q + w * 1.9 + vec2(uT * 0.10, -uT * 0.07)), fine = n(q * 3.1 - w * 2.4 + uT * 0.2);
+    float ht = 0.0; vec2 g = vec2(0.0); for (int i = 0; i < 3; i++) { float fi = float(i), sc = 6.5 + fi * 5.0; vec2 c0 = floor(u * sc + s + fi * 3.7), f = fract(u * sc + s + fi * 3.7) - 0.5, o = (vec2(h(c0 + fi), h(c0 + 5.1 + fi)) - 0.5) * 0.42; float ph = fract(uT * (0.35 + 0.5 * h(c0 + 9.2)) + h(c0 + 2.7)), rr = 0.05 + 0.24 * ph, l = length(f - o), on = step(0.42, h(c0 + 4.4)) * (1.0 - smoothstep(0.90, 1.0, ph)); float bb = on * smoothstep(rr, rr * 0.82, l); ht = max(ht, bb * (0.55 + 0.45 * smoothstep(0.0, rr, l))); g += on * smoothstep(rr * 1.02, rr * 0.7, l) * (f - o) / rr; }
+    float wet = smoothstep(0.0, 0.035, d), rim = smoothstep(0.10, 0.02, d) * wet, burnt = smoothstep(-0.20, 0.02, d + (n(u * 7.0 + s) - 0.5) * 0.16) * (1.0 - wet), drop = smoothstep(0.80, 0.84, n(u * 8.0 + s * 2.0)) * smoothstep(rad + 0.30, rad + 0.05, r) * (1.0 - wet);
+    vec3 deep = mix(vec3(0.030, 0.060, 0.008), vec3(0.17, 0.27, 0.025), smoothstep(0.28, 0.72, flow)); deep = mix(deep, vec3(0.42, 0.62, 0.08), smoothstep(0.62, 0.80, flow * 0.6 + fine * 0.42) * 0.75);
+    vec2 sl = g * 0.9 + vec2(n(q * 2.0 + w + 0.15) - n(q * 2.0 + w), n(q * 2.0 + w + vec2(0.0, 0.15)) - n(q * 2.0 + w)) * 2.2; float sp = pow(max(0.0, 1.0 - length(sl - vec2(-0.42, -0.34)) * 1.25), 5.0);
+    vec3 liq = deep + vec3(0.30, 0.45, 0.07) * ht * 0.55 + vec3(0.62, 0.72, 0.42) * sp * 0.55 + vec3(0.46, 0.50, 0.24) * rim * (0.35 + 0.65 * smoothstep(0.45, 0.7, n(u * 26.0 + s + w)));            // froth along the edge
+    c = mix(vec3(0.016, 0.013, 0.009), liq, wet); c = mix(c, liq * 0.8, drop); a = max(max(wet * 0.95, burnt * 0.80), drop * 0.9); float dk = smoothstep(dry - 0.12, dry + 0.12, 1.0 - 0.6 * n(u * 5.0 + s) - 0.35 * r); c = mix(vec3(0.020, 0.019, 0.010), c, mix(1.0, dk, step(0.001, dry))); a *= mix(1.0, 0.45 + 0.55 * dk, step(0.001, dry)); a *= smoothstep(1.0, 0.94, r); }
   else if (k > 7.5) { float q = n(u * 2.3 + s) * 0.5 + n(u * 5.1 - s) * 0.3 + n(u * 11.0 + s) * 0.2; a = smoothstep(0.02, 0.32, 1.0 - r * 1.05 - (1.0 - q) * vC.a * 0.0 + (q - 0.62)); float l = 0.7 + 0.9 * smoothstep(0.35, 0.75, q + u.y * 0.15); c *= l; }                 // thick wet cloud
   else if (k > 6.5) { float g = n(vec2(u.y * 3.0 + s, s)), wx = 0.22 + 0.5 * smoothstep(-1.0, 0.6, u.y) * (0.7 + 0.6 * g); a = smoothstep(wx, wx * 0.7, abs(u.x)) * smoothstep(1.0, 0.86, length(vec2(u.x, max(u.y, 0.0) * 1.05))) * smoothstep(-1.0, -0.8, u.y); c *= 0.75 + 0.9 * smoothstep(0.25, 0.0, length(u - vec2(-0.18, 0.35))); }      // a gob of it in flight
   else if (k > 5.5) { float an = atan(u.y, u.x), ry = n(vec2(an * 3.1 + s, s)) * 0.55 + n(vec2(an * 9.0 - s, s * 2.0)) * 0.3, e = r - 0.34 - ry * 0.55, dr = n(u * 7.0 + s * 3.0); a = max(smoothstep(0.05, -0.03, e), smoothstep(0.78, 0.84, dr) * smoothstep(1.0, 0.6, r)); c *= 0.7 + 0.5 * n(u * 4.0 + s) + 0.5 * smoothstep(0.06, 0.0, abs(e + 0.05)) ; a *= smoothstep(1.0, 0.92, r); }      // splat on a surface
@@ -734,7 +743,7 @@ void main(){ vec4 c = texture2D(uM, v), m = vec4(0.0); for (int i = 0; i < 12; i
   function flushCards() {
     if (!cardQ.length) return;
     cardP ||= program(gl, CARD_VS, CARD_FS, ['aPos', 'aUV', 'aCol']); cardB ||= gl.createBuffer(); const cam = state.cam, d = new Float32Array(cardQ.length * 66); let o = 0;
-    for (const c of cardQ) c[6] = c[0] >= 1 && c[0] <= 3 || c[0] === 6 ? 1e6 : Math.hypot(c[1][0] - cam[0], c[1][1] - cam[1], c[1][2] - cam[2]);
+    for (const c of cardQ) c[6] = c[0] >= 1 && c[0] <= 3 || c[0] === 6 || c[0] === 9 ? 1e6 : Math.hypot(c[1][0] - cam[0], c[1][1] - cam[1], c[1][2] - cam[2]);
     cardQ.sort((a, b) => b[6] - a[6]);
     for (const [k, p, r, u, c, s] of cardQ) for (const [a, b] of [[-1, -1], [1, -1], [1, 1], [-1, -1], [1, 1], [-1, 1]]) { d.set([p[0] + r[0] * a + u[0] * b, p[1] + r[1] * a + u[1] * b, p[2] + r[2] * a + u[2] * b, a, b, k, s, c[0], c[1], c[2], c[3]], o); o += 11; }
     cardQ.length = 0;

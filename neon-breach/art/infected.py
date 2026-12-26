@@ -291,6 +291,7 @@ def build(name, S):
                 jag = r * (0.75 + 0.7 * fbm(p, 55, 3, 71)); d = np.linalg.norm(p - q, axis=1) / jag; k = 1 - sst(0.55, 0.95, d); rim = np.exp(-((d - 1.0) / 0.16) ** 2)
                 meat = lerp(np.tile(C(0.2, 0.02, 0.02), (N, 1)), C(0.4, 0.11, 0.08), sst(0.4, 0.7, noise(p * C(1, 0.3, 1), 160, 72)))
                 c = lerp(c, meat * (0.45 + 0.55 * np.clip(d, 0, 1))[:, None], k); c = lerp(c, C(0.12, 0.03, 0.04), 0.7 * rim); disp += -0.16 * r * k + 0.0025 * rim + 0.002 * k * noise(p, 220, 73); spec += 0.7 * k; tint *= 1 - k
+            if S.get('rot'): c, spec, disp, tint = S['rot'](p, c, spec, disp, tint, w, J, hs, eye, mouth, along, noise, fbm, ridge, sst, lerp)
             if clean: c, spec, disp = gear.clean_skin(p, w, J, eye, mouth, hs, TONE, S['haircol'], S, fbm, noise, sst, lerp); tint *= 0
             if 'paint_skin' in S: c, emit = S['paint_skin'](p, c, emit, J, mouth, hs, sst, fbm, lerp)
         elif key in ('shirt', 'pants', 'dress'):

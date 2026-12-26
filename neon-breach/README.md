@@ -32,11 +32,13 @@ Deploy anywhere that runs Node ≥ 18 (Railway, Fly, Render…): the start comma
 - **Height**: infected climb to windows, fire escapes, container tops and roofs and drop on the team from there; player infected can climb the same spots.
 - **Safe-room doors**: tap Use to open or close, hold it to lock or unlock (from inside). The infected pound on a shut door: a locked one holds far longer. A chapter ends when everyone is in and the door is shut.
 - **Length**: a chapter is a route of about 600 m through ten lanes, roughly five minutes, with two alarm gates and four rescue closets.
-- **HUD by difficulty** (campaign only, `HUD_CUT` in `shared/outbreak.js`): Easy shows everything; Normal drops key reminders and the weapon numbers; Hard also drops the minimap; Expert also drops teammates' health (names and DEAD / PINNED stay).
+- **HUD by difficulty** (campaign only, `HUD_CUT` in `shared/outbreak.js`): Easy shows everything; Normal drops key reminders and the weapon numbers; Hard also drops the minimap; Expert has no team list and never shows a teammate's name (the outline round their body and HELP / PINNED stay). Your own card is never in the list: your health is in the corner.
+- **Ways** (`wayCosts` in `server/fields.js`): seven ways through every street (five strips from side to side, two that wander). Every infected gets one of them and closes in from its own side; each bot has its own too, and keeps a loose formation round the player it follows. At most one of the places where the street splits has a side barricaded in a run (60% of runs).
+- **Light**: what no lamp reaches is `DARK` (0.67) of a chapter's theme, which measures as 30% darker on screen; lamps and flashlights are 10% brighter. The Weeper gets angry faster while a flashlight is on.
 - **Downs**: three on Easy, two on Normal, one on Hard, none on Expert; the next one kills. The dead come back in a rescue closet further on, and the team has to open its door.
 - **Sprint**: hold Sprint for up to 5 seconds of stamina; it refills in 8 after a short pause.
 - **Gunsmith**: eight scopes, barrels, magazines, grips, stocks and attachments per gun, each with a drawback (`shared/gunsmith.js`). Head shots shorten every weapon's time to kill.
-- **Choke points and events**: every chapter is one route snaking through ten lanes with narrow gaps, doorways, an overpass corridor and a stairwell. Each chapter has a **route the Director closes** (one of two paths is barricaded each run), a **crescendo** (an alarm gate / flood shutter: start it and hold out until it opens) and, in Harbor, a **finale** (radio the boat, survive the waves and two Brutes, then get everyone onto the pier).
+- **Choke points and events**: every chapter is one route snaking through ten lanes with narrow gaps, doorways, an overpass corridor and a stairwell. Each chapter has two places where the street splits, and **the Director may barricade one side of one of them**, a **crescendo** (an alarm gate / flood shutter: start it and hold out until it opens) and, in Harbor, a **finale** (radio the boat, survive the waves and two Brutes, then get everyone onto the pier).
 
 ## How the AI Director works
 
@@ -59,9 +61,9 @@ The horde itself is cheap: every common walks downhill on one **flow field** (a 
 
 ## Controls
 
-**Mouse & keyboard**: WASD move · mouse aim · click fire · right-click aim · R reload · **E** use / pick up / hold to revive · **V** hold to use a medkit · **Q** pills · **G** throw · **F** shove · C crouch · Space jump · 1 primary, 2 pistol · hold Z for callouts · Tab scoreboard. As the infected: click to claw, right-click (or E) for your ability; as a ghost, click to spawn. Everything is rebindable in Settings.
+**Mouse & keyboard**: WASD move · mouse aim · click fire · right-click aim · R reload · **E** use / pick up / hold to revive · **V** hold to use a medkit · **Q** pills · **G** throw · **F** shove · **T** flashlight · **X** laser sight (if one is fitted) · C crouch · Space jump · 1 primary, 2 pistol · hold Z for callouts · Tab scoreboard. As the infected: click to claw, right-click (or E) for your ability; as a ghost, click to spawn. Everything is rebindable in Settings.
 
-**Controller**: left stick move · right stick aim · LT aim · RT fire · A jump · B crouch · X reload · Y switch weapon · RB shove · LB throw · D-pad down use / revive · D-pad left medkit · D-pad right pills · D-pad up callouts.
+**Controller**: left stick move · right stick aim · LT aim · RT fire · A jump · B crouch · X reload · Y switch weapon · RB shove · right-stick click flashlight · LB throw · D-pad down use / revive · D-pad left medkit · D-pad right pills · D-pad up callouts.
 
 ## Layout
 

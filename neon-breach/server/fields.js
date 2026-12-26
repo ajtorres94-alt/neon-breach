@@ -20,8 +20,18 @@ class Heap {
   }
 }
 
+/** The "ways" a crowd spreads over: for each way, what a step onto a node costs compared with its length (1 = the way likes it there).
+ *  Five keep to a different strip of the street (far left ... far right), so a split takes them down both sides; the rest wander by smooth noise. */
+export function wayCosts(map) {
+  const nav = map.nav; if (nav.ways) return nav.ways;
+  const rnd = (i, j, k) => { const s = Math.sin(i * 127.1 + j * 311.7 + k * 74.7) * 43758.5453; return s - Math.floor(s); }, ease = (v) => v * v * (3 - 2 * v);
+  const noise = (x, z, k) => { const ix = Math.floor(x), iz = Math.floor(z), u = ease(x - ix), v = ease(z - iz); return (rnd(ix, iz, k) * (1 - u) + rnd(ix + 1, iz, k) * u) * (1 - v) + (rnd(ix, iz + 1, k) * (1 - u) + rnd(ix + 1, iz + 1, k) * u) * v; };
+  const L = map.lane, across = (n) => { const x = L.swap ? n.z : n.x; let u = 99; for (const c of L.c) if (Math.abs(x - c) < Math.abs(u)) u = x - c; return u; };
+  return nav.ways = [-5.5, -2.8, 0, 2.8, 5.5, null, null].map((want, k) => Float32Array.from(nav.nodes, (n) => want == null || !L ? 1 + 1.6 * noise(n.x / 5 + 40, n.z / 5 + 40, k) : 1 + 0.17 * Math.abs(across(n) - want)));
+}
+
 /** sources: [[nodeIndex, startCost], ...]; closed: Set of closed dynamic-box ids. Returns Float64Array of distances. */
-export function buildField(nav, sources, closed, maxDist = 130) {
+export function buildField(nav, sources, closed, maxDist = 130, cost = null) {
   const n = nav.nodes.length, d = new Float64Array(n).fill(Infinity), h = new Heap();
   // walk the links backwards: d[i] is the distance FROM node i TO the nearest source (links are one-way where there is a drop)
   if (!nav.rev) { nav.rev = nav.nodes.map(() => []); for (const a of nav.nodes) for (const j of a.links) nav.rev[j].push(a.i); nav.revC = nav.nodes.map(() => []); for (const a of nav.nodes) for (const c of a.cl || []) nav.revC[c.j].push([a.i, c.cost]); }
@@ -34,7 +44,7 @@ export function buildField(nav, sources, closed, maxDist = 130) {
     for (const j of nav.rev[i]) {
       const b = nav.nodes[j];
       if (!linkOpen(b, i, closed) || (b.dyn && closed.has(b.dyn))) continue;
-      const nd = di + Math.hypot(b.x - a.x, b.z - a.z) + Math.abs(b.y - a.y);
+      const nd = di + (Math.hypot(b.x - a.x, b.z - a.z) + Math.abs(b.y - a.y)) * (cost ? (cost[i] + cost[j]) / 2 : 1);
       if (nd < d[j]) { d[j] = nd; h.push(nd, j); }
     }
     for (const [j, c] of nav.revC[i]) if (di + c < d[j]) { d[j] = di + c; h.push(di + c, j); }                       // up a wall, off a roof, through a window

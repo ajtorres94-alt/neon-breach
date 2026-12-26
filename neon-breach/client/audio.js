@@ -159,9 +159,11 @@ const SOUNDS = {
   dieo: (t, v, p) => { const f = 0.9 + Math.random() * 0.3; noise('sfx', t, 0.32, 0.4 * v, 'bandpass', 650 * f, 280, p, { q: 2.5, a: 0.03 }); tone('sfx', t, 150 * f, 70, 0.3, 0.3 * v, 'sawtooth', p, { a: 0.02, lp: 700 }); noise('sfx', t + 0.05, 0.2, 0.12 * v, 'highpass', 2500, 1500, p, { a: 0.04 }); },
   thud: (t, v, p) => { tone('sfx', t, 80, 36, 0.28, 0.6 * v, 'sine', p, { a: 0.002 }); noise('sfx', t, 0.16, 0.38 * v, 'lowpass', 650, 120, p, { a: 0.002, send: 0.3 }); noise('sfx', t + 0.01, 0.06, 0.15 * v, 'bandpass', 2200, 900, p, { q: 1.5 }); },
   empty: (t, v) => { clack(t, 0.8 * v, 0, 1800); tone('sfx', t, 260, 140, 0.04, 0.12 * v, 'triangle'); },
-  hit: (t) => { tone('ui', t, 1800, 900, 0.05, 0.3, 'triangle', 0, { a: 0.001 }); noise('ui', t, 0.04, 0.3, 'bandpass', 3200, 1200, 0, { q: 2, a: 0.0005 }); tone('ui', t, 220, 110, 0.06, 0.3, 'sine', 0, { a: 0.001 }); },
-  headshot: (t) => { tone('ui', t, 2400, 2000, 0.25, 0.25, 'sine', 0, { a: 0.001, send: 0.4 }); tone('ui', t, 3600, 3400, 0.18, 0.12, 'sine', 0, { a: 0.001 }); noise('ui', t, 0.06, 0.4, 'bandpass', 4200, 1800, 0, { q: 2, a: 0.0005 }); tone('ui', t, 200, 90, 0.1, 0.4, 'sine', 0, { a: 0.001 }); },
-  kill: (t) => { tone('ui', t, 140, 55, 0.3, 0.55, 'sine', 0, { a: 0.001 }); noise('ui', t, 0.05, 0.4, 'bandpass', 3000, 1000, 0, { q: 2, a: 0.0005 }); tone('ui', t + 0.04, 1500, 1500, 0.35, 0.18, 'sine', 0, { send: 0.5 }); tone('ui', t + 0.1, 2250, 2250, 0.4, 0.14, 'sine', 0, { send: 0.5 }); },
+  // you hit something: meat, never a beep (the recordings are in client/sounds; these stand in until they have loaded)
+  hit: (t) => { noise('ui', t, 0.05, 0.35, 'lowpass', 1100, 300, 0, { a: 0.0008 }); tone('ui', t, 170, 80, 0.07, 0.35, 'sine', 0, { a: 0.001 }); },
+  headshot: (t) => { noise('ui', t, 0.03, 0.4, 'bandpass', 2600, 900, 0, { q: 1, a: 0.0005 }); noise('ui', t + 0.015, 0.12, 0.4, 'lowpass', 1500, 250, 0, { a: 0.002 }); tone('ui', t, 150, 60, 0.12, 0.45, 'sine', 0, { a: 0.001 }); },
+  kill: (t) => { tone('ui', t, 130, 42, 0.26, 0.6, 'sine', 0, { a: 0.001 }); noise('ui', t, 0.09, 0.5, 'lowpass', 1400, 260, 0, { a: 0.001 }); noise('ui', t + 0.05, 0.22, 0.28, 'bandpass', 900, 320, 0, { q: 1.4, a: 0.02 }); },
+  killhead: (t) => { SOUNDS.kill(t); noise('ui', t, 0.035, 0.5, 'bandpass', 2300, 800, 0, { q: 1, a: 0.0005 }); },
   hurt: (t, v) => { noise('sfx', t, 0.18, 0.5, 'lowpass', 1200, 200, 0, { a: 0.002 }); tone('sfx', t, 110, 50, 0.2, 0.55, 'sine'); noise('sfx', t, 0.08, 0.25, 'bandpass', 2500, 900, 0, { q: 1.5, a: 0.001 }); },
   die: (t) => { tone('sfx', t, 90, 34, 1.2, 0.7, 'sine', 0, { send: 0.5 }); noise('sfx', t, 0.9, 0.4, 'lowpass', 900, 80, 0, { a: 0.02, send: 0.8 }); noise('sfx', t + 0.15, 0.25, 0.25, 'bandpass', 1800, 400, 0, { q: 1 }); },
   pickup: (t) => { tone('ui', t, 880, 880, 0.18, 0.22, 'sine', 0, { send: 0.4 }); tone('ui', t + 0.07, 1320, 1320, 0.28, 0.2, 'sine', 0, { send: 0.4 }); noise('ui', t, 0.05, 0.15, 'bandpass', 4000, 2000, 0, { q: 2 }); },
@@ -211,8 +213,8 @@ async function loadSamples() {
   const work = async () => { for (let j; (j = jobs.shift());) try { const r = await fetch('sounds/' + j.f); if (!r.ok) continue; const buf = await ctx.decodeAudioData(await r.arrayBuffer()); if (j.loop) loopAt.set(j.name, j.loop); if (!samples.has(j.name)) samples.set(j.name, []); samples.get(j.name).push(buf); if (j.name.startsWith('mus_') || j.name.startsWith('amb_')) refresh(); } catch { /* skip a bad file */ } };
   await Promise.all([1, 2, 3, 4].map(work));
 }
-const UI = new Set(['hit', 'headshot', 'kill', 'weapon', 'flag', 'capture', 'lost', 'tick', 'callout', 'camalert', 'vote', 'start', 'win', 'click', 'sting', 'stinghorde']);
-const LEVEL = { 'gun:shotgun': 0.95, 'gun:spas': 0.95, 'gun:mossberg': 0.95, 'gun:sniper': 1, step: 0.42, stepin: 0.42, brass: 0.35, eject: 0.6, groan: 0.8, claw: 0.75, melee: 0.8, rasp: 0.9, far: 1, farin: 1, sting: 0.75, stinghorde: 0.9, win: 0.9, lost: 0.9 };
+const UI = new Set(['hit', 'headshot', 'kill', 'killhead', 'weapon', 'flag', 'capture', 'lost', 'tick', 'callout', 'camalert', 'vote', 'start', 'win', 'click', 'sting', 'stinghorde']);
+const LEVEL = { 'gun:shotgun': 0.95, 'gun:spas': 0.95, 'gun:mossberg': 0.95, 'gun:sniper': 1, step: 0.42, stepin: 0.42, hit: 0.42, headshot: 0.62, kill: 0.8, killhead: 0.9, brass: 0.35, eject: 0.6, groan: 0.8, claw: 0.75, melee: 0.8, rasp: 0.9, far: 1, farin: 1, sting: 0.75, stinghorde: 0.9, win: 0.9, lost: 0.9 };
 let voices = 0; const lastAt = new Map(), lastTake = new Map();
 /** o: { vol, pan, occ (0..1 how much wall is in the way), d (metres), delay, rate } */
 function playSample(name, v, p, o = {}) {

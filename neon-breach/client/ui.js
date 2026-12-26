@@ -88,6 +88,7 @@ $('btn-create').addEventListener('click', () => doJoin({ create: true }));
 $('btn-join').addEventListener('click', () => { if (codeIn.value.length < 4) { menuError('Enter the 4-character room code.'); codeIn.focus(); return; } doJoin({ room: codeIn.value }); });
 $('btn-settings').addEventListener('click', () => openSettings());
 $('btn-lb-settings').addEventListener('click', () => openSettings());
+$('btn-menu-guns').addEventListener('click', () => openSettings('Gunsmith'));
 $('btn-lb-guns').addEventListener('click', () => openSettings('Gunsmith'));
 $('btn-pause-guns').addEventListener('click', () => openSettings('Gunsmith'));
 $('btn-leave').addEventListener('click', () => doLeave());
@@ -299,7 +300,7 @@ $('btn-set-reset').addEventListener('click', () => {
 
 function renderSettings() {
   $('set-tabs').innerHTML = Object.keys(TABS).map(t => `<button class="${t === curTab ? 'on' : ''}" data-tab="${esc(t)}">${esc(t)}</button>`).join('');
-  const tab = TABS[curTab], body = $('set-body'); body.innerHTML = '';
+  const tab = TABS[curTab], body = $('set-body'); body.innerHTML = ''; $('set-title').textContent = tab.gunsmith ? 'Gunsmith' : 'Settings';
   for (const it of tab.items) body.appendChild(settingRow(it));
   if (tab.keys) {
     const h = document.createElement('div'); h.className = 'full'; h.innerHTML = '<h2 style="margin:18px 0 4px">Key bindings</h2><p class="hint">Click a binding, then press a key or mouse button. Esc cancels.</p>'; body.appendChild(h);
@@ -354,7 +355,7 @@ function keyRow(act, label) {
 }
 
 // ---- gunsmith: pick a gun, then one of eight parts for each slot. Saved with the settings and sent to the server at once.
-let gsGun = 'pistol', gsSlot = 0, gsTimer = 0; const GS_GUNS = WEAPON_ORDER.filter(id => slotOk(id, 'scope'));
+let gsTurn = 0, gsTilt = 0, gsGun = 'pistol', gsSlot = 0, gsTimer = 0; const GS_GUNS = WEAPON_ORDER.filter(id => slotOk(id, 'scope'));
 function gunsmithPanel() {
   const wrap = document.createElement('div'); wrap.className = 'full gunsmith'; 
   const code = cleanKit(gsGun, settings.guns[gsGun]), slots = SLOTS.map(([k, l], i) => ({ k, l, i })).filter(q => slotOk(gsGun, q.k)); if (!slots.some(q => q.i === gsSlot)) gsSlot = 0;
@@ -362,7 +363,7 @@ function gunsmithPanel() {
   const rows = [['Damage', a.dmg * a.pellets, b.dmg * b.pellets, 1, 0], ['Headshot', a.dmg * a.pellets * a.hs, b.dmg * b.pellets * b.hs, 1, 0], ['Shots a second', a.rate, b.rate, 1, 1], ['Magazine', a.mag, b.mag, 1, 0], ['Spare ammo', a.reserve, b.reserve, 1, 0], ['Reload', a.reload, b.reload, -1, 2, ' s'], ['Hip spread', a.spread * 100, b.spread * 100, -1, 1], ['Aimed spread', a.adsSpread * 100, b.adsSpread * 100, -1, 2], ['Recoil', a.recoil * 1000, b.recoil * 1000, -1, 0], ['Range', a.range, b.range, 1, 0, ' m'], ['Move speed', 100, b.move * 100, 1, 0, '%'], ['Zoom', a.zoom, b.zoom, 1, 1, 'x']];
   const chip = (n, p) => `<button class="gpart ${+code[gsSlot] === n ? 'on' : ''}" data-part="${n}"><b>${esc(p ? p.name : 'Factory')}</b><span>${p ? describe(p).map(q => `<i class="${q.good ? 'up' : 'dn'}">${esc(q.text)}</i>`).join('') : 'as it comes'}</span></button>`;
   wrap.innerHTML = `<div class="gguns">${GS_GUNS.map(id => `<button class="${id === gsGun ? 'on' : ''}" data-gun="${id}">${esc(WEAPONS[id].name)}${settings.guns[id] && cleanKit(id, settings.guns[id]) !== EMPTY ? ' <em>•</em>' : ''}</button>`).join('')}</div>
-    <div class="gtop"><div class="gpic"><img id="gs-pic" alt="${esc(WEAPONS[gsGun].name)}"></div><table class="gstat">${rows.map(([l, x, y, dir, d, u = '']) => { const inf = !Number.isFinite(x), dl = inf ? 0 : y - x, c = Math.abs(dl) < 1e-6 ? '' : Math.sign(dl) === dir ? 'up' : 'dn'; return `<tr><td>${l}</td><td class="${c}">${inf ? '∞' : num(y, d) + u}</td><td>${c ? num(x, d) + u : ''}</td></tr>`; }).join('')}</table></div>
+    <div class="gtop"><div class="gpic" title="Drag to turn the gun, double-click to put it back"><img id="gs-pic" draggable="false" alt="${esc(WEAPONS[gsGun].name)}"><span>Drag to turn it</span></div><table class="gstat">${rows.map(([l, x, y, dir, d, u = '']) => { const inf = !Number.isFinite(x), dl = inf ? 0 : y - x, c = Math.abs(dl) < 1e-6 ? '' : Math.sign(dl) === dir ? 'up' : 'dn'; return `<tr><td>${l}</td><td class="${c}">${inf ? '∞' : num(y, d) + u}</td><td>${c ? num(x, d) + u : ''}</td></tr>`; }).join('')}</table></div>
     <div class="gslots">${slots.map(q => `<button class="${q.i === gsSlot ? 'on' : ''}" data-slot="${q.i}">${q.l}<small>${esc(+code[q.i] ? PARTS[q.k][+code[q.i] - 1].name : 'Factory')}</small></button>`).join('')}</div>
     <div class="gparts">${chip(0, null)}${PARTS[SLOTS[gsSlot][0]].map((p, i) => chip(i + 1, p)).join('')}</div>`;
   wrap.addEventListener('click', (e) => {
@@ -371,7 +372,11 @@ function gunsmithPanel() {
     if (p) { const c = [...code]; c[gsSlot] = p.dataset.part; settings.guns[gsGun] = cleanKit(gsGun, c.join('')); saveSettings(); OB.kitChanged(); }
     const y = $('set-body').scrollTop; renderSettings(); $('set-body').scrollTop = y;
   });
-  clearTimeout(gsTimer); const pic = () => { const im = $('gs-pic'); if (!im || curTab !== 'Gunsmith' || $('settings').classList.contains('hidden')) return; const u = gunPicture(gsGun, cleanKit(gsGun, settings.guns[gsGun])); if (u) im.src = u; else gsTimer = setTimeout(pic, 400); }; gsTimer = setTimeout(pic, 0);
+  { const box = wrap.querySelector('.gpic'); let from = null, due = 0;                                   // turn the gun with the mouse or a finger
+    box.addEventListener('pointerdown', (e) => { from = [e.clientX, e.clientY, gsTurn, gsTilt]; box.setPointerCapture(e.pointerId); });
+    box.addEventListener('pointermove', (e) => { if (!from) return; gsTurn = from[2] - (e.clientX - from[0]) * 0.011; gsTilt = Math.max(-1.1, Math.min(1.1, from[3] + (e.clientY - from[1]) * 0.008)); if (!due) due = requestAnimationFrame(() => { due = 0; pic(); }); });
+    for (const n of ['pointerup', 'pointercancel']) box.addEventListener(n, () => { from = null; }); box.addEventListener('dblclick', () => { gsTurn = gsTilt = 0; pic(); }); }
+  clearTimeout(gsTimer); const pic = () => { const im = $('gs-pic'); if (!im || curTab !== 'Gunsmith' || $('settings').classList.contains('hidden')) return; const u = gunPicture(gsGun, cleanKit(gsGun, settings.guns[gsGun]), gsTurn, gsTilt); if (u) im.src = u; else gsTimer = setTimeout(pic, 400); }; gsTimer = setTimeout(pic, 0);
   return wrap;
 }
 

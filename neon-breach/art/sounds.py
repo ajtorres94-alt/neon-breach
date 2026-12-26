@@ -124,6 +124,14 @@ def foley():
     put('land', [mix((load('impactSoft_heavy_001'), 1, 0), (load('footstep_concrete_002'), .7, .02), (load('cloth1'), .4, 0))], .7); put('jump', [cut(load('cloth4'), .35)], .35)
     put('melee', [mix((pitch(load(f'whoosh-{k}'), .95), 1, 0), (cut(load('cloth2'), .3), .35, 0)) for k in (1, 2, 4)], .6); put('throw', [pitch(load('whoosh-1'), 1.15), pitch(load('whoosh-4'), 1.2)], .5)
     put('meleehit', [sat(mix((load(f'impactPunch_heavy_00{k}'), 1, 0), (lp(load(f'impactSoft_heavy_00{k}'), 900), .9, 0), (sub(120, 48, .2, .03), .6, 0)), 2) for k in range(4)], .85)
+    # your own hits: flesh giving way under a bullet. No tones: a slap of skin, a dull body underneath, something wet tearing; bone in it for the head
+    def flesh(k, r, w=1., bone=0., body=1., t=.55):
+        L = [(cut(lp(pitch(load(f'impactPunch_heavy_00{k % 5}'), .78 * r), 2600), .3), 1. * body, 0), (cut(lp(load(f'impactSoft_heavy_00{(k + 2) % 5}'), 750), .3), .9 * body, .004), (sub(105 * r, 44, .26, .03), .75 * body, 0),
+             (cut(pitch(load(f'squish-{k % 5 + 1}'), .72 * r), .42), .95 * w, .022), (cut(pitch(load(f'squish-{(k + 3) % 5 + 1}'), .50 * r), .5), .55 * w, .075), (cut(lp(load('slap-1'), 3200), .1), .4, 0)]
+        if bone: L += [(cut(hp(pitch(load(f'impactPlank_medium_00{k % 5}'), .92 * r), 350), .10), .85 * bone, 0), (cut(hp(pitch(load(f'chop_food-{k % 7 + 1}'), .8), 500), .12), .8 * bone, .012), (cut(hp(pitch(load(f'impactWood_light_00{(k + 1) % 5}'), .7), 600), .07), .5 * bone, .045)]
+        return cut(sat(mix(*L), 1.9), t, .2)
+    put('kill', [flesh(k, 1 + .05 * (k - 2)) for k in range(5)], .9); put('killhead', [flesh(k, 1.04 + .05 * (k - 2), 1.15, 1., .9, .6) for k in range(5)], .95)
+    put('hit', [flesh(k, 1.45, .5, .25, .3, .17) for k in range(4)], .8); put('headshot', [flesh(k, 1.25, .8, 1.1, .35, .28) for k in range(4)], .85)
     put('punch', [sat(mix((pitch(load('impactPunch_heavy_002'), .6), 1, 0), (pitch(load(f'ground_slam-{k}'), .7), 1, 0), (sub(90, 30, .5, .06), 1, 0)), 2.6) for k in (1, 3)], .97)
     put('claw', [mix((cut(hp(load(f'whoosh-{k % 5 + 1}'), 400), .2), .5, 0), (cut(load(f'impactPunch_medium_00{k}'), .25), .9, .05), (cut(load(f'squish-{k + 1}'), .3), .45, .06), (cut(load('paper-2'), .2), .3, .05)) for k in range(4)], .75)
     put('pop', [mix((sat(mix((pitch(load('lowFrequency_explosion_000'), .95), 1, 0), (pitch(load('explosionCrunch_001'), .7), .45, 0), (sub(100, 34, .4, .04), .9, 0)), 2.4), 1, 0), (pitch(load('squish-1'), .6), .9, .02), (pitch(load('squish-4'), .75), .8, .09), (pitch(load('splash-2'), .75), .7, .05), (load('slime_000'), .5, .15), *[(cut(pitch(load(f'squish-{j % 5 + 1}'), 1.1 + .1 * j), .3), .35, .4 + j * .14) for j in range(6)])], .97)

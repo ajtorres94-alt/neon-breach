@@ -149,8 +149,8 @@ export class Heap {
   get size() { return this.a.length; }
 }
 
-/** A* over nav nodes. Returns array of node indices from start to goal (inclusive) or null. */
-export function findPath(nav, startIdx, goalIdx, closed) {
+/** A* over nav nodes. Returns array of node indices from start to goal (inclusive) or null. way: a cost (>= 1) per node, for bots that should each find their own way there. */
+export function findPath(nav, startIdx, goalIdx, closed, way = null) {
   if (startIdx === goalIdx) return [startIdx];
   const nodes = nav.nodes, goal = nodes[goalIdx];
   const closedDyn = closed; closed = new Set();
@@ -171,7 +171,7 @@ export function findPath(nav, startIdx, goalIdx, closed) {
     for (const nb of cn.links) {
       if (closed.has(nb) || !linkOpen(cn, nb, closedDyn)) continue;
       const nn = nodes[nb];
-      const cost = g.get(cur) + Math.hypot(nn.x - cn.x, nn.z - cn.z) + Math.abs(nn.y - cn.y) * 1.5;
+      const cost = g.get(cur) + Math.hypot(nn.x - cn.x, nn.z - cn.z) * (way ? (way[cur] + way[nb]) / 2 : 1) + Math.abs(nn.y - cn.y) * 1.5;
       if (cost < (g.has(nb) ? g.get(nb) : Infinity)) {
         g.set(nb, cost); from.set(nb, cur);
         open.push(nb, cost + Math.hypot(nn.x - goal.x, nn.z - goal.z) + Math.abs(nn.y - goal.y));

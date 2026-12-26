@@ -16,7 +16,7 @@ for (const id of MAP_IDS) {
   const start = nearestNode(nav, m.spawns.t0[0].x, m.spawns.t0[0].y, m.spawns.t0[0].z);
   const g = m.goal, goal = nearestNode(nav, (g.x0 + g.x1) / 2, 0, (g.z0 + g.z1) / 2);
   // every combination of barricades, and every alarm gate really holds the team up
-  let variants = [[]]; for (const pair of m.routes) variants = variants.flatMap(v => pair.map(x => [...v, x]));
+  let variants = [[]]; for (const pair of m.routes) variants = variants.flatMap(v => [v, ...pair.map(x => [...v, x])]);
   for (const v of variants) {
     const closed = new Set([...v, ...m.dyn.filter(d => d.kind === 'closet').map(d => d.id)]);
     const p = findPath(nav, start.i, goal.i, closed);

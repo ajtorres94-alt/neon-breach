@@ -6,7 +6,7 @@ import { getMap } from '../shared/maps.js';
 import { WEAPONS } from '../shared/weapons.js';
 import { SURV, INF, ITEMS, SPECIALS, DIRECTOR, DIFFICULTY, ST, KIND_IDS, BODY, isCommon } from '../shared/outbreak.js';
 import { Director } from './director.js';
-import { buildField, downhill, climbFrom } from './fields.js';
+import { buildField, wayCosts, downhill, climbFrom } from './fields.js';
 import { obWeapon } from '../shared/gunsmith.js';
 import { survivorBotThink } from './survivorbots.js';
 
@@ -34,7 +34,7 @@ export class Outbreak {
     this.layout = layout || this.makeLayout();
     this.closed = new Set(); this.walls = new Set(); this.doors = new Map();      // closed: every shut piece; walls: the ones that block the way for good (a safe-room door can be opened, so paths go through it)
     for (const d of base.dyn) if (this.layout.closed.includes(d.id)) this.setDyn(d.id, true);
-    this.field = null; this.fieldAt = 0; this.lureField = null; this.teamFlow = null;
+    this.field = null; this.wayFields = []; this.wayN = 0; this.wayAt = 0; this.fieldAt = 0; this.lureField = null; this.teamFlow = null;
     this.state = 'play';                 // play | done | wipe
     this.endAt = 0; this.endTimer = 0;
     this.crN = 0; this.cresc = base.crescendos.length ? { started: false, openAt: 0 } : null;            // the alarm gates, one after the other
@@ -46,7 +46,8 @@ export class Outbreak {
 
   makeLayout() {
     const base = this.base, closed = [];
-    for (const pair of base.routes) closed.push(pair[(Math.random() * pair.length) | 0]);
+    // where the street splits in two, at most one split per run has a side barricaded: the others are open both ways, for the team and for the horde
+    if (base.routes.length && Math.random() < 0.6) { const pair = base.routes[(Math.random() * base.routes.length) | 0]; closed.push(pair[(Math.random() * pair.length) | 0]); }
     for (const d of base.dyn) if (d.kind === 'gate' || d.kind === 'closet' || d.kind === 'safedoor') closed.push(d.id);
     const teamHp = this.carry.size ? [...this.carry.values()].reduce((a, c) => a + (c.hp || 100), 0) / this.carry.size : 100;
     const items = this.director.chooseItems(teamHp);
@@ -60,7 +61,7 @@ export class Outbreak {
     if (close && !has) { this.map.boxes.push(d.box); this.closed.add(id); }
     if (!close && has) { this.map.boxes.splice(this.map.boxes.indexOf(d.box), 1); this.closed.delete(id); }
     this.walls = new Set([...this.closed].filter(x => !this.doors.has(x) && !this.base.safe.some(q => q.id === x)));
-    this.fieldAt = 0; this.cells = new Map();
+    this.fieldAt = 0; this.wayFields = []; this.cells = new Map();
   }
   /** The boxes around a point (4 m cells): moving 200 infected only looks at what is near each of them. */
   around(x, z) {
@@ -343,7 +344,7 @@ export class Outbreak {
       id: this.nextEnt++, ent: true, k, x, y: node.y, z, vx: 0, vy: 0, vz: 0, yaw: Math.random() * 6.28,
       v: o.v || null, dm: 1, sm: 1, hp: (o.v ? INF[o.v].hp : I.hp) * (k === 'common' ? 1 : this.diff.hp) * (k === 'brute' && this.versus ? 1.5 : 1), st: o.lie ? 'lie' : o.sit ? 'sit' : o.idle ? 'idle' : 'chase', tgt: null,
       node: node.i, next: -1, losAt: 0, los: false, atkAt: 0, stunUntil: 0, abAt: this.now + rnd(1, 4), delay: this.now + (o.delay || 0),
-      jx: (Math.random() - 0.5) * 1.2, jz: (Math.random() - 0.5) * 1.2, born: this.now, rush: !!o.rush, rage: 0, seed: Math.random(),
+      jx: (Math.random() - 0.5) * 1.2, jz: (Math.random() - 0.5) * 1.2, born: this.now, rush: !!o.rush, rage: 0, seed: Math.random(), way: (Math.random() * 7) | 0, flank: (Math.random() - 0.5) * 2,
     };
     e.maxHp = e.hp;
     this.ents.push(e);
@@ -383,11 +384,14 @@ export class Outbreak {
 
   /** Direction toward a goal: straight when close with line of sight, otherwise downhill on the flow field. */
   steer(e, tgt, field, dt) {
-    const nav = this.map.nav, t = this.now;
+    const nav = this.map.nav, t = this.now; if (field && field === this.field) field = this.wayFields[e.way] || field;       // everyone after the survivors has a way of their own
     if (tgt) {
       const d = Math.hypot(tgt.x - e.x, tgt.z - e.z);
       if (t >= e.losAt) { e.losAt = t + 0.25 + Math.random() * 0.1; e.los = d < 40 && this.los(e, 1.0, tgt, 1.0); }
-      if (e.los && d < 11 && Math.abs(tgt.y - e.y) < 1.6) { const l = d || 1; return [(tgt.x - e.x) / l, (tgt.z - e.z) / l, d]; }
+      if (e.los && d < 11 && Math.abs(tgt.y - e.y) < 1.6) {                                                                   // in sight: come in from the side it is on, so the pack closes round instead of queueing
+        if ((e.stuckT || 0) > 0.3) e.flank *= -0.4;
+        const l = d || 1, a = e.flank * Math.max(0, Math.min(1, (d - 1.6) / 7)), c = Math.cos(a), s = Math.sin(a), ux = (tgt.x - e.x) / l, uz = (tgt.z - e.z) / l; return [ux * c - uz * s, ux * s + uz * c, d];
+      }
     }
     if (!field) return [0, 0, Infinity];
     const cur = nav.nodes[e.node];
@@ -1159,7 +1163,7 @@ export class Outbreak {
       this.fieldAt = t;
       const nav = this.map.nav, src = [];
       for (const p of this.survivorsUp()) { const n = this.node(p.x, p.y, p.z); if (n) src.push([n.i, 0]); }
-      this.field = buildField(nav, src, this.walls, 200);
+      this.field = buildField(nav, src, this.walls, 200); this.fieldSrc = src;
       const lures = this.areas.filter(a => a.kind === 'lure');
       if (lures.length) { this.lureField = buildField(nav, lures.map(a => { const n = this.node(a.x, a.y, a.z); return [n ? n.i : null, 0]; }), this.walls, 120); } else this.lureField = null;
       // team flow (how far along the route the team is)
@@ -1167,6 +1171,7 @@ export class Outbreak {
       for (const p of this.survivorsUp()) { const f = this.flowOf(p.x, p.y, p.z); if (isFinite(f)) { mn = Math.min(mn, f); mx = Math.max(mx, f); sum += f; k++; p.maxFlow = Math.max(p.maxFlow || 0, f); } }
       this.teamFlow = k ? { min: mn, max: mx, avg: sum / k } : this.teamFlow;
     }
+    if (t >= this.wayAt && this.fieldSrc) { this.wayAt = t + 0.06; const W = wayCosts(this.map), k = this.wayN++ % W.length; this.wayFields[k] = buildField(this.map.nav, this.fieldSrc, this.walls, 380, W[k]); }      // one of the seven ways at a time
     this.director.tick(dt, t);
     this.tickEnts(dt);
     this.tickInfectedPlayers(dt, t);
@@ -1258,7 +1263,7 @@ export class Outbreak {
   playerExtra(p, t) {
     const st = p.dead ? ST.DEAD : p.closet ? ST.CLOSET : p.ghost ? ST.GHOST : p.pinBy ? ST.PINNED : p.down ? ST.DOWN : ST.OK;
     const o = { st, tp: Math.round(p.tmp || 0), dn: p.downs || 0, bw: p.team === 0 && this.maxDowns > 0 && (p.downs || 0) >= this.maxDowns ? 1 : 0, dh: Math.round(p.downHp || 0), lk: (p.lock || p.down || p.pinBy || (p.team === 1 && (p.pinV || p.charge))) ? 1 : 0 };
-    if (p.team === 0) { o.sm = Math.round((p.stam ?? SURV.stamina) / SURV.stamina * 100); if (p.doorHold) o.dq = Math.round(Math.min(1, (t - p.doorHold.at) / p.doorHold.dur) * 100); const kt = p.kits && p.kits[p.wpn]; if (kt && kt !== '000000') o.kt = kt; o.it = (p.kit ? 'k' : '') + (p.pills ? 'p' : '') + (p.thr ? p.thr[0] : ''); if (p.bileUntil > t) o.bl = 1; if (p.use) { o.u = Math.round(Math.min(1, (t - p.use.start) / p.use.dur) * 100); o.uk = p.use.kind === 'heal' ? 'h' : 'r'; o.ut = p.use.tgt.id; } if (p.pinBy) o.pb = p.pinBy.id; }
+    if (p.team === 0) { if (!p.bot && p.lampOff) o.nl = 1; o.sm = Math.round((p.stam ?? SURV.stamina) / SURV.stamina * 100); if (p.doorHold) o.dq = Math.round(Math.min(1, (t - p.doorHold.at) / p.doorHold.dur) * 100); const kt = p.kits && p.kits[p.wpn]; if (kt && kt !== '000000') o.kt = kt; o.it = (p.kit ? 'k' : '') + (p.pills ? 'p' : '') + (p.thr ? p.thr[0] : ''); if (p.bileUntil > t) o.bl = 1; if (p.use) { o.u = Math.round(Math.min(1, (t - p.use.start) / p.use.dur) * 100); o.uk = p.use.kind === 'heal' ? 'h' : 'r'; o.ut = p.use.tgt.id; } if (p.pinBy) o.pb = p.pinBy.id; }
     else { o.cl = p.cls ? KIND_IDS.indexOf(p.cls) : -1; if (p.pinV) o.pv = p.pinV.id; o.ab = Math.max(0, Math.ceil((p.abAt || 0) - t)); if (p.body) o.bd = 1; if (p.lying) o.li = 1; if (p.charge) o.ch = t < p.charge.at ? 1 : 2; if (p.body || !p.alive && !p.ghost) o.rs = Math.max(0, Math.ceil(p.respawnAt - t)); }
     o.ck = p.ck || 0; o.sk = p.sk || 0;
     return o;

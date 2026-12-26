@@ -34,6 +34,36 @@ hulk = {**both('arms/@-upperarm-muscle-incr', 1.6), **both('arms/@-upperarm-shou
         **both('hands/@-hand-scale-incr', 1.6), 'torso/torso-vshape-incr': 1.5, 'torso/torso-muscle-dorsi-incr': 1.5, 'torso/torso-muscle-pectoral-incr': 1.4, 'torso/measure-shoulder-dist-incr': 1.6, 'torso/torso-scale-depth-incr': 1.2,
         'neck/neck-scale-horiz-incr': 1.4, 'neck/neck-scale-depth-incr': 1.4, 'neck/neck-scale-vert-decr': 1.2, 'chin/chin-width-incr': 1.0, 'chin/chin-prognathism-incr': 0.8, 'head/head-scale-horiz-decr': 0.5, 'head/head-scale-vert-decr': 0.6, 'head/head-scale-depth-decr': 0.4}
 
+def rotten(p, c, spec, disp, tint, w, J, hs, eye, mouth, along, noise, fbm, ridge, sst, lerp):
+    """A body that has been dead for weeks: green-grey marbled skin, black patches eaten through with pits, blisters, skin peeled back off the muscle, and ribs, an elbow, a shin and half the jaw showing."""
+    A = np.array; N = len(p); tile = lambda *q: np.tile(A(q, float), (N, 1)); C = lambda *q: A(q, float)
+    g = sst(.34, .66, fbm(p, 3.1, 4, 301)); c = c * .76; c = lerp(c, c.mean(1)[:, None] * A([.84, .98, .62]) * 1.0, .80 * g); c = lerp(c, c.mean(1)[:, None] * A([.92, .70, .86]) * .8, .62 * sst(.52, .70, fbm(p, 4.3, 4, 302)))
+    mar = np.maximum(ridge(p + .03 * fbm(p, 7, 3, 303)[:, None], 7.5, 304, .035), .7 * ridge(p + .02 * fbm(p, 12, 2, 305)[:, None], 17, 306, .03)); c = lerp(c, C(.10, .085, .10), .66 * mar * sst(.36, .56, fbm(p, 3.7, 3, 307)))          # veins gone black under the skin
+    fine = np.clip(w[:, 4] * 1.3 + (w[:, 7] + w[:, 10]) * 1.3 + (w[:, 13] + w[:, 16]), 0, 1); amp = 1 - .86 * fine; nz = -.055 * fine + fbm(p, 2.7, 4, 311) * .7 + fbm(p, 11, 3, 312) * .3; dead = sst(.535, .575, nz); edge = sst(.49, .535, nz) * (1 - dead)
+    c = lerp(c, C(.36, .33, .12) * 1.0, .75 * edge); crust = fbm(p, 48, 3, 313); c = lerp(c, tile(.060, .050, .040) * (.55 + .9 * crust)[:, None], .94 * dead * (1 - .30 * fine)); disp += (-.005 * dead + .006 * dead * (crust - .5)) * amp; spec += .30 * edge + .22 * dead * sst(.5, .7, crust)
+    pit = sst(.635, .70, noise(p, 46, 314)) * np.clip(dead + .8 * edge, 0, 1); c = lerp(c, C(.045, .008, .010), pit); disp -= .011 * pit * amp; spec += .6 * pit                                                         # eaten through
+    b = noise(p, 62, 315); bl = sst(.70, .80, b) * sst(.50, .62, fbm(p, 5, 3, 316)) * (1 - dead); c = lerp(c, C(.50, .43, .17), .8 * bl); disp += .0055 * bl * (.3 + .7 * amp); spec += .7 * bl
+    # the big open places: skin peeled back in a ragged, curled edge
+    ch, L = J['chest'], (J['uaL'] - J['uaR'])[0]
+    def at(a, b_, t, o): return J[a] + (J[b_] - J[a]) * t + C(*o)
+    OPEN = [(ch + C(.21, -.15, -.17), C(.17, .21, .24), 'ribs'), (at('uaL', 'laL', .30, (-.07, .05, -.08)), C(.12, .17, .13), 'meat'), (at('laR', 'haR', .35, (.03, 0, -.07)), C(.085, .15, .10), 'bone'), (ch + C(-.18, .02, .24), C(.20, .26, .20), 'meat'),
+            (at('caL', 'ftL', .42, (0, 0, -.09)), C(.075, .16, .10), 'bone'), (J['pelvis'] + C(-.17, .16, -.17), C(.13, .11, .15), 'gut'), (mouth + C(.050, .004, .012) * hs, C(.034, .034, .05) * hs, 'jaw')]
+    for i, (q, r, kind) in enumerate(OPEN):
+        rel = (p - q) / r; f = 9 / max(r.max(), .06) * .16; d = np.linalg.norm(rel, axis=1) / (.70 + .62 * fbm(p, f * 3, 3, 321 + i)); k = 1 - sst(.90, .985, d); lip = np.exp(-((d - 1.045) / .055) ** 2); halo = np.exp(-((d - 1.12) / .16) ** 2)
+        if not k.any(): continue
+        c = lerp(c, C(.13, .035, .045), .75 * halo * (1 - k)); c = lerp(c, C(.48, .43, .27), .55 * lip * (1 - k)); disp += (.010 if kind != 'jaw' else .002) * lip * (1 - k)
+        fib = noise(p * (C(1, .10, 1) if kind != 'meat' or i == 1 else C(.35, .35, 1)), 150, 331 + i) * .65 + noise(p * C(1, .15, 1), 330, 341 + i) * .35; m = lerp(tile(.105, .010, .012), C(.36, .075, .055), sst(.36, .68, fib)); m = lerp(m, C(.46, .37, .25), .75 * sst(.60, .72, noise(p * C(1, .07, 1), 70, 351 + i)))
+        m = lerp(m, C(.09, .075, .035), .7 * sst(.52, .66, fbm(p, 14, 3, 361 + i))); dep = .017 + .006 * (.5 - fib)
+        if kind == 'ribs':
+            s = (p[:, 1] - q[1] + .42 * np.abs(p[:, 0] - ch[0]) + .10 * (p[:, 2] - q[2])) / .058; u = np.abs((s % 1) - .5); rib = (1 - sst(.17, .27, u)); m = lerp(m * .55, tile(.56, .50, .36) * (.62 + .6 * fbm(p, 30, 4, 371))[:, None], rib); dep = .040 - .032 * np.sqrt(np.clip(1 - (u / .27) ** 2, 0, 1)); m = lerp(m, C(.12, .02, .015), .55 * rib * sst(.5, .66, fbm(p, 24, 3, 372)))
+        if kind in ('bone', 'jaw'):
+            core = 1 - sst(.40, .56, np.abs(rel[:, 0]) + (0 if kind == 'bone' else .2 * np.abs(rel[:, 1]))) if kind == 'bone' else np.zeros(N); m = lerp(m, tile(.60, .54, .39) * (.65 + .55 * fbm(p, 34, 4, 373))[:, None], core); dep = dep - .010 * core
+            if kind == 'jaw': t = (np.abs(p[:, 1] - mouth[1]) < .015 * hs); tooth = np.abs(((np.arctan2(p[:, 0] - mouth[0], -(p[:, 2] - mouth[2] - .05 * hs)) / .30) % 1) - .5); m = np.where(t[:, None], lerp(tile(.62, .54, .34), C(.10, .03, .02), sst(.34, .46, tooth)), m); dep = np.full(N, .004) * hs - .003 * hs * t * (tooth < .40)
+        if kind == 'gut': coil = np.cos((noise(p * C(1, 1.25, 1), 15, 374) * 1.0 + .25 * noise(p, 31, 375)) * 34); m = lerp(tile(.13, .02, .025), C(.42, .19, .16), .5 + .5 * coil); dep = .022 - .012 * np.sqrt(np.clip(.5 + .5 * coil, 0, 1))
+        c = lerp(c, m, k); disp = disp * (1 - k) - dep * k; spec = spec * (1 - k) + (.62 if kind != 'bone' else .5) * k; tint = tint * (1 - k)
+    drip = sst(.60, .74, noise(p * C(1, .06, 1), 60, 381)) * sst(.45, .62, fbm(p, 4, 3, 382)); c = lerp(c, C(.09, .045, .022), .6 * drip); spec += .35 * drip                                  # what runs out of it
+    return c, spec, disp, tint * .6
+
 SPECS = {
     # ---- the horde: neutral cloth and hair, tinted per zombie in the game
     'common_a': dict(seed=3, height=1.76, morphs={**macro('male', 0.0, -0.45), **snarl(), **gaunt()}, skin=(0.56, 0.58, 0.5), hair='short', shirt=dict(sleeve=0.42), wounds=5),
@@ -58,7 +88,7 @@ SPECS = {
                    'chin/chin-width-incr': 1.0, 'chin/chin-prognathism-incr': 0.9, 'head/head-scale-vert-decr': 0.3}, skin=(0.6, 0.45, 0.38), hair=None, shirt=dict(sleeve=0.1, hem=0.05), wounds=8, veins=1.5, slashes=5, rag=0.09, gore=0.7, eyeglow=(1.0, 0.55, 0.2), curl=(0.7, 0.9, 0.6),
                    lump_h=0.2, lumps=[('body', 6, 0.022, 0.04, brow), ('body', 16, 0.03, 0.075, shoulders), ('shirt', 10, 0.03, 0.06, shoulders)], lump_col=(0.5, 0.42, 0.33)),
     'crawler': dict(seed=77, height=1.76, poly=2.1, morphs={**macro('male', -0.3, -0.75), **snarl(0.9), **gaunt(1.4), **long_fingers(1.0)}, skin=(0.52, 0.52, 0.47), hair='short', shirt=dict(sleeve=0.6, hem=0.1), pants=dict(hem=0.12), boots=False, wounds=15, slashes=9, rag=0.13, gore=1.0, curl=(0.35, 0.5, 0.4)),
-    'brute': dict(poly=2.1, seed=53, height=2.5, bulk=1.42, morphs={**macro('male', 1.0, 0.15), **snarl(1.2), **hulk}, skin=(0.6, 0.48, 0.42), hair=None, shirt=None, pants=dict(hem=0.2), boots=False, wounds=9, veins=1.6, rag=0.1, eyeglow=(1.0, 0.2, 0.12), curl=(0.7, 0.9, 0.6), gore=0.6, budget=dict(body=6200)),
+    'brute': dict(poly=2.1, seed=53, height=2.5, bulk=1.42, morphs={**macro('male', 1.0, 0.15), **snarl(1.2), **hulk}, skin=(0.6, 0.48, 0.42), hair=None, shirt=None, pants=dict(hem=0.2), boots=False, rot=rotten, wounds=14, veins=1.6, rag=0.16, slashes=9, lump_h=0.3, lumps=[('body', 13, 0.022, 0.055, shoulders), ('body', 9, 0.02, 0.05, belly)], lump_col=(0.36, 0.35, 0.2), eyeglow=(1.0, 0.2, 0.12), curl=(0.7, 0.9, 0.6), gore=0.6, budget=dict(body=6200)),
     'weeper': dict(poly=2.1, seed=59, height=1.66, morphs={**macro('female', -0.6, -1.0), **snarl(0.5), **gaunt(1.3), **long_fingers(2.2)}, skin=(0.8, 0.79, 0.82), hair='long', shirt=dict(sleeve=0.5, hem=0.03), dress=True, pants=False, boots=False, wounds=1, bite=False, veins=1.2, slashes=1,
                    part=0.036, curl=(0.25, 0.4, 0.35), eyeglow=(1.0, 0.5, 0.35), gore=0.25),
 }

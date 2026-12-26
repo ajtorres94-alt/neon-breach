@@ -1,5 +1,6 @@
 // Survivor bots: stay with the team, shoot threats (pinners first, then specials, then the horde in reach),
 // shove commons off, free pinned teammates, revive the downed, heal when it's quiet, grab what they need on the way.
+import { wayCosts } from './fields.js';
 import { P, stepBody, raycast, dirFromAngles, norm3 } from '../shared/physics.js';
 import { nearestNode, findPath } from '../shared/nav.js';
 import { SURV, INF } from '../shared/outbreak.js';
@@ -40,13 +41,26 @@ function pickTarget(ob, p, threats) {
   const cm = threats.find(x => x.k === 'common'); return cm || null;
 }
 
+/** This bot's place in the team (0-3) and the way it walks: left, right, centre, wandering (see wayCosts). */
+const BOT_WAYS = [0, 4, 2, 5], place = (ob, p) => ob.survivors().filter(q => q.bot).indexOf(p);
+/** A spot in a loose formation around the leader: left, right, behind. It only moves on once the leader has, and never puts a wall between them. */
+function formation(ob, p, b, lead) {
+  const sp = Math.hypot(lead.vx || 0, lead.vz || 0); if (sp > 1.5) { b.hx = lead.vx / sp; b.hz = lead.vz / sp; } else if (b.hx == null) { b.hx = -Math.sin(lead.yaw); b.hz = -Math.cos(lead.yaw); }
+  if (!b.slot || b.slot.id !== lead.id || Math.hypot(lead.x - b.slot.lx, lead.z - b.slot.lz) > 1.8) {
+    const [r, f] = [[-3.4, 0.4], [3.4, 0.4], [0.6, -3.2], [-1.6, -5]][Math.max(0, place(ob, p)) % 4], dx = b.hx * f - b.hz * r, dz = b.hz * f + b.hx * r, L = Math.hypot(dx, dz); let k = 1;
+    const h = raycast(ob.map.boxes, [lead.x, lead.y + 0.8, lead.z], [dx / L, 0, dz / L], L + 0.5); if (h) k = Math.max(0.25, (h.t - 0.5) / L);
+    b.slot = { id: lead.id, lx: lead.x, lz: lead.z, x: lead.x + dx * k, y: lead.y, z: lead.z + dz * k, key: 'lead' };
+  }
+  return b.slot;
+}
+
 function goTo(ob, p, b, goal, t) {
   const nav = ob.map.nav;
   if (!goal) return null;
   if (!b.path || t >= b.pathAt || b.goalKey !== goal.key) {
     b.pathAt = t + 0.7; b.goalKey = goal.key;
     const a = ob.node(p.x, p.y, p.z), g = ob.node(goal.x, goal.y || 0, goal.z);
-    b.path = a && g ? findPath(nav, a.i, g.i, ob.walls) : null; b.pi = 1;
+    b.path = a && g ? findPath(nav, a.i, g.i, ob.walls, wayCosts(ob.map)[BOT_WAYS[place(ob, p) % 4]]) : null; b.pi = 1;      // each bot keeps to its own side of the street
   }
   if (!b.path) { const dg = Math.hypot(goal.x - p.x, goal.z - p.z); if (dg < 5) { const d = dg || 1; return [(goal.x - p.x) / d, (goal.z - p.z) / d, dg]; } return [0, 0, 0]; }
   while (b.pi < b.path.length) { const n = nav.nodes[b.path[b.pi]]; if (Math.hypot(n.x - p.x, n.z - p.z) < 0.9 && Math.abs(n.y - p.y) < 1.2) b.pi++; else break; }
@@ -149,6 +163,7 @@ export function survivorBotThink(ob, p, dt, t) {
       if (best) {
         if (b.pkId !== best.id) { b.pkId = best.id; b.pkSince = t; }
         if (t - b.pkSince > 5) (b.skip ||= new Set()).add(best.id);                      // can't get to it: forget it
+        else if (b.goalKey === 'pk' + best.id && b.path && b.path.length > 9) (b.skip ||= new Set()).add(best.id);      // on the other side of a wall
         else { goal = { x: best.x, y: best.y, z: best.z, key: 'pk' + best.id }; stopAt = 1.6; act = { pick: best }; }
       }
     }
@@ -157,9 +172,8 @@ export function survivorBotThink(ob, p, dt, t) {
       const humans = mates.filter(q => !q.bot && !q.down);
       if (humans.length) {
         const lead = humans.sort((a, c) => (c.maxFlow || 0) - (a.maxFlow || 0))[0], dl = Math.hypot(lead.x - p.x, lead.z - p.z);
-        const off = ((p.id % 3) - 1) * 1.6;
-        goal = { x: lead.x + Math.cos(lead.yaw) * off + Math.sin(lead.yaw) * 1.5, y: lead.y, z: lead.z - Math.sin(lead.yaw) * off + Math.cos(lead.yaw) * 1.5, key: 'lead' }; stopAt = dl < 6 ? 99 : 3.5;
-        if (dl > 5) stopAt = 3;
+        goal = formation(ob, p, b, lead); stopAt = dl < 8 && b.settled === goal ? 2.6 : 1;
+        if (Math.hypot(goal.x - p.x, goal.z - p.z) < 1.1 || b.stuck > 1 && dl < 8) b.settled = goal;
       } else {
         goal = advanceGoal(ob, p);
         if (goal.panel && Math.hypot(goal.x - p.x, goal.z - p.z) < 2) { ob.onUse(p, 1); }
@@ -196,6 +210,7 @@ export function survivorBotThink(ob, p, dt, t) {
   if (nearCommons >= 3 && tgt && !pinned) { const dx = tgt.a.x - p.x, dz = tgt.a.z - p.z, d = Math.hypot(dx, dz) || 1; wx = wx * 0.4 - dx / d * 0.8; wz = wz * 0.4 - dz / d * 0.8; moving = true; }
   // stuck recovery
   if (t >= b.stuckAt) { b.stuckAt = t + 0.6; if (moving && Math.hypot(p.x - b.lx, p.z - b.lz) < 0.2) { b.stuck++; b.jumpUntil = t + 0.25; b.pathAt = 0; } else b.stuck = 0; b.lx = p.x; b.lz = p.z; }
+  if (b.stuck > 4 && b.path && b.pi < b.path.length) { const n = ob.map.nav.nodes[b.path[b.pi]]; if (Math.hypot(n.x - p.x, n.z - p.z) < 3 && Math.abs(n.y - p.y) < 1.6) { p.x = n.x; p.y = n.y; p.z = n.z; p.vx = p.vy = p.vz = 0; } b.stuck = 0; }      // wedged on a corner: squeeze through
   if (!aiming && moving) { const wy = Math.atan2(-wx, -wz); p.yaw += clamp(angDiff(p.yaw, wy), -turn, turn); p.pitch *= 0.9; }
   let f = 0, r = 0;
   if (moving) { const sy = Math.sin(p.yaw), cy = Math.cos(p.yaw); f = wx * -sy + wz * -cy; r = wx * cy + wz * -sy; }

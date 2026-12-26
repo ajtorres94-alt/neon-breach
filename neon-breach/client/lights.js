@@ -11,7 +11,7 @@ export function buildLights(map) {
   const dim = Math.max(0.55, 1.35 - map.theme.light * 0.4);
   const L = [];
   if (map.campaign && map.lights) {                                                   // Outbreak chapters: sparse street lamps, bulbs and burning barrels
-    map.lights.forEach((l, i) => L.push({ kind: l.kind, x: l.x, y: l.y, z: l.z, r: l.r, c: l.c.map(v => v * (l.kind === 'fire' ? 1 : 0.9)), dir: null, flick: l.flick || (l.kind === 'fire' ? 2 : 0), ph: hash(id + i) * 40 }));
+    map.lights.forEach((l, i) => L.push({ kind: l.kind, x: l.x, y: l.y, z: l.z, r: l.r, c: l.c.map(v => v * (l.kind === 'fire' ? 1.1 : 0.99)), dir: null, flick: l.flick || (l.kind === 'fire' ? 2 : 0), ph: hash(id + i) * 40 }));
     return { list: L, roofY };
   }
   let i = 0;
