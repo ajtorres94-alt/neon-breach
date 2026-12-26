@@ -83,6 +83,7 @@ client/gore.js         bursts, vomit, explosions, splats
 client/audio.js        recorded sounds, wall muffling, echo by place, ambience, the layered score (client/sounds, mixed by art/sounds.py)
 client/kits.js         where each gunsmith part sits on each gun
 client/post.js         ambient shadows, bloom, anti-aliasing, upscaling
+client/citysky.js      the burning city over Blackout: skyline, fires, smoke, police lights and helicopter, all in one shader (`theme.city`)
 client/infected.js     corpses, items, barricades/gates/doors, panels, claws; client/avatar.js draws the infected bodies
 test/                  validate-campaign, sim-outbreak (four bots vs the Director on every chapter; OB_SEED=n replays a run),
                        versus (node test/versus.js <seed>), horde (hordes, variants, doors, climbing, sprint, parts), standing-on-props, plus the engine tests

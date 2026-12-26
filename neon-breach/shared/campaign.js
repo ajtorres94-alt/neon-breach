@@ -322,7 +322,7 @@ function blackout() {
   return finish(L, {
     id: 'blackout', chapter: 1, next: 'underpass', open: true, name: 'Blackout',
     desc: 'Chapter 1 · City streets after the power failed: a diner, a hardware store and the alarm gate on Fifth.',
-    theme: { sky: [0.035, 0.04, 0.055], fog: [0.03, 0.035, 0.045], fogNear: 6, fogFar: 46, sun: [0.35, 0.8, 0.45], light: 0.6 },
+    theme: { city: true, sky: [0.035, 0.04, 0.055], fog: [0.046, 0.033, 0.030], fogNear: 6, fogFar: 46, sun: [0.35, 0.8, 0.45], light: 0.6 },
     spawns: [[0, -3, 3.6], [0, 3, 3.6], [0, -1.2, 5.4], [0, 1.2, 5.4]],
     start: L.lrect(0, -LW, LW, 0, 8.5), end: L.lrect(9, -LW, LW, 47.8, 56),
      routes: [['barAlley', 'barStore']],

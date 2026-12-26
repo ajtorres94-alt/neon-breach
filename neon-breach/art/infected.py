@@ -195,6 +195,8 @@ def build(name, S):
         mod(o, 'SUBSURF', levels=2, render_levels=2); mod(o, 'SMOOTH', factor=0.5, iterations=6)
         p = co(o); n = nor(o); sole = 1 - sst(0.012, 0.034, p[:, 1]); p = p + n * (0.009 + 0.006 * sole)[:, None]; p[:, 1] = np.where(p[:, 1] < 0.012, np.minimum(p[:, 1], 0.0), p[:, 1]); setco(o, p); parts['boots'] = o
         cover |= (v[:, 1] < J['ftL'][1] + 0.04) & (arm < 0.3)
+    OPEN = S['open'](J, mouth, hs) if S.get('open') else []                                                       # the places where a body has come apart: (centre, radii, what shows). Clothes tear over them
+    for q, r, kind in OPEN: cover &= ~(np.linalg.norm((v - q) / (r + 0.03), axis=1) < 1.25)
     # eyes, teeth, tongue
     parts['eyes'] = mesh_obj('eyes', v, G['helper-l-eye'] + G['helper-r-eye'], W, OTHER)
     parts['mouth'] = mesh_obj('mouth', v, G['helper-upper-teeth'] + G['helper-lower-teeth'] + G['helper-tongue'], W, OTHER)
@@ -264,6 +266,8 @@ def build(name, S):
             cut = (low & ~sleeve & (p[:, 1] < lim + rag * sst(0.35, 0.75, raw) * 1.6))
             if key == 'shirt': aT = np.where(p[:, 0] > 0, along(p, 'uaR', 'haR'), along(p, 'uaL', 'haL')); cut |= sleeve & (aT > sl - rag * 2.2 * sst(0.35, 0.75, raw))
             holes = np.zeros(len(p), bool)
+            for i, (q, r, kind) in enumerate(OPEN):
+                if kind not in ('jaw', 'skull'): holes |= np.linalg.norm((p - q) / (r + 0.012), axis=1) < 0.78 + 0.62 * noise(p, 19, 401 + i) - 0.10 * noise(p * C(1, 0.15, 1), 90, 411)
             drop(o, cut | holes); mod(o, 'SOLIDIFY', thickness=0.004, offset=-1, use_rim_only=True)
         elif key in ('eyes', 'mouth'): mod(o, 'SUBSURF', levels=2, render_levels=2)
         p = co(o); n = nor(o); w = wts(o); N = len(p); disp = np.zeros(N); reg = o['region']; spec = np.zeros(N); emit = np.zeros(N); tint = np.ones(N)
@@ -291,7 +295,7 @@ def build(name, S):
                 jag = r * (0.75 + 0.7 * fbm(p, 55, 3, 71)); d = np.linalg.norm(p - q, axis=1) / jag; k = 1 - sst(0.55, 0.95, d); rim = np.exp(-((d - 1.0) / 0.16) ** 2)
                 meat = lerp(np.tile(C(0.2, 0.02, 0.02), (N, 1)), C(0.4, 0.11, 0.08), sst(0.4, 0.7, noise(p * C(1, 0.3, 1), 160, 72)))
                 c = lerp(c, meat * (0.45 + 0.55 * np.clip(d, 0, 1))[:, None], k); c = lerp(c, C(0.12, 0.03, 0.04), 0.7 * rim); disp += -0.16 * r * k + 0.0025 * rim + 0.002 * k * noise(p, 220, 73); spec += 0.7 * k; tint *= 1 - k
-            if S.get('rot'): c, spec, disp, tint = S['rot'](p, c, spec, disp, tint, w, J, hs, eye, mouth, along, noise, fbm, ridge, sst, lerp)
+            if S.get('rot'): c, spec, disp, tint = S['rot'](OPEN, p, c, spec, disp, tint, w, J, hs, eye, mouth, along, noise, fbm, ridge, sst, lerp)
             if clean: c, spec, disp = gear.clean_skin(p, w, J, eye, mouth, hs, TONE, S['haircol'], S, fbm, noise, sst, lerp); tint *= 0
             if 'paint_skin' in S: c, emit = S['paint_skin'](p, c, emit, J, mouth, hs, sst, fbm, lerp)
         elif key in ('shirt', 'pants', 'dress'):
@@ -314,6 +318,9 @@ def build(name, S):
             for k in range(S.get('slashes', 3)):
                 i = rnd.integers(N); a = rnd.uniform(-0.9, 0.9); d = p - p[i]; u = d[:, 0] * math.cos(a) + d[:, 1] * math.sin(a); q = -d[:, 0] * math.sin(a) + d[:, 1] * math.cos(a) + 0.008 * (noise(p, 60, 91) - 0.5)
                 slash = np.maximum(slash, (np.abs(d[:, 2]) < 0.09) * (np.abs(u) < 0.055) * (1 - sst(0.35, 1.0, np.abs(q) / (0.0085 * np.sqrt(np.clip(1 - (u / 0.055) ** 2, 0, 1)) + 1e-5))))
+            for q, r, kind in OPEN:                                                                               # what has soaked into the cloth round a hole, and run down it
+                if kind in ('jaw', 'skull'): continue
+                rel = (p - q) / (r + 0.02); rel[:, 1] = np.where(rel[:, 1] < 0, rel[:, 1] * 0.45, rel[:, 1]); k = 1 - sst(0.98, 1.42, np.linalg.norm(rel, axis=1) + 0.9 * (fbm(p * C(1, 0.3, 1), 26, 3, 421) - 0.5)); c = lerp(c, lerp(np.tile(C(0.050, 0.014, 0.010), (N, 1)), C(0.115, 0.018, 0.012), fbm(p, 18, 3, 422)), 0.97 * k); tint *= 1 - 0.97 * k; spec += 0.3 * k
             c = lerp(c, C(0.16, 0.03, 0.03), slash); tint *= 1 - slash; disp -= 0.004 * slash; spec += 0.4 * slash
         elif key == 'boots':
             c = np.tile(C(0.16, 0.12, 0.09), (N, 1)) * (0.7 + 0.6 * fbm(p, 18, 3, 95))[:, None]; sole = 1 - sst(0.022, 0.028, p[:, 1]); c = lerp(c, C(0.06, 0.06, 0.06), sole); f = p[:, 2] - np.where(p[:, 0] > 0, J['ftR'][2], J['ftL'][2])

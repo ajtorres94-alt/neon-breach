@@ -4,6 +4,7 @@
 //  - one baked sun shadow map for the static world, soft 3x3 PCF
 //  - smooth primitives (sphere/cylinder/capsule/rounded box) for characters, weapons and props (geom.js)
 
+import { CITY_FS } from './citysky.js';
 import { buildTextures } from './textures.js';
 import { createPost } from './post.js';
 import { createModels } from './models.js';
@@ -241,7 +242,7 @@ vec4 packD(float d){
 }
 void main(){ gl_FragColor = packD(gl_FragCoord.z); }`;
 
-const SKY_VS = `attribute vec2 aP; varying vec2 vP; void main(){ vP = aP; gl_Position = vec4(aP, 0.9999, 1.0); }`;
+const SKY_VS = `attribute vec2 aP; varying vec2 vP; void main(){ vP = aP; gl_Position = vec4(aP, 1.0, 1.0); }`;
 const SKY_FS = `
 precision mediump float;
 varying vec2 vP;
@@ -600,6 +601,20 @@ void main(){ vec4 c = texture2D(uM, v), m = vec4(0.0); for (int i = 0; i < 12; i
     gl.disable(gl.BLEND); gl.enable(gl.DEPTH_TEST); gl.enable(gl.CULL_FACE); gl.activeTexture(gl.TEXTURE0); gl.useProgram(main.p); boundMesh = null; state.curTex = '';
   }
 
+  /** The sky, drawn after the map so it only costs the pixels that show it. A chapter with `theme.city` has the burning city (client/citysky.js). */
+  let cityP = null;
+  function drawSky(cam, aspect, dim) {
+    const t = state.theme; if (t.city && cityP == null) { try { cityP = program(gl, SKY_VS, CITY_FS, ['aP']); } catch (e) { console.warn(e.message + '; plain sky'); cityP = false; } }
+    const P = t.city && cityP || sky, u = P.u; gl.useProgram(P.p); gl.enable(gl.DEPTH_TEST); gl.depthFunc(gl.LEQUAL); gl.depthMask(false); gl.disable(gl.CULL_FACE);
+    const cy = Math.cos(cam.yaw), sy = Math.sin(cam.yaw), cp = Math.cos(cam.pitch), sp = Math.sin(cam.pitch);
+    gl.uniformMatrix3fv(u.uCamRot, false, new Float32Array([cy, 0, -sy, sy * sp, cp, cy * sp, sy * cp, -sp, cy * cp]));
+    gl.uniform1f(u.uTan, Math.tan(cam.fov / 2)); gl.uniform1f(u.uAspect, aspect); gl.uniform1f(u.uTime, state.time % 7200); gl.uniform1f(u.uBright, state.bright);
+    if (P === sky) { gl.uniform3fv(u.uTop, t.sky.map(c => c * 0.8 * dim)); gl.uniform3fv(u.uHor, t.fog.map(c => c * dim)); gl.uniform3fv(u.uSunDir, t.sun); gl.uniform1f(u.uCloud, t.light > 0.9 ? (dim < 1 ? 1.2 : 0.8) : 0.0); } else gl.uniform1f(u.uDetail, texQ === 'low' ? 0 : 1);
+    for (let i = 0; i < 4; i++) gl.disableVertexAttribArray(i);
+    gl.bindBuffer(gl.ARRAY_BUFFER, skyBuf); gl.enableVertexAttribArray(aP); gl.vertexAttribPointer(aP, 2, gl.FLOAT, false, 0, 0); gl.drawArrays(gl.TRIANGLES, 0, 3); gl.disableVertexAttribArray(aP);
+    gl.depthFunc(gl.LESS); gl.depthMask(true); gl.enable(gl.CULL_FACE); gl.useProgram(main.p); boundMesh = null;
+  }
+
   /** Start a frame: clear, draw sky and the static map. cam = {x,y,z,yaw,pitch,roll,fov}. */
   function begin(cam, o = {}) {
     const w = canvas.width, h = canvas.height, aspect = w / h;
@@ -619,20 +634,6 @@ void main(){ vec4 c = texture2D(uM, v), m = vec4(0.0); for (int i = 0; i < 12; i
     state.dim = dim; state.curTex = ''; commonRev++;
     gl.disable(gl.BLEND); gl.depthMask(true);
     gl.clearColor(0, 0, 0, 1); gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
-
-    // sky
-    gl.disable(gl.DEPTH_TEST); gl.disable(gl.CULL_FACE);
-    gl.useProgram(sky.p);
-    const cy = Math.cos(cam.yaw), sy = Math.sin(cam.yaw), cp = Math.cos(cam.pitch), sp = Math.sin(cam.pitch);
-    gl.uniformMatrix3fv(sky.u.uCamRot, false, new Float32Array([cy, 0, -sy, sy * sp, cp, cy * sp, sy * cp, -sp, cy * cp]));
-    gl.uniform1f(sky.u.uTan, Math.tan(cam.fov / 2)); gl.uniform1f(sky.u.uAspect, aspect); gl.uniform1f(sky.u.uTime, state.time);
-    const t = state.theme;
-    gl.uniform3fv(sky.u.uTop, t.sky.map(c => c * 0.8 * dim)); gl.uniform3fv(sky.u.uHor, t.fog.map(c => c * dim));
-    gl.uniform3fv(sky.u.uSunDir, t.sun); gl.uniform1f(sky.u.uBright, state.bright); gl.uniform1f(sky.u.uCloud, t.light > 0.9 ? (dim < 1 ? 1.2 : 0.8) : 0.0);
-    gl.bindBuffer(gl.ARRAY_BUFFER, skyBuf); gl.enableVertexAttribArray(aP); gl.vertexAttribPointer(aP, 2, gl.FLOAT, false, 0, 0);
-    gl.drawArrays(gl.TRIANGLES, 0, 3);
-    gl.disableVertexAttribArray(aP);
-    for (let i = 0; i < 4; i++) gl.disableVertexAttribArray(i);
 
     // map
     gl.enable(gl.DEPTH_TEST); gl.enable(gl.CULL_FACE); gl.cullFace(gl.BACK);
@@ -654,6 +655,7 @@ void main(){ vec4 c = texture2D(uM, v), m = vec4(0.0); for (int i = 0; i < 12; i
     }
     gl.uniform1f(U.uDetOn, 0); gl.uniform1f(U.uMicro, 0); gl.uniform1f(U.uSpec, 0); gl.uniform1f(U.uEmit, 0); resetUC();
     setTex('plain'); boundMesh = null;
+    drawSky(cam, aspect, dim);
   }
 
   // ---- dynamic drawing
