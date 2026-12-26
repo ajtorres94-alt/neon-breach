@@ -65,6 +65,7 @@ SPECS = {
 for s in SPECS.values(): s['morphs'].pop('measure-none', None)
 
 # ---- the six playable survivors (names match OPERATORS in client/settings.js); hands are left off, the game draws them on the gun
+for _s in SPECS.values(): _s['eyeglow'] = (1.0, 0.66, 0.06)             # every infected has the same dull yellow eyes
 def stern(k=1.0): return {U + 'eyebrows-left-down': 0.35 * k, U + 'eyebrows-right-down': 0.35 * k}
 def survivor(**k): return dict(poly=2.0, wounds=0, bite=False, rag=0.004, slashes=0, veins=0, gore=0, boot=0.15, pants=dict(hem=0.09, grow=0.06), shirt=dict(sleeve=0.97, hem=0.0, grow=0.05), budget=dict(body=3600, shirt=1300, pants=1300, boots=520)) | k
 SURVIVORS = {
