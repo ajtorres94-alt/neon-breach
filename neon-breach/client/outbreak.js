@@ -1,6 +1,6 @@
 // Client side of Outbreak: survivor states, the horde and specials (smoothed between snapshots), corpses, thrown
 // items, acid and fire, dynamic map pieces, the survivor / infected HUD, controls for both sides and the audio cues.
-import { INF, ITEMS, SURV, ST, KIND_IDS, SPECIALS, isCommon, unpackEnts } from '/shared/outbreak.js';
+import { INF, ITEMS, SURV, ST, KIND_IDS, SPECIALS, isCommon, unpackEnts, HUD_CUT } from '/shared/outbreak.js';
 import { WEAPONS, MODES } from '/shared/weapons.js';
 import { P, raycast, dirFromAngles } from '/shared/physics.js';
 import { drawInfected, drawCorpse, drawObItem, drawDyn, drawPanel, drawClaws } from './infected.js';
@@ -468,21 +468,25 @@ function drawInfectedHud(h, W, H, t) {
   if (abl) { h.font = '800 14px system-ui'; h.fillStyle = o.ab > 0 ? '#999' : '#7dff9b'; h.fillText(o.ab > 0 ? `${abl} READY IN ${o.ab}s` : `RIGHT-CLICK · ${abl}`, cx, H - 120); }
 }
 
+/** How much of the HUD this match hides (see HUD_CUT). Versus always shows all of it. */
+export const hudCut = () => active() && C.game.mode === 'campaign' ? HUD_CUT[(C.game.match && C.game.match.difficulty) || 'normal'] ?? 1 : 0;
+/** The bound key for an action as shown on the HUD, or '' where the difficulty hides key reminders. */
+export const keyHint = (a) => hudCut() >= 1 ? '' : (settings.keys[a] || '?').replace(/^Key/, '').replace(/^Digit/, '');
 /** "[E] PICK UP ..." for whatever the player is looking at in reach. */
 function usePrompt() {
   const s = S(), o = myO(), b = s.body, map = C.game.map;
   if (s.team !== 0 || !s.alive || o.st !== ST.OK || o.u != null) return '';
-  const key = (a) => '[' + (settings.keys[a] || '?').replace(/^Key/, '').replace(/^Digit/, '') + ']';
-  for (const p of s.players.values()) if (p.id !== C.game.myId && p.o && p.o.st === ST.DOWN && Math.hypot(p.rx - b.x, p.rz - b.z) < SURV.useRange) return `${key('use')} HOLD TO REVIVE ${p.name.toUpperCase()}`;
-  { const st = OB.st || {}, c = map.crescendos && map.crescendos[st.cn || 0]; if (c && st.cr === 0 && Math.hypot(c.x - b.x, c.z - b.z) < 2.4) return `${key('use')} ${c.label} (THIS WILL BE LOUD)`; }
-  if (map.finale && (OB.st || {}).fn === 0 && Math.hypot(map.finale.radio.x - b.x, map.finale.radio.z - b.z) < 2.4) return `${key('use')} ${map.finale.label}`;
+  const key = (a) => { const k = keyHint(a); return k ? `[${k}] ` : ''; };
+  for (const p of s.players.values()) if (p.id !== C.game.myId && p.o && p.o.st === ST.DOWN && Math.hypot(p.rx - b.x, p.rz - b.z) < SURV.useRange) return `${key('use')}HOLD TO REVIVE ${p.name.toUpperCase()}`;
+  { const st = OB.st || {}, c = map.crescendos && map.crescendos[st.cn || 0]; if (c && st.cr === 0 && Math.hypot(c.x - b.x, c.z - b.z) < 2.4) return `${key('use')}${c.label} (THIS WILL BE LOUD)`; }
+  if (map.finale && (OB.st || {}).fn === 0 && Math.hypot(map.finale.radio.x - b.x, map.finale.radio.z - b.z) < 2.4) return `${key('use')}${map.finale.label}`;
   { const fx0 = -Math.sin(s.yaw), fz0 = -Math.cos(s.yaw);
     for (const d of map.safe || []) {
       const b0 = map.dyn.find(x => x.id === d.id).box, x = clamp(b.x, b0.x0, b0.x1), z = clamp(b.z, b0.z0, b0.z1), l = Math.hypot(x - b.x, z - b.z); if (l > 2.3 || l > 0.7 && ((x - b.x) * fx0 + (z - b.z) * fz0) / l < 0.2) continue;
       const Z = map[d.zone], inside = b.x > Z.x0 && b.x < Z.x1 && b.z > Z.z0 && b.z < Z.z1, shut = map.boxes.includes(b0), lk = ((OB.st || {}).lk || '').split(',').includes(d.id);
-      return lk ? `HOLD ${key('use')} TO UNLOCK${inside ? '' : ' (3 SECONDS FROM OUTSIDE)'}` : `${key('use')} ${shut ? 'OPEN' : 'CLOSE'}${inside ? ' · HOLD TO LOCK' : ''}`;
+      return lk ? `HOLD ${key('use')}TO UNLOCK${inside ? '' : ' (3 SECONDS FROM OUTSIDE)'}` : `${key('use')}${shut ? 'OPEN' : 'CLOSE'}${inside ? ' · HOLD TO LOCK' : ''}`;
     } }
-  for (const c of map.closets || []) if (map.boxes.includes((map.dyn.find(d => d.id === c.door) || {}).box) && Math.hypot(c.out.x - b.x, c.out.z - b.z) < 2.6) return `${key('use')} OPEN THE DOOR`;
+  for (const c of map.closets || []) if (map.boxes.includes((map.dyn.find(d => d.id === c.door) || {}).box) && Math.hypot(c.out.x - b.x, c.out.z - b.z) < 2.6) return `${key('use')}OPEN THE DOOR`;
   const fx = -Math.sin(s.yaw), fz = -Math.cos(s.yaw);
   let best = null, bs = Infinity;
   map.pickups.forEach((pk, i) => {
@@ -490,7 +494,7 @@ function usePrompt() {
     const dx = pk.x - b.x, dz = pk.z - b.z, d = Math.hypot(dx, dz); if (d > 1.9 || Math.abs(pk.y - b.y) > 1.6) return;
     const sc = d - (d > 0.1 ? (dx * fx + dz * fz) / d : 1) * 0.8; if (sc < bs) { bs = sc; best = s.pkKinds[i]; }
   });
-  if (best) { const n = WEAPONS[best] ? WEAPONS[best].name : (ITEMS[best] || {}).name || best.toUpperCase(); return `${key('use')} ${best === 'ammo' ? 'REFILL AMMO' : 'PICK UP ' + n}`; }
+  if (best) { const n = WEAPONS[best] ? WEAPONS[best].name : (ITEMS[best] || {}).name || best.toUpperCase(); return `${key('use')}${best === 'ammo' ? 'REFILL AMMO' : 'PICK UP ' + n}`; }
   if (o.it && o.it.includes('k') && s.hp < 99) return '';
   return '';
 }
@@ -510,7 +514,7 @@ const setH = (id, html) => { if (prev[id] !== html) { prev[id] = html; $(id).inn
 export function updateHUD(t) {
   buildDom(); if (!dom) return;
   const on = active(); dom.classList.toggle('hidden', !on); if (!on) return;
-  const s = S(), st = OB.st || {}, o = myO(), map = C.game.map, vs = C.game.mode === 'versus';
+  const s = S(), st = OB.st || {}, o = myO(), map = C.game.map, vs = C.game.mode === 'versus', cut = hudCut();
   // top: chapter, progress, versus score, director note
   setH('ob-chap', `${esc(map.name || '')} <span>${vs ? `VERSUS · HALF ${st.half || 1}` : (s.team === 0 ? 'CAMPAIGN · ' + ((C.game.match && C.game.match.difficulty) || 'normal').toUpperCase() : '')}</span>`);
   const pr = clamp(st.pr || 0, 0, 100); $('ob-prog').firstChild.style.width = pr + '%';
@@ -523,21 +527,22 @@ export function updateHUD(t) {
   else if (!st.st) note = s.team === 0 ? 'LEAVE THE SAFE ROOM WHEN READY' : 'WAITING FOR THE SURVIVORS';
   else if (OB.bruteOn && [...OB.ents.values()].some(e => e.k === 'brute')) note = 'BRUTE!';
   setH('ob-note', note);
-  // team panel
+  // team panel (on Expert it only says who is there and who is in trouble)
   const rows = [...s.players.values()].filter(p => p.team === 0 && p.o).sort((a, b) => a.id - b.id).map(p => {
     const o2 = p.o, hp = Math.max(0, p.hp), tmp = o2.tp || 0, down = o2.st === ST.DOWN, dead = o2.st === ST.DEAD, closet = o2.st === ST.CLOSET;
     const bw = o2.bw && !down;
     const hv = down ? o2.dh / SURV.downHp * 100 : hp, col = down ? '#ff4040' : hv > 39 ? '#4cd964' : hv > 24 ? '#ffb020' : '#ff4040';
     const badge = dead ? 'DEAD' : closet ? 'CLOSET' : down ? 'DOWN' : o2.st === ST.PINNED ? 'PINNED' : bw ? 'B&W' : '';
     const items = `${o2.it && o2.it.includes('k') ? '<i class="it kit"></i>' : ''}${o2.it && o2.it.includes('p') ? '<i class="it pil"></i>' : ''}${o2.it && /[pmb]$/.test(o2.it) ? '<i class="it thr"></i>' : ''}`;
-    return `<div class="mate ${p.id === C.game.myId ? 'me' : ''} ${dead ? 'dead' : ''}"><div class="nm">${esc(p.name)}${p.bot ? ' <em>BOT</em>' : ''}${badge ? ` <b class="bd">${badge}</b>` : ''}</div><div class="bar"><i style="width:${dead ? 0 : clamp(hv, 0, 100)}%;background:${col}"></i>${!down && tmp ? `<s style="left:${clamp(hp, 0, 100)}%;width:${clamp(tmp, 0, 100 - hp)}%"></s>` : ''}</div><div class="its">${items}<span>${dead ? '' : Math.round(down ? o2.dh : hp + tmp)}</span></div></div>`;
+    const hideHp = cut >= 3 && p.id !== C.game.myId;
+    return `<div class="mate ${p.id === C.game.myId ? 'me' : ''} ${dead ? 'dead' : ''}"><div class="nm">${esc(p.name)}${p.bot ? ' <em>BOT</em>' : ''}${badge ? ` <b class="bd">${badge}</b>` : ''}</div>${hideHp ? '' : `<div class="bar"><i style="width:${dead ? 0 : clamp(hv, 0, 100)}%;background:${col}"></i>${!down && tmp ? `<s style="left:${clamp(hp, 0, 100)}%;width:${clamp(tmp, 0, 100 - hp)}%"></s>` : ''}</div>`}<div class="its">${items}<span>${dead || hideHp ? '' : Math.round(down ? o2.dh : hp + tmp)}</span></div></div>`;
   }).join('');
   setH('ob-team', s.team === 0 || vs ? rows : '');
   // my items
   if (s.team === 0) {
     const it = o.it || '', th = (it.match(/[pmb]$/) || [''])[0], thN = { p: 'PIPE BOMB', m: 'MOLOTOV', b: 'BILE JAR' }[th] || '';
-    const k = (a) => esc((settings.keys[a] || '').replace(/^Key/, ''));
-    setH('ob-items', `<span class="${it.includes('k') ? 'on' : ''}"><kbd>${k('heal')}</kbd>MEDKIT</span><span class="${it.includes('p') ? 'on' : ''}"><kbd>${k('pills')}</kbd>PILLS</span><span class="${th ? 'on' : ''}"><kbd>${k('throwi')}</kbd>${thN || 'THROWABLE'}</span><span class="on"><kbd>${k('melee')}</kbd>SHOVE</span>`);
+    const k = (a) => { const n = keyHint(a); return n ? `<kbd>${esc(n)}</kbd>` : ''; };
+    setH('ob-items', `<span class="${it.includes('k') ? 'on' : ''}">${k('heal')}MEDKIT</span><span class="${it.includes('p') ? 'on' : ''}">${k('pills')}PILLS</span><span class="${th ? 'on' : ''}">${k('throwi')}${thN || 'THROWABLE'}</span>${cut >= 1 ? '' : `<span class="on">${k('melee')}SHOVE</span>`}`);
   } else setH('ob-items', '');
   // big state text
   let stx = '';

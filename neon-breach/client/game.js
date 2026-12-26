@@ -89,7 +89,7 @@ function resizeAll() {
   const ms = Math.round(176 * settings.hud.mapSize);
   miniCanvas.width = ms; miniCanvas.height = ms;
   miniCanvas.style.width = ms + 'px'; miniCanvas.style.height = ms + 'px';
-  miniCanvas.style.display = settings.hud.minimap ? '' : 'none';
+  miniCanvas.style.display = settings.hud.minimap && OB.hudCut() < 2 ? '' : 'none';
 }
 
 export function initGame() {
@@ -426,7 +426,11 @@ function onPick(ev) {
   else if (T === 'mines') toast('PROXIMITY MINES', '#ffa060');
   else if (T === 'laser') toast('LASER MINES +2', '#ff6a8a');
   else if (T === 'knives') toast('THROWING KNIVES +3', '#dfe8f0');
-  else if (T === 'item') { const it = { medkit: ['MEDKIT · HOLD F TO HEAL', '#ff7b8b'], pills: ['PILLS · Q FOR +50 TEMP HEALTH', '#7dffb0'], pipe: ['PIPE BOMB · G TO THROW', '#ffb35c'], molotov: ['MOLOTOV · G TO THROW', '#ff8a4a'], bile: ['BILE JAR · G TO THROW', '#d8e05a'] }[ev.k]; if (it) toast(it[0], it[1]); }
+  else if (T === 'item') {
+    const k = OB.keyHint, tip = (a, t) => k(a) ? ` · ${t.replace('#', k(a))}` : '';
+    const it = { medkit: ['MEDKIT' + tip('heal', 'HOLD # TO HEAL'), '#ff7b8b'], pills: ['PILLS' + tip('pills', '# FOR +50 TEMP HEALTH'), '#7dffb0'], pipe: ['PIPE BOMB' + tip('throwi', '# TO THROW'), '#ffb35c'], molotov: ['MOLOTOV' + tip('throwi', '# TO THROW'), '#ff8a4a'], bile: ['BILE JAR' + tip('throwi', '# TO THROW'), '#d8e05a'] }[ev.k];
+    if (it) toast(it[0], it[1]);
+  }
   else if (T === 'ammo') { for (const k of Object.keys(S.inv)) { const w = wdef(k); if (w.reserve !== Infinity) S.inv[k].reserve = w.reserve; } toast('AMMO', '#ffe66d'); }
   else if (T === 'weapon' || T === 'golden') {
     const id = ev.w, w = wdef(id);
@@ -1307,7 +1311,7 @@ function drawNametags(t) {
     hctx.lineWidth = 3; hctx.strokeStyle = 'rgba(0,0,0,0.65)';
     const label = (settings.access.shapeCues && tm ? ti.shape + ' ' : '') + pl.name;
     hctx.strokeText(label, x, y - 10); hctx.fillStyle = tm ? ti.css : '#fff'; hctx.fillText(label, x, y - 10);
-    if (ally) { hctx.fillStyle = 'rgba(0,0,0,0.55)'; hctx.fillRect(x - 20, y - 6, 40, 4); hctx.fillStyle = pl.hp > 40 ? '#6f6' : '#f66'; hctx.fillRect(x - 20, y - 6, 40 * clamp(pl.hp / 100, 0, 1), 4); }
+    if (ally && OB.hudCut() < 3) { hctx.fillStyle = 'rgba(0,0,0,0.55)'; hctx.fillRect(x - 20, y - 6, 40, 4); hctx.fillStyle = pl.hp > 40 ? '#6f6' : '#f66'; hctx.fillRect(x - 20, y - 6, 40 * clamp(pl.hp / 100, 0, 1), 4); }
     if (!ally && settings.access.shapeCues) { hctx.fillStyle = '#ff5050'; hctx.fillText('▼', x, y + 4); }
     hctx.globalAlpha = 1;
   }
@@ -1332,7 +1336,9 @@ function buildMini() {
 }
 
 function drawMini(t) {
-  if (!settings.hud.minimap || !miniStatic || game.view !== 'match') return;
+  const show = settings.hud.minimap && OB.hudCut() < 2;   // Hard and Expert take the map away
+  if (S.uiPrev.mini !== show) { S.uiPrev.mini = show; miniCanvas.style.display = show ? '' : 'none'; }
+  if (!show || !miniStatic || game.view !== 'match') return;
   const w = miniCanvas.width, ppu = w / 46;                         // ~46 world units across
   const b = S.body, sc = miniStatic.scale;
   mctx.clearRect(0, 0, w, w);
@@ -1471,10 +1477,10 @@ function updateHUD(t) {
   const prot = S.alive && t < S.protectedUntil; $('h-prot').classList.toggle('hidden', !prot);
   // weapon slots
   const slots = $('h-slots');
-  const key = owned().join(',') + S.cur;
+  const noNum = OB.hudCut() >= 1, key = noNum ? 'none' : owned().join(',') + S.cur;
   if (S.uiPrev.slots !== key) {
     S.uiPrev.slots = key;
-    slots.innerHTML = WEAPON_ORDER.filter(x => S.inv[x]).map(x => `<span class="${x === S.cur ? 'on' : ''}" style="--wc:${WEAPONS[x].color}">${CATEGORIES.indexOf(WEAPONS[x].cat) + 1}</span>`).join('');
+    slots.innerHTML = noNum ? '' : WEAPON_ORDER.filter(x => S.inv[x]).map(x => `<span class="${x === S.cur ? 'on' : ''}" style="--wc:${WEAPONS[x].color}">${CATEGORIES.indexOf(WEAPONS[x].cat) + 1}</span>`).join('');
   }
   // countdown / dead text
   const cd = $('h-countdown');

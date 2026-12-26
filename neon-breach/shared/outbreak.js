@@ -121,3 +121,7 @@ export function unpackEnts(b64) {
   for (let i = 0, o = 0; i < n; i++, o += 14) { const ks = b.getUint8(o + 3), hr = b.getUint8(o + 11); out[i] = [b.getUint16(o, true) | b.getUint8(o + 2) << 16, ks >> 4, b.getInt16(o + 4, true) / 100, b.getInt16(o + 6, true) / 100, b.getInt16(o + 8, true) / 100, b.getUint8(o + 10) / 256 * Math.PI * 2, ks & 15, hr >> 4, b.getUint16(o + 12, true), hr & 15]; }
   return out;
 }
+
+/** What the campaign HUD gives up, by difficulty (each level also loses everything the level before it lost):
+ *  1 = key reminders and weapon numbers, 2 = the minimap, 3 = teammates' health. */
+export const HUD_CUT = { easy: 0, normal: 1, hard: 2, expert: 3 };

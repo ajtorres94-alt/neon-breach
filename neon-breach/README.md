@@ -32,6 +32,7 @@ Deploy anywhere that runs Node ≥ 18 (Railway, Fly, Render…): the start comma
 - **Height**: infected climb to windows, fire escapes, container tops and roofs and drop on the team from there; player infected can climb the same spots.
 - **Safe-room doors**: tap Use to open or close, hold it to lock or unlock (from inside). The infected pound on a shut door: a locked one holds far longer. A chapter ends when everyone is in and the door is shut.
 - **Length**: a chapter is a route of about 600 m through ten lanes, roughly five minutes, with two alarm gates and four rescue closets.
+- **HUD by difficulty** (campaign only, `HUD_CUT` in `shared/outbreak.js`): Easy shows everything; Normal drops key reminders and the weapon numbers; Hard also drops the minimap; Expert also drops teammates' health (names and DEAD / PINNED stay).
 - **Downs**: three on Easy, two on Normal, one on Hard, none on Expert; the next one kills. The dead come back in a rescue closet further on, and the team has to open its door.
 - **Sprint**: hold Sprint for up to 5 seconds of stamina; it refills in 8 after a short pause.
 - **Gunsmith**: eight scopes, barrels, magazines, grips, stocks and attachments per gun, each with a drawback (`shared/gunsmith.js`). Head shots shorten every weapon's time to kill.
