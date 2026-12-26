@@ -165,6 +165,7 @@ export function createPost(gl) {
       const s = Math.min(samples, maxS); if (!T || w !== W || h !== H || s !== SMP) alloc(w, h, s);
       gl.activeTexture(gl.TEXTURE0); gl.bindFramebuffer(gl.FRAMEBUFFER, drawFb()); gl.viewport(0, 0, w, h);
     },
+    rebind() { gl.bindFramebuffer(gl.FRAMEBUFFER, drawFb()); gl.viewport(0, 0, W, H); },
     /** Darken creases and contact points of everything opaque drawn so far. view: { near, far, tan, aspect }. */
     occlude(view, amount) {
       if (!T || amount <= 0) return;

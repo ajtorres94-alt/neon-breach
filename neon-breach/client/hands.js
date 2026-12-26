@@ -163,6 +163,19 @@ export function foreBottom(gun) {
   return (gun._fb = lo > 5 ? -0.02 : Math.max(-0.045, Math.min(0.0, lo)));
 }
 
+const m3 = (A, B) => { const o = new Array(9); for (let c = 0; c < 3; c++) for (let r = 0; r < 3; r++) o[c * 3 + r] = A[r] * B[c * 3] + A[3 + r] * B[c * 3 + 1] + A[6 + r] * B[c * 3 + 2]; return o; };
+/** The off hand under a handguard, turned so that the palm sits low on the near side and the forearm drops away towards the elbow instead of sticking out sideways. */
+const CUP = (() => { const a = 0.72, c = Math.cos(a), s = Math.sin(a), b = 0.42, d = Math.cos(b), e = Math.sin(b); return m3([d, 0, -e, 0, 1, 0, e, 0, d], [c, s, 0, -s, c, 0, 0, 0, 1]); })();
+/**
+ * A wrist: a short glove cuff that leaves the hand the way the hand points and bends smoothly into the forearm, so there is no kink where they meet.
+ * w: wrist centre, a: the way the hand's own arm runs (unit), e: elbow. Returns { p, d }: where the sleeve starts and which way it goes.
+ */
+export function bendWrist(R, w, a, e, col, r0 = 0.0285, r1 = 0.0345, L = 0.085, n = 6) {
+  const D = [e[0] - w[0], e[1] - w[1], e[2] - w[2]], dl = Math.hypot(...D) || 1, u = D.map(v => v / dl), P1 = w.map((v, i) => v + a[i] * L * 0.5), P2 = P1.map((v, i) => v + u[i] * L * 0.62), P0 = w.map((v, i) => v - a[i] * 0.012); let q = P0;
+  for (let i = 1; i <= n; i++) { const t = i / n, s = 1 - t, p = P0.map((v, k) => v * s * s + P1[k] * 2 * s * t + P2[k] * t * t), ra = r0 + (r1 - r0) * (i - 1) / n, rb = r0 + (r1 - r0) * t, x = p.map((v, k) => v + (v - q[k]) * 0.12); R.tube(q[0], q[1], q[2], x[0], x[1], x[2], ra, rb, col, 0.08); R.sphere(p[0], p[1], p[2], rb * 0.985, rb * 0.985, rb * 0.985, col, 0, 1, 0.08); q = p; }
+  const d = [e[0] - q[0], e[1] - q[1], e[2] - q[2]], l = Math.hypot(...d) || 1; return { p: q, d: d.map(v => v / l) };
+}
+
 /**
  * Draw both hands of a gun and return where the wrists are.
  * o: { M (weapon -> output 3x3), P(lx, ly, lz) (weapon -> output position), skin, glove, lod, d1, d2 (weapon-space hand offsets from the reload animation) }
@@ -176,7 +189,7 @@ export function drawGunHands(R, gun, o) {
     let pose = 'cup', Mo = M, at, mir = false;
     if (gun.grip - gun.fore < 0.1) { pose = 'support'; Mo = Mg; at = P(d2[0], h[0] + d2[1], h[1] + d2[2]); }                                 // pistols: over the first hand's fingers
     else if (gun.foreV) { pose = 'grip'; mir = true; Mo = rotXAfter(M, 0.08); at = P(d2[0], gun.foreY + d2[1], gun.fore + d2[2]); }          // vertical foregrip
-    else at = P(d2[0], (gun.foreY ?? foreBottom(gun) + 0.0315) + d2[1], gun.fore + d2[2]);
+    else { Mo = m3(M, CUP); at = P(d2[0], (gun.foreY ?? foreBottom(gun) + 0.0315) + d2[1], gun.fore + d2[2]); }
     drawHandModel(R, pose, mir, skin, glove, Mo, at, lod);
     const flip = (v) => (mir ? [-v[0], v[1], v[2]] : v);
     return { w1: xf(Mg, g, W('grip').wrist), w2: xf(Mo, at, flip(W(pose).wrist)), c1: g, c2: at, a1: xf(Mg, [0, 0, 0], W('grip').arm), a2: xf(Mo, [0, 0, 0], flip(W(pose).arm)) };

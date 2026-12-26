@@ -98,6 +98,7 @@ vec4 vnoise3(vec3 x){
   return vec4(a + k1*u.x + k2*u.y + k3*u.z + k4*u.x*u.y + k5*u.y*u.z + k6*u.z*u.x + k7*u.x*u.y*u.z,
               du * vec3(k1 + k4*u.y + k6*u.z + k7*u.y*u.z, k2 + k5*u.z + k4*u.x + k7*u.z*u.x, k3 + k6*u.x + k5*u.y + k7*u.x*u.y));
 }
+uniform sampler2D uDyn; uniform mat4 uDynVP; uniform float uDynOn;
 float unpackD(vec4 c){ return dot(c, vec4(1.0, 1.0/255.0, 1.0/65025.0, 1.0/16581375.0)); }
 float shadowAt(float ndl){
   vec3 p = vLP.xyz / vLP.w * 0.5 + 0.5;
@@ -110,6 +111,12 @@ float shadowAt(float ndl){
     s += (p.z - bias > d) ? 0.0 : 1.0;
   }
   return s / 9.0;
+}
+// shadows of everything that moves (redrawn every frame around the camera): 1 = open, 0 = covered
+float dynAt(vec3 w, vec3 n){
+  vec4 q = uDynVP * vec4(w + n * 0.035, 1.0); vec3 p = q.xyz * 0.5 + 0.5; vec2 e = min(p.xy, 1.0 - p.xy); if (min(e.x, e.y) <= 0.002 || p.z > 1.0) return 1.0;
+  float s = 0.0; for (int i = -1; i <= 1; i++) for (int j = -1; j <= 1; j++) s += p.z - 0.0016 > unpackD(texture2D(uDyn, p.xy + vec2(float(i), float(j)) * 0.0011)) ? 0.0 : 1.0;
+  return mix(1.0, s / 9.0, smoothstep(0.0, 0.08, min(e.x, e.y)));
 }
 void main(){
   if (uOutlineOn > 0.5) {
@@ -142,8 +149,9 @@ void main(){
     float lumC = dot(base, vec3(0.333));
     if (uFinish < 1.5) {
       float wear = smoothstep(0.30, 0.62, lumC) * smoothstep(0.30, 0.62, a1.x * 0.6 + a2.x * 0.4), line = smoothstep(0.86, 0.93, a2.x) * smoothstep(0.45, 0.7, a1.x);
-      base = mix(base * vec3(0.36, 0.375, 0.41) * (0.78 + 0.44 * a1.x) * (0.88 + 0.24 * a3.x), vec3(0.42, 0.41, 0.40), clamp(wear * 0.75 + line * 0.35, 0.0, 1.0));
-      n = normalize(n + (a3.yzw * 0.045 + a1.yzw * 0.02) * (1.0 - wear)); metal = 0.55 + 0.35 * a1.x + wear * 0.6; glossy *= 0.9 + wear;
+      float white = smoothstep(0.42, 0.66, lumC); wear *= 1.0 - white * 0.85;                                  // stainless and nickel: bright, brushed, hardly worn
+      base = mix(base * mix(vec3(0.36, 0.375, 0.41), vec3(0.47, 0.475, 0.49), white) * (0.78 + 0.44 * a1.x) * (0.88 + 0.24 * mix(a3.x, a2.x, white)), vec3(0.42, 0.41, 0.40), clamp(wear * 0.75 + line * 0.35 * (1.0 - white), 0.0, 1.0));
+      n = normalize(n + (a3.yzw * 0.045 + a1.yzw * 0.02) * (1.0 - wear)); metal = 0.55 + 0.35 * a1.x + wear * 0.6 + white * 0.9; glossy *= 0.9 + wear;
     } else if (uFinish < 2.5) { base *= 0.5 * (0.85 + 0.3 * a3.x) * (0.88 + 0.24 * a1.x); n = normalize(n + a3.yzw * 0.13); glossy *= 0.9; }
     else if (uFinish < 3.5) { base *= 0.8 + 0.35 * a2.x; glossy *= 1.3; }
     else if (uFinish < 4.5) { vec3 wv = sin(vObj * 3600.0); base *= (0.86 + 0.28 * a3.x) * (0.90 + 0.20 * a1.x) * (0.94 + 0.06 * wv.x * wv.y * wv.z); n = normalize(n + a3.yzw * 0.11); }      // glove cloth
@@ -152,13 +160,13 @@ void main(){
 #endif
   vec3 L = normalize(uSun);
   float ndl = max(dot(n, L), 0.0);
-  float sh = uShadowOn > 0.5 ? shadowAt(ndl) : 1.0;
+  float sh = uShadowOn > 0.5 ? shadowAt(ndl) : 1.0, ds = uDynOn > 0.5 ? dynAt(vWorld, n) : 1.0; sh *= mix(0.25, 1.0, ds);
   // painterly ramp: soft half-lambert with a cool, saturated shadow side and a warm sunlit side
   float wrap = smoothstep(0.12, 0.82, dot(n, L) * 0.55 + 0.45);
   vec3 amb = mix(uGnd, uSky, 0.5 + 0.5 * n.y);
   vec3 shade = amb * vec3(0.92, 0.97, 1.08);
-  vec3 sunl = uSunCol * vec3(1.06, 1.0, 0.9) * wrap * mix(0.2, 1.0, sh);           // deeper cast shadows
-  vec3 lit = (shade * 0.92 + sunl * (0.34 + 0.66 * sh) * 1.04) * uLight;
+  vec3 sunl = uSunCol * vec3(1.06, 1.0, 0.9) * wrap * mix(0.06, 1.0, sh);           // deeper cast shadows
+  vec3 lit = (shade * 0.62 * mix(0.45, 1.0, ds) + sunl * (0.12 + 0.88 * sh) * 1.04) * uLight;
   vec3 col = base * lit * uBright;
   vec3 V = normalize(uCam - vWorld);
   vec3 dyn = vec3(0.0);
@@ -170,7 +178,7 @@ void main(){
     float cone = 1.0;
     if (uLD[i].w > -1.0) cone = smoothstep(uLD[i].w, uLD[i].w + 0.18, dot(-ld, uLD[i].xyz));
     float df = max(dot(n, ld), 0.0) * 0.8 + 0.2;
-    vec3 c = lc * att * cone * df;
+    vec3 c = lc * att * cone * df; if (uLD[i].w < -1.0) c *= mix(0.3, 1.0, ds);
     if (glossy > 0.0) c += lc * att * cone * pow(max(dot(n, normalize(ld + V)), 0.0), 28.0) * glossy * 0.9;
     dyn += c;
   }
@@ -210,7 +218,7 @@ void main(){
     col = mix(col, fogC, f * f * (3.0 - 2.0 * f));
     if (uMist > 0.0) {                                                                // damp air lying in the street: thickest at the ankles, drifting, only seen over distance
       float low = exp(-max(vWorld.y, 0.0) * 0.85) * (1.0 - exp(-max(d - 2.5, 0.0) * 0.085));
-      if (low > 0.01) { float w = vnoise3(vec3(vWorld.x * 0.22 + uTime2 * 0.10, vWorld.y * 0.6, vWorld.z * 0.22 + uTime2 * 0.06)).x; col = mix(col, uFog * 1.9 + vec3(0.060, 0.068, 0.076), low * uMist * smoothstep(0.15, 0.85, w)); }
+      if (low > 0.01) { float w = vnoise3(vec3(vWorld.x * 0.22 + uTime2 * 0.10, vWorld.y * 0.6, vWorld.z * 0.22 + uTime2 * 0.06)).x; col = mix(col, uFog * 1.7 + vec3(0.026, 0.031, 0.036), low * uMist * smoothstep(0.15, 0.85, w)); }
     }
   }
   gl_FragColor = vec4(col, uAlpha);
@@ -297,7 +305,10 @@ void main(){ vec2 u = vUV.xy; float k = vUV.z, s = vUV.w * 37.0, r = length(u), 
   else if (k < 1.5) { float w = n(vec2(atan(u.y, u.x) * 2.2 + s, s)) * 0.35 + n(u * 6.0 + s) * 0.25, e = r + w - 0.25, core = smoothstep(0.24, 0.13, e), chip = smoothstep(0.72, 0.55, e); a = max(core * 0.96, chip * 0.72); float lit = 0.75 + 0.7 * dot(u, vec2(-0.5, -0.7)) + 0.35 * n(u * 9.0 + s); c = mix(c * lit, vec3(0.012), core); }
   else if (k < 2.5) { float core = smoothstep(0.34, 0.28, r), rim = smoothstep(0.52, 0.42, r) * (1.0 - core), burn = smoothstep(1.0, 0.4, r + n(u * 3.0 + s) * 0.3); a = max(max(core, rim * 0.9), burn * 0.45); c = mix(vec3(0.03), c * (0.7 + 0.9 * smoothstep(-0.3, 0.5, dot(u, vec2(-0.6, -0.8)))) * 1.3, rim); c = mix(c, vec3(0.008), core); }
   else if (k < 3.5) { float g = n(vec2(u.x * 9.0 + s, u.y * 1.1)), e = length(vec2(u.x * (1.15 + g), u.y * (0.55 + 0.5 * g))), core = smoothstep(0.28, 0.16, length(u * vec2(1.0, 0.75))), tear = smoothstep(0.62, 0.48, e); a = max(core * 0.96, tear * 0.8); c = mix(c * (0.75 + 0.7 * g), vec3(0.015, 0.01, 0.006), core); }
-  else if (k < 4.5) { float g = max(0.0, 1.0 - r); a = g * g * (0.86 + 0.14 * n(u * 2.0 + vec2(uT * 0.12, s))) * smoothstep(0.5, 3.0, vD); add = 1.0; }
+  else if (k > 7.5) { float q = n(u * 2.3 + s) * 0.5 + n(u * 5.1 - s) * 0.3 + n(u * 11.0 + s) * 0.2; a = smoothstep(0.02, 0.32, 1.0 - r * 1.05 - (1.0 - q) * vC.a * 0.0 + (q - 0.62)); float l = 0.7 + 0.9 * smoothstep(0.35, 0.75, q + u.y * 0.15); c *= l; }                 // thick wet cloud
+  else if (k > 6.5) { float g = n(vec2(u.y * 3.0 + s, s)), wx = 0.22 + 0.5 * smoothstep(-1.0, 0.6, u.y) * (0.7 + 0.6 * g); a = smoothstep(wx, wx * 0.7, abs(u.x)) * smoothstep(1.0, 0.86, length(vec2(u.x, max(u.y, 0.0) * 1.05))) * smoothstep(-1.0, -0.8, u.y); c *= 0.75 + 0.9 * smoothstep(0.25, 0.0, length(u - vec2(-0.18, 0.35))); }      // a gob of it in flight
+  else if (k > 5.5) { float an = atan(u.y, u.x), ry = n(vec2(an * 3.1 + s, s)) * 0.55 + n(vec2(an * 9.0 - s, s * 2.0)) * 0.3, e = r - 0.34 - ry * 0.55, dr = n(u * 7.0 + s * 3.0); a = max(smoothstep(0.05, -0.03, e), smoothstep(0.78, 0.84, dr) * smoothstep(1.0, 0.6, r)); c *= 0.7 + 0.5 * n(u * 4.0 + s) + 0.5 * smoothstep(0.06, 0.0, abs(e + 0.05)) ; a *= smoothstep(1.0, 0.92, r); }      // splat on a surface
+  else if (k < 4.5) { float g = max(0.0, 1.0 - r); a = g * g * (0.86 + 0.14 * n(u * 2.0 + vec2(uT * 0.12, s))) * smoothstep(0.25, 1.2, vD); add = 1.0; }
   else { a = smoothstep(1.0, 0.0, abs(u.x)) * smoothstep(-1.0, 0.7, u.y) * smoothstep(1.0, 0.85, u.y); add = 1.0; }
   a *= vC.a; gl_FragColor = vec4(c * a, a * (1.0 - add)); }`;
 const STRIDE_B = G.STRIDE * 4;
@@ -358,6 +369,26 @@ export function createRenderer(canvas, opts = {}) {
   gl.framebufferRenderbuffer(gl.FRAMEBUFFER, gl.DEPTH_ATTACHMENT, gl.RENDERBUFFER, shDepth);
   const shadowOk = gl.checkFramebufferStatus(gl.FRAMEBUFFER) === gl.FRAMEBUFFER_COMPLETE;
   gl.bindFramebuffer(gl.FRAMEBUFFER, null); gl.activeTexture(gl.TEXTURE0);
+
+  // ---- moving shadows: characters seen from the strongest light near the camera, 34 m across (WebGL 2 only; without it they keep the soft spots under their feet)
+  const DYN = 1024; let dynTex = null, dynFb = null; const dyn = { vp: M4.ident(), dir: [0.3, 0.9, 0.3], ready: false };
+  const blank = gl.createTexture(); gl.activeTexture(gl.TEXTURE7); gl.bindTexture(gl.TEXTURE_2D, blank); gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, 1, 1, 0, gl.RGBA, gl.UNSIGNED_BYTE, new Uint8Array([255, 255, 255, 255]));
+  if (gl.texStorage2D) {
+    dynTex = gl.createTexture(); gl.bindTexture(gl.TEXTURE_2D, dynTex); gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, DYN, DYN, 0, gl.RGBA, gl.UNSIGNED_BYTE, null); for (const [a, b] of [[gl.TEXTURE_MIN_FILTER, gl.NEAREST], [gl.TEXTURE_MAG_FILTER, gl.NEAREST], [gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE], [gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE]]) gl.texParameteri(gl.TEXTURE_2D, a, b);
+    dynFb = gl.createFramebuffer(); const d = gl.createRenderbuffer(); gl.bindRenderbuffer(gl.RENDERBUFFER, d); gl.renderbufferStorage(gl.RENDERBUFFER, gl.DEPTH_COMPONENT16, DYN, DYN); gl.bindFramebuffer(gl.FRAMEBUFFER, dynFb);
+    gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, dynTex, 0); gl.framebufferRenderbuffer(gl.FRAMEBUFFER, gl.DEPTH_ATTACHMENT, gl.RENDERBUFFER, d); if (gl.checkFramebufferStatus(gl.FRAMEBUFFER) !== gl.FRAMEBUFFER_COMPLETE) dynFb = null; gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+  }
+  gl.activeTexture(gl.TEXTURE0);
+  const bindDyn = () => { gl.activeTexture(gl.TEXTURE7); gl.bindTexture(gl.TEXTURE_2D, dynTex || blank); gl.activeTexture(gl.TEXTURE0); };
+  /** Redraw the moving shadows from what was just drawn; the next frame reads them. */
+  function renderDyn() {
+    if (!dynFb || state.shadowQ < 1) { dyn.ready = false; return; }
+    const c = state.cam, cy = Math.cos(state.look.yaw), sy = Math.sin(state.look.yaw), x = c[0] - sy * 9, z = c[2] - cy * 9, k = 34 / DYN * 8, qx = Math.round(x / k) * k, qz = Math.round(z / k) * k;
+    dyn.vp = lightMatrix(dyn.dir, { x0: qx - 15, x1: qx + 15, y0: -0.5, y1: 5, z0: qz - 15, z1: qz + 15 });
+    gl.bindFramebuffer(gl.FRAMEBUFFER, dynFb); gl.viewport(0, 0, DYN, DYN); gl.clearColor(1, 1, 1, 1); gl.disable(gl.BLEND); gl.depthMask(true); gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT); gl.disable(gl.CULL_FACE);
+    models.depth(dyn.vp); gl.enable(gl.CULL_FACE); if (post) post.rebind(); else { gl.bindFramebuffer(gl.FRAMEBUFFER, null); gl.viewport(0, 0, canvas.width, canvas.height); }
+    dyn.ready = true; bindDyn(); gl.useProgram(main.p); gl.uniformMatrix4fv(U.uDynVP, false, dyn.vp); gl.uniform1f(U.uDynOn, 1); boundMesh = null; state.curTex = '';
+  }
 
   // ---- shared meshes
   const mkMesh = (data) => { const buf = gl.createBuffer(); gl.bindBuffer(gl.ARRAY_BUFFER, buf); gl.bufferData(gl.ARRAY_BUFFER, data, gl.STATIC_DRAW); return { buf, count: data.length / G.STRIDE }; };
@@ -423,14 +454,45 @@ export function createRenderer(canvas, opts = {}) {
     for (const b of map.boxes) maxY = Math.max(maxY, b.y1);
     for (const [mat, arr] of Object.entries(groups)) {
       if (!arr.length) continue;
-      const buf = gl.createBuffer(); gl.bindBuffer(gl.ARRAY_BUFFER, buf); gl.bufferData(gl.ARRAY_BUFFER, arr, gl.STATIC_DRAW);
-      wantHi(mat === 'ceil' ? 'concrete' : mat); state.groups.push({ mat, tex: mat === 'ceil' ? 'concrete' : mat, noShadow: mat === 'ceil', buf, count: arr.length / G.STRIDE, emit: mat === 'glow' ? 1 : 0 });
+      const { data, parts } = chunk(arr, map);
+      const buf = gl.createBuffer(); gl.bindBuffer(gl.ARRAY_BUFFER, buf); gl.bufferData(gl.ARRAY_BUFFER, data, gl.STATIC_DRAW);
+      wantHi(mat === 'ceil' ? 'concrete' : mat); state.groups.push({ mat, tex: mat === 'ceil' ? 'concrete' : mat, noShadow: mat === 'ceil', buf, parts, count: arr.length / G.STRIDE, emit: mat === 'glow' ? 1 : 0 });
     }
     state.theme = map.theme;
-    state.lightVP = lightMatrix(map.theme.sun, { x0: -31, x1: 31, y0: -1.5, y1: Math.max(maxY, 9) + 3, z0: -31, z1: 31 });
-    if (shadowOk) renderShadow();
+    state.maxY = Math.max(maxY, 9) + 3; state.shAt = null; if (shadowOk) moveShadow(0, 0);
   }
 
+  // The map is cut into blocks one lane wide and 14 m long, so only what is near and in front of the camera is drawn.
+  function chunk(arr, map) {
+    const T = G.STRIDE * 3, n = arr.length / T, cells = new Map(), hx = map.hx || 28, hz = map.hz || 28; if (!map.lane) return { data: arr, parts: null };
+    const id = new Int32Array(n); for (let i = 0; i < n; i++) { const o = i * T, x = (arr[o] + arr[o + 11] + arr[o + 22]) / 3, z = (arr[o + 2] + arr[o + 13] + arr[o + 24]) / 3, k = Math.max(0, Math.min(63, Math.floor((x + hx) / 14))) * 64 + Math.max(0, Math.min(63, Math.floor((z + hz) / 14))); id[i] = k; const c = cells.get(k); if (c) c.n++; else cells.set(k, { n: 1, k }); }
+    let at = 0; const parts = [...cells.values()].sort((a, b) => a.k - b.k); for (const c of parts) { c.at = c.w = at; at += c.n; Object.assign(c, { x0: 1e9, x1: -1e9, y0: 1e9, y1: -1e9, z0: 1e9, z1: -1e9, lane: map.lane.swap ? c.k & 63 : c.k >> 6 }); }
+    const data = new Float32Array(arr.length); for (let i = 0; i < n; i++) { const c = cells.get(id[i]), o = i * T; data.set(arr.subarray(o, o + T), c.w++ * T); for (let v = 0; v < 3; v++) { const q = o + v * G.STRIDE; c.x0 = Math.min(c.x0, arr[q]); c.x1 = Math.max(c.x1, arr[q]); c.y0 = Math.min(c.y0, arr[q + 1]); c.y1 = Math.max(c.y1, arr[q + 1]); c.z0 = Math.min(c.z0, arr[q + 2]); c.z1 = Math.max(c.z1, arr[q + 2]); } }
+    return { data, parts };
+  }
+  /** Draw the blocks of a group that pass `see`; neighbours in the buffer go out in one call. */
+  function drawParts(g, see) {
+    if (!g.parts) { gl.drawArrays(gl.TRIANGLES, 0, g.count); state.tris += g.count / 3; return; }
+    let a = -1, b = 0; const go = () => { if (a >= 0) { gl.drawArrays(gl.TRIANGLES, a * 3, (b - a) * 3); state.tris += b - a; } a = -1; };
+    for (const c of g.parts) { if (!see(c)) { go(); continue; } if (a < 0) a = c.at; b = c.at + c.n; }
+    go();
+  }
+  /** Which blocks the camera can see: near enough, not behind it, and not past the lane walls (they are taller than a player, so two lanes over is out of sight). */
+  function viewTest(cam, far) {
+    const cy = Math.cos(cam.yaw), sy = Math.sin(cam.yaw), cp = Math.cos(cam.pitch), sp = Math.sin(cam.pitch), f = [-sy * cp, sp, -cy * cp], m = state.mapRef, L = m.lane, hx = m.hx, hz = m.hz, ta = Math.tan(cam.fov / 2) * canvas.width / canvas.height, r = [cy, 0, -sy];
+    const lane = L && cam.y < 6.5 && !cam.orbit ? Math.floor(((L.swap ? cam.z + hz : cam.x + hx)) / 14) : -1, pl = Math.abs(cam.pitch) < 0.6 ? [f, [f[0] * ta + r[0], f[1] * ta, f[2] * ta + r[2]], [f[0] * ta - r[0], f[1] * ta, f[2] * ta - r[2]]] : [f];
+    return (c) => {
+      if (lane >= 0 && Math.abs(c.lane - lane) > 1) return false;
+      const dx = Math.max(c.x0 - cam.x, 0, cam.x - c.x1), dz = Math.max(c.z0 - cam.z, 0, cam.z - c.z1); if (dx * dx + dz * dz > far * far) return false;
+      for (const p of pl) if ((p[0] > 0 ? c.x1 - cam.x : c.x0 - cam.x) * p[0] + (p[1] > 0 ? c.y1 - cam.y : c.y0 - cam.y) * p[1] + (p[2] > 0 ? c.z1 - cam.z : c.z0 - cam.z) * p[2] < -0.1) return false;
+      return true;
+    };
+  }
+  /** The fixed shadow map covers 76 m around the camera and is redrawn when the camera has moved on 8 m. */
+  function moveShadow(x, z) {
+    const q = [Math.round(x / 8) * 8, Math.round(z / 8) * 8]; if (state.shAt && state.shAt[0] === q[0] && state.shAt[1] === q[1]) return false; state.shAt = q;
+    state.shBox = { x0: q[0] - 38, x1: q[0] + 38, y0: -1.5, y1: state.maxY, z0: q[1] - 38, z1: q[1] + 38 }; state.lightVP = lightMatrix(state.theme.sun, state.shBox); renderShadow(); return true;
+  }
   function renderShadow() {
     gl.bindFramebuffer(gl.FRAMEBUFFER, shFbo); gl.viewport(0, 0, SHADOW_SIZE, SHADOW_SIZE);
     gl.clearColor(1, 1, 1, 1); gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
@@ -441,7 +503,7 @@ export function createRenderer(canvas, opts = {}) {
       gl.bindBuffer(gl.ARRAY_BUFFER, g.buf);
       gl.enableVertexAttribArray(0); gl.vertexAttribPointer(0, 3, gl.FLOAT, false, STRIDE_B, 0);
       gl.disableVertexAttribArray(1); gl.disableVertexAttribArray(2); gl.disableVertexAttribArray(3);
-      gl.drawArrays(gl.TRIANGLES, 0, g.count);
+      const b = state.shBox; drawParts(g, (c) => c.x1 > b.x0 - 14 && c.x0 < b.x1 + 14 && c.z1 > b.z0 - 14 && c.z0 < b.z1 + 14);
     }
     gl.cullFace(gl.BACK); gl.bindFramebuffer(gl.FRAMEBUFFER, null); gl.viewport(0, 0, canvas.width, canvas.height);
   }
@@ -470,6 +532,7 @@ export function createRenderer(canvas, opts = {}) {
     gl.uniform2f(U.uFogRange, t.fogNear * (dim < 1 ? 0.7 : 1) * state.fogScale, t.fogFar * (dim < 1 ? 0.7 : 1) * state.fogScale);
     gl.uniform1f(U.uLight, t.light * dim); gl.uniform1f(U.uBright, state.bright); gl.uniform1f(U.uDark, 0.8);
     gl.uniform3fv(U.uCam, state.cam); gl.uniform1f(U.uFlash, 0);
+    gl.uniform1i(U.uDyn, 7); gl.uniformMatrix4fv(U.uDynVP, false, dyn.vp); gl.uniform1f(U.uDynOn, dyn.ready ? 1 : 0);
     gl.uniform1f(U.uMist, state.mist || 0); gl.uniform1f(U.uTime2, (state.time || 0) % 600);
     gl.uniform1f(U.uFogOn, 1); gl.uniform1f(U.uShadowOn, shadowOk ? 1 : 0); gl.uniform1f(U.uShadowTexel, 1 / SHADOW_SIZE); gl.uniform1f(U.uShadowQ, state.shadowQ);
     gl.uniform1i(U.uTex, 0); gl.uniform1i(U.uShadow, 1); gl.uniformMatrix4fv(U.uVP, false, state.vp); gl.uniformMatrix4fv(U.uLightVP, false, state.lightVP);
@@ -481,7 +544,7 @@ export function createRenderer(canvas, opts = {}) {
 
   // ---- Blender characters: same lighting, their own skinned program (client/models.js)
   let commonRev = 0; const modelRev = new Map();
-  const models = createModels({ gl, ready() { state.onModels && state.onModels(); }, setScenery(car, props, index, big, bigIndex) { setCar(car); setProps(props, index); setProps(big, bigIndex); const m = state.mapRef; if (m) { state.mapRef = null; setMap(m); boundMesh = null; state.curTex = ''; } }, program: (...a) => program(gl, ...a), FS, state, dirty() { boundMesh = null; state.curTex = ''; },
+  const models = createModels({ gl, ready() { state.onModels && state.onModels(); }, setScenery(car, props, index, big, bigIndex) { setCar(car); setProps(props, index); setProps(big, bigIndex); const m = state.mapRef; if (m) { state.mapRef = null; setMap(m); boundMesh = null; state.curTex = ''; } }, program: (...a) => program(gl, ...a), FS, SH_FS, state, dirty() { boundMesh = null; state.curTex = ''; },
     common(MU) {
       if (modelRev.get(MU) === commonRev) return; modelRev.set(MU, commonRev); common(MU, state.dim); gl.uniform1f(MU.uMicro, 0); gl.uniform1f(MU.uOutlineOn, 0); gl.uniform1f(MU.uEmit, 0); gl.uniform1f(MU.uRim, 0.22);
       gl.uniform4fv(MU['uLP[0]'], LP); gl.uniform3fv(MU['uLC[0]'], LC); gl.uniform4fv(MU['uLD[0]'], LD);
@@ -491,7 +554,7 @@ export function createRenderer(canvas, opts = {}) {
   const survivorModel = (name) => models.survivor(name);
   function survivor(name, q, tc) { const p = models.soldier(name, q, tc); gl.useProgram(main.p); return p; }
   /** Draw the queued horde (figures drawn with `batch`). */
-  function flushCrowd() { const n = models.flush(); gl.useProgram(main.p); return n; }
+  function flushCrowd() { const n = models.flush(); renderDyn(); gl.useProgram(main.p); return n; }
   function character(e, t, o) { const p = models.draw(e, t, o); if (p) gl.useProgram(main.p); return p; }
 
   // Canvas size and render size are separate: the world renders at `scale` of the canvas and client/post.js upscales it.
@@ -505,16 +568,38 @@ export function createRenderer(canvas, opts = {}) {
   function occlude() {
     if (!post || !(state.fx.ao > 0)) return;
     post.occlude({ near: NEAR, far: FAR, tan: Math.tan(state.fov / 2), aspect: canvas.width / canvas.height }, state.fx.ao);
-    gl.useProgram(main.p);
+    gl.useProgram(main.p); bindDyn();
   }
-  /** Finish the frame: bloom, edge smoothing, upscale and sharpen onto the canvas. */
-  function end() { if (post) { post.end(canvas.width, canvas.height, state.fx); gl.useProgram(main.p); } }
+  /** Finish the frame: bloom, edge smoothing, upscale and sharpen onto the canvas, then the outlines of teammates on top. lines: [{ tag, col: [r,g,b], a }] */
+  let maskT = null, maskF = null, maskW = 0, maskH = 0, edgeP = null;
+  function end(lines = []) {
+    if (post) { post.end(canvas.width, canvas.height, state.fx); gl.useProgram(main.p); }
+    if (lines.length) outlines(lines);
+  }
+  /** Each teammate's own shape is drawn flat into a small picture; whatever lies just outside it is the outline. */
+  function outlines(lines) {
+    const w = Math.max(2, canvas.width >> 1), h = Math.max(2, canvas.height >> 1);
+    if (!maskT) { maskT = gl.createTexture(); maskF = gl.createFramebuffer(); edgeP = program(gl, 'attribute vec2 aP; varying vec2 v; void main(){ v = aP * 0.5 + 0.5; gl_Position = vec4(aP, 0.0, 1.0); }', `precision highp float; varying vec2 v; uniform sampler2D uM; uniform vec2 uPx;
+void main(){ vec4 c = texture2D(uM, v), m = vec4(0.0); for (int i = 0; i < 12; i++) { float a = float(i) * 0.5236; vec4 q = texture2D(uM, v + vec2(cos(a), sin(a)) * uPx * 1.6); if (q.a > m.a) m = q; q = texture2D(uM, v + vec2(cos(a), sin(a)) * uPx * 3.4) * 0.35; if (q.a > m.a) m = q; }
+  float e = max(m.a - c.a * 1.2, 0.0), f = c.a * 0.07; gl_FragColor = vec4(m.a > 0.0 ? m.rgb / m.a : vec3(0.0), 1.0) * vec4(e + f, e + f, e + f, e + f); }`, ['aP']); }
+    gl.activeTexture(gl.TEXTURE4); gl.bindTexture(gl.TEXTURE_2D, maskT);
+    if (maskW !== w || maskH !== h) { maskW = w; maskH = h; gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, w, h, 0, gl.RGBA, gl.UNSIGNED_BYTE, null); for (const [a, b] of [[gl.TEXTURE_MIN_FILTER, gl.LINEAR], [gl.TEXTURE_MAG_FILTER, gl.LINEAR], [gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE], [gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE]]) gl.texParameteri(gl.TEXTURE_2D, a, b); gl.bindFramebuffer(gl.FRAMEBUFFER, maskF); gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, maskT, 0); }
+    gl.bindTexture(gl.TEXTURE_2D, null); gl.bindFramebuffer(gl.FRAMEBUFFER, maskF); gl.viewport(0, 0, w, h); gl.clearColor(0, 0, 0, 0); gl.clear(gl.COLOR_BUFFER_BIT); gl.disable(gl.DEPTH_TEST); gl.disable(gl.CULL_FACE); gl.disable(gl.BLEND);
+    models.flat(lines, state.vp);
+    gl.bindFramebuffer(gl.FRAMEBUFFER, null); gl.viewport(0, 0, canvas.width, canvas.height); gl.enable(gl.BLEND); gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA); gl.useProgram(edgeP.p); gl.activeTexture(gl.TEXTURE4); gl.bindTexture(gl.TEXTURE_2D, maskT); gl.uniform1i(edgeP.u.uM, 4); gl.uniform2f(edgeP.u.uPx, 1 / w, 1 / h);
+    for (let i = 1; i < 4; i++) gl.disableVertexAttribArray(i); gl.bindBuffer(gl.ARRAY_BUFFER, skyBuf); gl.enableVertexAttribArray(0); gl.vertexAttribPointer(0, 2, gl.FLOAT, false, 0, 0); gl.drawArrays(gl.TRIANGLES, 0, 3);
+    gl.disable(gl.BLEND); gl.enable(gl.DEPTH_TEST); gl.enable(gl.CULL_FACE); gl.activeTexture(gl.TEXTURE0); gl.useProgram(main.p); boundMesh = null; state.curTex = '';
+  }
 
   /** Start a frame: clear, draw sky and the static map. cam = {x,y,z,yaw,pitch,roll,fov}. */
   function begin(cam, o = {}) {
     const w = canvas.width, h = canvas.height, aspect = w / h;
     state.cam = [cam.x, cam.y, cam.z]; state.look = { yaw: cam.yaw, pitch: cam.pitch }; state.mist = o.mist || 0; state.bright = o.brightness || 1; state.fogScale = o.fogScale || 1; state.time = o.time || 0;
     state.shadowQ = o.shadowQuality === 0 ? 0 : 1; state.fov = cam.fov; state.fx = o.fx || { ao: 0, bloom: 0, sharp: 0, samples: 4 };
+    if (state.mapRef && state.theme && shadowOk) moveShadow(cam.x, cam.z);
+    { let best = null, bs = 0; for (const l of o.keyLights || []) { const d = Math.hypot(l.x - cam.x, l.z - cam.z), s = (1 - d / 16) * (l.c[0] + l.c[1]); if (d < 16 && s > bs) { bs = s; best = l; } }       // the light that throws the shadows: the nearest lamp, else the moon
+      const w = best ? norm3([(best.x - cam.x + Math.sin(cam.yaw) * 5) * 0.55, Math.max(2.4, best.y), (best.z - cam.z + Math.cos(cam.yaw) * 5) * 0.55]) : state.theme.sun, k = 0.06; dyn.dir = norm3(dyn.dir.map((v, i) => v + (w[i] - v) * k)); }
+    bindDyn();
     if (post) { try { post.begin(rw, rh, state.fx.samples || 1); } catch (e) { console.warn(e.message + '; post-processing off'); post = null; } }
     if (!post) { gl.bindFramebuffer(gl.FRAMEBUFFER, null); gl.viewport(0, 0, w, h); }
     const dim = o.weather === 'rain' ? 0.72 : 1;
@@ -550,12 +635,13 @@ export function createRenderer(canvas, opts = {}) {
     gl.uniform1f(U.uFogOn, 1); gl.uniform1f(U.uEmit, 0); gl.uniform1f(U.uAlpha, 1); gl.uniform1f(U.uUseTint, 0);
     gl.uniform1f(U.uShadowOn, shadowOk ? 1 : 0); gl.uniform1f(U.uShadowTexel, 1 / SHADOW_SIZE); gl.uniform1f(U.uShadowQ, state.shadowQ);
     setCommon(dim);
+    const see = state.mapRef && state.mapRef.lane ? viewTest(cam, state.theme.fogFar * state.fogScale + 3) : null;
     for (const g of state.groups) {
       if (g.noShadow && state.hideCeil) continue;
       const h = texQ !== 'low' && hi[g.tex || g.mat], det = h && h.d ? 1 : 0;
       if (det) { gl.activeTexture(gl.TEXTURE2); gl.bindTexture(gl.TEXTURE_2D, h.d); gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, h.c); state.curTex = ''; } else setTex(g.tex || g.mat);
       gl.uniform1f(U.uDetOn, det); gl.uniform1f(U.uEmit, g.emit); gl.uniform1f(U.uMicro, g.emit ? 0 : det ? 0.06 : (MICRO[g.mat] ?? 0.2)); gl.uniform1f(U.uSpec, g.emit ? 0 : det ? 0.5 : (SPEC[g.mat] ?? 0));
-      bindMesh(g); gl.drawArrays(gl.TRIANGLES, 0, g.count);
+      bindMesh(g); drawParts(g, see);
     }
     gl.uniform1f(U.uDetOn, 0); gl.uniform1f(U.uMicro, 0); gl.uniform1f(U.uSpec, 0); gl.uniform1f(U.uEmit, 0); resetUC();
     setTex('plain'); boundMesh = null;
@@ -641,14 +727,14 @@ export function createRenderer(canvas, opts = {}) {
   function flame(x, y, z, w, h, seed = 0, k = 1) { if (flameQ.length < 160) flameQ.push([x, y, z, w, h, seed, k]); }
   // Cards: each entry is kind, centre, half-right, half-up, colour + alpha, seed. Holes go first (they lie on walls), then everything else from far to near.
   const cardQ = []; let cardP = null, cardB = null;
-  function card(kind, p, r, u, c, seed = 0) { if (cardQ.length < 460) cardQ.push([kind, p, r, u, c, seed, 0]); }
+  function card(kind, p, r, u, c, seed = 0) { if (cardQ.length < 900) cardQ.push([kind, p, r, u, c, seed, 0]); }
   function viewBasis() { const { yaw, pitch } = state.look, cy = Math.cos(yaw), sy = Math.sin(yaw), cp = Math.cos(pitch), sp = Math.sin(pitch); return { f: [-sy * cp, sp, -cy * cp], r: [cy, 0, -sy], u: [sy * sp, cp, cy * sp] }; }
   /** Lamp seen through damp air: a soft additive glow that faces the camera. */
   function haze(x, y, z, size, col, a) { const b = viewBasis(); card(4, [x, y, z], b.r.map(v => v * size), b.u.map(v => v * size), [...col, a], (x * 0.13 + z * 0.29) % 1); }
   function flushCards() {
     if (!cardQ.length) return;
     cardP ||= program(gl, CARD_VS, CARD_FS, ['aPos', 'aUV', 'aCol']); cardB ||= gl.createBuffer(); const cam = state.cam, d = new Float32Array(cardQ.length * 66); let o = 0;
-    for (const c of cardQ) c[6] = c[0] >= 1 && c[0] <= 3 ? 1e6 : Math.hypot(c[1][0] - cam[0], c[1][1] - cam[1], c[1][2] - cam[2]);
+    for (const c of cardQ) c[6] = c[0] >= 1 && c[0] <= 3 || c[0] === 6 ? 1e6 : Math.hypot(c[1][0] - cam[0], c[1][1] - cam[1], c[1][2] - cam[2]);
     cardQ.sort((a, b) => b[6] - a[6]);
     for (const [k, p, r, u, c, s] of cardQ) for (const [a, b] of [[-1, -1], [1, -1], [1, 1], [-1, -1], [1, 1], [-1, 1]]) { d.set([p[0] + r[0] * a + u[0] * b, p[1] + r[1] * a + u[1] * b, p[2] + r[2] * a + u[2] * b, a, b, k, s, c[0], c[1], c[2], c[3]], o); o += 11; }
     cardQ.length = 0;
@@ -696,7 +782,7 @@ export function createRenderer(canvas, opts = {}) {
     gl.clear(gl.DEPTH_BUFFER_BIT);
     const proj = M4.perspective(M4.ident(), fov, canvas.width / canvas.height, 0.02, 20);
     gl.uniformMatrix4fv(U.uVP, false, proj);
-    gl.uniform1f(U.uFogOn, 0); gl.uniform1f(U.uShadowOn, 0);
+    gl.uniform1f(U.uFogOn, 0); gl.uniform1f(U.uShadowOn, 0); gl.uniform1f(U.uDynOn, 0);
     gl.uniform3fv(U.uCam, [0, 0, 0]);
     gl.uniform3fv(U.uSun, [0.35, 0.8, 0.55]);
     gl.uniform1f(U.uLight, Math.max(1.0, state.theme.light) * (state.dim < 1 ? 0.85 : 1)); gl.uniform1f(U.uDark, 0.95);   // the gun in your hands stays close to its old brightness so it reads against the darker world
@@ -704,7 +790,7 @@ export function createRenderer(canvas, opts = {}) {
   function endViewmodel() {
     state.inVM = false; gl.uniform1f(U.uRim, 0.12); uploadLights(false);
     gl.uniformMatrix4fv(U.uVP, false, state.vp); gl.uniform1f(U.uFogOn, 1); gl.uniform1f(U.uShadowOn, shadowOk ? 1 : 0);
-    gl.uniform3fv(U.uCam, state.cam); gl.uniform3fv(U.uSun, state.theme.sun); gl.uniform1f(U.uSpec, 0); setCommonLight(); resetUC();
+    gl.uniform1f(U.uDynOn, dyn.ready ? 1 : 0); gl.uniform3fv(U.uCam, state.cam); gl.uniform3fv(U.uSun, state.theme.sun); gl.uniform1f(U.uSpec, 0); setCommonLight(); resetUC();
   }
   function setCommonLight() { gl.uniform1f(U.uLight, state.theme.light * state.dim); gl.uniform1f(U.uDark, 0.8); }
 

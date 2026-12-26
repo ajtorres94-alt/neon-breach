@@ -15,18 +15,21 @@ for (const id of MAP_IDS) {
   }
   const start = nearestNode(nav, m.spawns.t0[0].x, m.spawns.t0[0].y, m.spawns.t0[0].z);
   const g = m.goal, goal = nearestNode(nav, (g.x0 + g.x1) / 2, 0, (g.z0 + g.z1) / 2);
-  const variants = m.routes.length ? m.routes[0].map(x => [x]) : [[]];
+  // every combination of barricades, and every alarm gate really holds the team up
+  let variants = [[]]; for (const pair of m.routes) variants = variants.flatMap(v => pair.map(x => [...v, x]));
   for (const v of variants) {
     const closed = new Set([...v, ...m.dyn.filter(d => d.kind === 'closet').map(d => d.id)]);
     const p = findPath(nav, start.i, goal.i, closed);
     if (!p) bad(m, `no route to the goal with ${v.join(',') || 'nothing'} closed`); else console.log(`  route with ${v.join(',') || '-'} closed: ${p.length} nodes`);
-    if (m.crescendo) {
-      const cl = new Set([...closed, m.crescendo.gate]);
-      if (findPath(nav, start.i, goal.i, cl)) bad(m, 'the goal is reachable while the crescendo gate is shut');
-      const panel = nearestNode(nav, m.crescendo.x, 0, m.crescendo.z);
-      if (!findPath(nav, start.i, panel.i, cl)) bad(m, 'the crescendo panel is not reachable with the gate shut');
-    }
+    m.crescendos.forEach((c, i) => {
+      const cl = new Set([...closed, c.gate]), panel = nearestNode(nav, c.x, 0, c.z);
+      if (findPath(nav, start.i, goal.i, cl)) bad(m, `the goal is reachable while ${c.gate} is shut`);
+      if (!findPath(nav, start.i, panel.i, cl)) bad(m, `the panel of ${c.gate} is not reachable with the gate shut`);
+      if (i && m.flow[panel.i] < m.flow[nearestNode(nav, m.crescendos[i - 1].x, 0, m.crescendos[i - 1].z).i]) bad(m, 'alarm gates out of order');
+    });
   }
+  if (m.routeLen < 520) bad(m, `the route is only ${m.routeLen.toFixed(0)} m`);
+  if (m.closets.length < 3) bad(m, 'too few rescue closets');
   if (m.finale) { const r = nearestNode(nav, m.finale.radio.x, 0, m.finale.radio.z); if (!findPath(nav, start.i, r.i)) bad(m, 'the finale radio is unreachable'); }
   // every pickup: some reachable ground node within use range
   const reachable = new Set(); { const q = [start.i]; reachable.add(start.i); while (q.length) { const i = q.pop(); for (const j of nav.nodes[i].links) if (!reachable.has(j)) { reachable.add(j); q.push(j); } } }
@@ -35,7 +38,7 @@ for (const id of MAP_IDS) {
     if (!near) bad(m, `pickup ${pk.id} (${pk.kinds ? pk.kinds.join('/') : pk.kind}) at ${pk.x.toFixed(1)},${pk.z.toFixed(1)} is out of reach`);
   }
   for (const c of m.closets) { const n = nearestNode(nav, c.out.x, 0, c.out.z); if (!n || !reachable.has(n.i)) bad(m, `closet ${c.door} opens onto an unreachable spot`); if (hitBox(m.boxes, c.x, 0.02, c.z, P.r, P.h)) bad(m, `closet ${c.door} interior is blocked`); }
-  console.log(`  ${m.pickups.length} item spots, ${m.closets.length} closet(s), ${m.dyn.length} dynamic pieces${m.crescendo ? ', crescendo' : ''}${m.finale ? ', finale' : ''}`);
+  console.log(`  ${m.pickups.length} item spots, ${m.closets.length} closet(s), ${m.dyn.length} dynamic pieces${m.crescendos.length ? ', ' + m.crescendos.length + ' alarm gate(s)' : ''}${m.finale ? ', finale' : ''}`);
 }
 console.log(problems ? `\n${problems} problem(s)` : '\nAll chapters OK');
 process.exit(problems ? 1 : 0);

@@ -3,7 +3,7 @@
 // Team 0 (CIPHER) defends z=+22, team 1 (EMBER) defends z=-22. Maps are 56x56 (x,z in [-28,28]).
 
 import { floorAt } from './physics.js';
-import { buildNav, nearestNode, addPerches } from './nav.js';
+import { buildNav, Heap, nearestNode, addPerches } from './nav.js';
 
 import { MB, W } from './mb.js';
 import { CAMPAIGN, CAMPAIGN_IDS } from './campaign.js';
@@ -373,13 +373,11 @@ function computeFlow(m) {
   const nav = m.nav, n = nav.nodes.length, flow = new Float64Array(n).fill(Infinity);
   const sx = (m.start.x0 + m.start.x1) / 2, sz = (m.start.z0 + m.start.z1) / 2;
   const s = nearestNode(nav, sx, 0, sz); if (!s) return flow;
-  const open = [[0, s.i]]; flow[s.i] = 0;
-  while (open.length) {
-    let bi = 0; for (let i = 1; i < open.length; i++) if (open[i][0] < open[bi][0]) bi = i;
-    const [d, i] = open[bi]; open[bi] = open[open.length - 1]; open.pop();
-    if (d > flow[i]) continue;
+  const open = new Heap(), done = new Uint8Array(n); open.push(s.i, 0); flow[s.i] = 0;
+  while (open.size) {
+    const i = open.pop(), d = flow[i]; if (done[i]) continue; done[i] = 1;
     const a = nav.nodes[i];
-    for (const j of a.links) { const b = nav.nodes[j], nd = d + Math.hypot(b.x - a.x, b.z - a.z); if (nd < flow[j]) { flow[j] = nd; open.push([nd, j]); } }
+    for (const j of a.links) { const b = nav.nodes[j], nd = d + Math.hypot(b.x - a.x, b.z - a.z); if (nd < flow[j]) { flow[j] = nd; open.push(j, nd); } }
   }
   return flow;
 }

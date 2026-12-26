@@ -158,7 +158,10 @@ export function onEvent(ev) {
     case 'usecancel': return true;
     case 'biled': if (ev.id === myId) { OB.bileT = t; audio.play('bile'); } return true;
     case 'vomit': { const e = ent(ev.i); OB.vomits.push({ x: ev.x, y: ev.y, z: ev.z, a: ev.a, t }); audio.play('bloater', e ? sp(e.rx, e.ry, e.rz, 1.2) : {}); return true; }
-    case 'pop': C.spark([ev.x, ev.y, ev.z], 30, [0.6, 0.62, 0.2], 6); audio.play('pop', sp(ev.x, ev.y, ev.z, 1.3)); OB.vomits.push({ x: ev.x, y: ev.y - 1, z: ev.z, a: 0, t, burst: 1 }); return true;
+    case 'pop': {                                                          // nothing is left of him but what flies
+      C.gore.burst(ev.x, ev.y + 0.1, ev.z, t); audio.play('pop', sp(ev.x, ev.y, ev.z, 1.5)); for (let i = OB.corpses.length - 1; i >= 0; i--) { const c = OB.corpses[i]; if (c.k === 'bloater' && Math.hypot(c.x - ev.x, c.z - ev.z) < 1.5) OB.corpses.splice(i, 1); }
+      const d = Math.hypot(ev.x - s.body.x, ev.z - s.body.z); if (d < 11) s.shake = Math.min(1, s.shake + 0.75 * (1 - d / 11)); return true;
+    }
     case 'spit': { const e = ent(ev.i); audio.play('spitter', e ? sp(e.rx, e.ry, e.rz, 1.2) : {}); return true; }
     case 'acid': audio.play('acid', sp(ev.x, ev.y, ev.z, 1)); return true;
     case 'windup': case 'rock': { const e = ent(ev.i); if (ev.e === 'rock') audio.play('throw', e ? sp(e.rx, e.ry, e.rz, 1.5) : {}); return true; }
@@ -260,6 +263,11 @@ export function extraLights(cam, t) {
 function entFromPlayer(p, t) {
   return { id: p.id, k: KIND_IDS[p.o.cl] || 'lurker', rx: p.rx, ry: p.ry, rz: p.rz, ra: p.ra, st: p.o.ch ? (p.o.ch === 1 ? 12 : 11) : p.o.pv ? 5 : p.o.li ? 10 : (p.speed > 1 ? 1 : 0), walk: p.walk, speed: p.speed, seed: (p.id * 0.37) % 1, atk: OB.lastAtk.get(p.id) || -9 };
 }
+/** A faint yellow glow in front of each pair of eyes that is turned towards you. */
+function eyes(R, p, e, cam, d) {
+  if (!p || !p.head || d > 34 || !p.look) return; const f = p.look, h = p.head, v = [cam.x - h[0], cam.y - h[1], cam.z - h[2]], l = Math.hypot(...v) || 1, k = (v[0] * f[0] + v[1] * f[1] + v[2] * f[2]) / l; if (k < 0.15) return;
+  const r = 0.028 + d * 0.0026, a = Math.min(1, (k - 0.15) * 1.8) * (e.k === 'weeper' && e.st === 6 ? 0.14 : 0.42) * Math.min(1, 0.35 + d / 10); for (const c of p.eyes) R.haze(c[0] + v[0] / l * 0.05, c[1] + v[1] / l * 0.05, c[2] + v[2] / l * 0.05, r, [1.0, 0.56, 0.03], a);
+}
 export function drawWorld(R, t, cam) {
   const s = S(), map = C.game.map, fx = -Math.sin(cam.yaw), fz = -Math.cos(cam.yaw), heat = s.team === 0 && s.alive && s.adsT > 0.6 && !!weapon(s.cur).thermal; let shown = 0;
   R.style({ outline: 0.004, rim: 0.3 });
@@ -270,7 +278,7 @@ export function drawWorld(R, t, cam) {
     if (t > e.visAt) { e.visAt = t + 0.12 + e.seed * 0.1; e.vis = d < 7 || seen(cam, e, d); if (e.vis) e.visT = t; }                                              // the ones behind walls cost nothing
     if (!e.vis && t - (e.visT || 0) > 0.35) continue;
     e.atk = OB.lastAtk.get(e.id) || -9;
-    drawInfected(R, e, t, { batch: true, heat }); shown++;
+    eyes(R, drawInfected(R, e, t, { batch: true, heat }), e, cam, d); shown++;
   }
   for (const p of s.players.values()) {
     if (p.team !== 1 || !p.o || p.id === C.game.myId) continue;
@@ -279,7 +287,7 @@ export function drawWorld(R, t, cam) {
     if (ghost && s.team !== 1) continue;
     drawInfected(R, entFromPlayer(p, t), t, { ghost });
   }
-  if (window.__obShow) for (const e of window.__obShow) { if (e.corpse) drawCorpse(R, { ...e, t0: t - (e.age || 3) }, t); else drawInfected(R, { walk: t * 1.5, speed: e.st === 1 ? 5 : 0, ...e, atk: e.atk != null ? t - e.atk : -9 }, t, { ghost: e.ghost, batch: true, heat }); }   // test hook: a lineup
+  if (window.__obShow) for (const e of window.__obShow) { if (e.corpse) drawCorpse(R, { ...e, t0: t - (e.age || 3) }, t); else e.hd = drawInfected(R, { walk: t * 1.5, speed: e.st === 1 ? 5 : 0, ...e, atk: e.atk != null ? t - e.atk : -9 }, t, { ghost: e.ghost, batch: true, heat }); if (!e.corpse) eyes(R, e.hd, e, cam, Math.hypot(e.rx - cam.x, e.rz - cam.z)); }   // test hook: a lineup
   R.style({ outline: 0, rim: 0.2 });
   for (const c of OB.corpses) if (Math.hypot(c.x - cam.x, c.z - cam.z) < 50 && ((c.x - cam.x) * fx + (c.z - cam.z) * fz) > -3) drawCorpse(R, c, t);
   OB.shown = shown; OB.calls = R.flushCrowd();
@@ -293,7 +301,7 @@ export function drawWorld(R, t, cam) {
   // closed dynamic pieces, the alarm panel, the radio
   if (map && map.dyn) for (const d of map.dyn) { if (d.kind === 'safedoor') { const q = map.safe.find(x => x.id === d.id), z = map[q.zone], b = d.box, ax = b.x1 - b.x0 > b.z1 - b.z0; drawDyn(R, { ...d, open: OB.doorK.get(d.id) ?? 0, locked: ((OB.st || {}).lk || '').split(',').includes(d.id), into: Math.sign(ax ? (z.z0 + z.z1) / 2 - q.z : (z.x0 + z.x1) / 2 - q.x) || 1 }, t); } else if (map.boxes.includes(d.box)) drawDyn(R, d, t); }
   const st = OB.st || {};
-  if (map && map.crescendo) drawPanel(R, map.crescendo, 'panel', st.cr > 0 ? st.cr : 0, t);
+  if (map && map.crescendos) map.crescendos.forEach((c, i) => { if (Math.hypot(c.x - cam.x, c.z - cam.z) < 50) drawPanel(R, c, 'panel', i < (st.cn || 0) ? 2 : i > (st.cn || 0) ? 0 : st.cr > 0 ? st.cr : 0, t); });
   if (map && map.finale) drawPanel(R, map.finale.radio, 'radio', st.fn > 0 ? 1 : 0, t);
   R.style();
 }
@@ -302,6 +310,17 @@ function seen(cam, e, d) {
   const h = e.k === 'brute' ? 2.4 : e.k === 'crawler' ? 0.5 : 1.7, px = -(e.rz - cam.z) / d * 0.45, pz = (e.rx - cam.x) / d * 0.45;
   for (const [x, y, z] of [[0, h, 0], [px, h * 0.7, pz], [-px, h * 0.7, -pz], [0, 0.3, 0]]) { const v = [e.rx + x - cam.x, e.ry + y - cam.y, e.rz + z - cam.z], l = Math.hypot(...v); if (!raycast(C.game.map.boxes, [cam.x, cam.y, cam.z], [v[0] / l, v[1] / l, v[2] / l], l)) return true; }
   return false;
+}
+/** Outlines that follow the body: your team (blue, red when they need help, white when the next fall kills them) or, for the infected, the survivors. Faint in the open, clear through walls. */
+export function outlines(t) {
+  const s = S(), out = []; if (s.team !== 0 && s.team !== 1) return out;
+  for (const p of s.players.values()) {
+    if (p.id === C.game.myId || !p.o || p.team !== 0 || !(p.al || p.o.st === ST.DOWN) || p.o.st === ST.DEAD) continue;
+    const need = p.o.st === ST.DOWN || p.o.st === ST.PINNED, col = s.team === 1 ? (p.o.st === ST.DOWN ? [1, 0.8, 0.2] : [1, 0.25, 0.18]) : need ? [1, 0.28, 0.24] : p.o.bw ? [0.92, 0.92, 0.92] : [0.42, 0.85, 1];
+    if (t > (p.losAt || 0)) { p.losAt = t + 0.15; p.los = C.los(p.rx, p.ry + 1.2, p.rz); }
+    out.push({ tag: p.id, col, a: need ? 0.75 + 0.25 * Math.sin(t * 7) : s.team === 1 ? 0.9 : p.los ? clamp(Math.hypot(p.rx - s.body.x, p.rz - s.body.z) / 22, 0.1, 0.4) : 0.95 });
+  }
+  return out;
 }
 export function drawTransparent(R, t, cam) {
   const s = S();
@@ -331,7 +350,7 @@ export function drawTransparent(R, t, cam) {
   for (let i = OB.vomits.length - 1; i >= 0; i--) {
     const v = OB.vomits[i], age = t - v.t; if (age > 1.2) { OB.vomits.splice(i, 1); continue; }
     const fx = -Math.sin(v.a), fz = -Math.cos(v.a);
-    for (let k = 0; k < 7; k++) { const d = v.burst ? 0 : (k + 1) * 0.7 * Math.min(1, age * 3), sp = v.burst ? 1 + age * 4 : 0.2 + k * 0.08; R.sphere(v.x + fx * d, v.y + 1.4 - d * 0.18 - age * 0.6, v.z + fz * d, sp, sp * 0.6, sp, [0.55, 0.62, 0.15], 0.25, 0.55 * (1 - age / 1.2)); }
+    if (age < 0.55 && t > (v.next || 0)) { v.next = t + 0.03; C.gore.stream(v.x, v.y + 1.45, v.z, v.a, t); }
   }
   // Weeper rage glow
   for (const e of OB.ents.values()) if (e.k === 'weeper' && e.st === 6 && e.rage > 1) R.sphere(e.rx, e.ry + 0.7, e.rz, 0.9, 0.8, 0.9, [1, 0.25, 0.3], 1, e.rage / 9 * 0.25);
@@ -371,7 +390,7 @@ export function drawHud(h, W, H, t) {
     for (let i = 0; i < 9; i++) { const bx = ((i * 197) % 100) / 100 * W, by = ((i * 389) % 100) / 100 * H, r = 40 + (i * 53) % 90; h.beginPath(); h.ellipse(bx, by + Math.sin(t + i) * 6, r, r * 0.7, i, 0, 7); h.fill(); }
   }
   if (o.st === ST.DOWN) { const g = h.createRadialGradient(cx, cy, H * 0.2, cx, cy, H * 0.8); g.addColorStop(0, 'rgba(120,0,0,0.1)'); g.addColorStop(1, 'rgba(120,0,0,0.55)'); h.fillStyle = g; h.fillRect(0, 0, W, H); }
-  if (s.team === 0 && o.dn >= SURV.downsToDie && o.st === ST.OK) { h.fillStyle = 'rgba(0,0,0,0.16)'; h.fillRect(0, 0, W, H); }   // black and white
+  if (s.team === 0 && o.bw && o.st === ST.OK) { h.fillStyle = 'rgba(0,0,0,0.16)'; h.fillRect(0, 0, W, H); }   // black and white
   // revive / heal progress ring
   if (o.u != null) {
     h.lineWidth = 7; h.strokeStyle = 'rgba(0,0,0,0.5)'; h.beginPath(); h.arc(cx, cy + 70, 30, 0, 7); h.stroke();
@@ -385,18 +404,14 @@ export function drawHud(h, W, H, t) {
   for (const p of s.players.values()) {
     if (p.id === C.game.myId || !p.o) continue;
     if (s.team === 0 && p.team === 0 && (p.al || p.o.st === ST.DOWN)) {
-      const pp = C.project(p.rx, p.ry + 1.0, p.rz); if (!pp) continue;
-      const need = p.o.st === ST.DOWN || p.o.st === ST.PINNED, col = need ? '#ff5050' : p.o.dn >= SURV.downsToDie ? '#e8e8e8' : '#7fe0ff';
-      const behind = !C.los(p.rx, p.ry + 1.2, p.rz);
-      if (!behind && !need) continue;
-      h.globalAlpha = need ? 0.95 : 0.7; h.strokeStyle = col; h.lineWidth = 2.5;
-      h.beginPath(); h.ellipse(pp.x, pp.y, 11, 22, 0, 0, 7); h.stroke();
+      const need = p.o.st === ST.DOWN || p.o.st === ST.PINNED; if (!need) continue;
+      const pp = C.project(p.rx, p.ry + 1.0, p.rz); if (!pp) continue; const col = '#ff5050'; h.globalAlpha = 0.95;
       if (need) { h.font = '800 11px system-ui'; h.textAlign = 'center'; h.fillStyle = col; h.fillText(p.o.st === ST.DOWN ? 'HELP!' : 'PINNED!', pp.x, pp.y - 30); }
       h.globalAlpha = 1;
     }
     if (s.team === 1 && p.team === 0 && p.al) {
       const pp = C.project(p.rx, p.ry + 1.0, p.rz); if (!pp) continue;
-      h.globalAlpha = 0.85; h.strokeStyle = p.o.st === ST.DOWN ? '#ffd23f' : '#ff4a3a'; h.lineWidth = 2.5; h.beginPath(); h.ellipse(pp.x, pp.y, 11, 22, 0, 0, 7); h.stroke();
+      h.globalAlpha = 0.85;
       const dn = p.o.st === ST.DOWN, v = clamp(dn ? p.o.dh / SURV.downHp : (p.hp + (p.o.tp || 0)) / 100, 0, 1), hot = S().hitOn === p.id && t - (S().hitMark || -9) < 0.25;                        // their health, so you can see what your hits do
       h.fillStyle = 'rgba(0,0,0,0.65)'; h.fillRect(pp.x - 23, pp.y - 38, 46, 7); h.fillStyle = hot ? '#fff' : dn ? '#ff4040' : v > 0.39 ? '#4cd964' : v > 0.24 ? '#ffb020' : '#ff4040'; h.fillRect(pp.x - 22, pp.y - 37, 44 * v, 5);
       h.globalAlpha = 1;
@@ -459,7 +474,7 @@ function usePrompt() {
   if (s.team !== 0 || !s.alive || o.st !== ST.OK || o.u != null) return '';
   const key = (a) => '[' + (settings.keys[a] || '?').replace(/^Key/, '').replace(/^Digit/, '') + ']';
   for (const p of s.players.values()) if (p.id !== C.game.myId && p.o && p.o.st === ST.DOWN && Math.hypot(p.rx - b.x, p.rz - b.z) < SURV.useRange) return `${key('use')} HOLD TO REVIVE ${p.name.toUpperCase()}`;
-  if (map.crescendo && (OB.st || {}).cr === 0 && Math.hypot(map.crescendo.x - b.x, map.crescendo.z - b.z) < 2.4) return `${key('use')} ${map.crescendo.label} (THIS WILL BE LOUD)`;
+  { const st = OB.st || {}, c = map.crescendos && map.crescendos[st.cn || 0]; if (c && st.cr === 0 && Math.hypot(c.x - b.x, c.z - b.z) < 2.4) return `${key('use')} ${c.label} (THIS WILL BE LOUD)`; }
   if (map.finale && (OB.st || {}).fn === 0 && Math.hypot(map.finale.radio.x - b.x, map.finale.radio.z - b.z) < 2.4) return `${key('use')} ${map.finale.label}`;
   { const fx0 = -Math.sin(s.yaw), fz0 = -Math.cos(s.yaw);
     for (const d of map.safe || []) {
@@ -511,7 +526,7 @@ export function updateHUD(t) {
   // team panel
   const rows = [...s.players.values()].filter(p => p.team === 0 && p.o).sort((a, b) => a.id - b.id).map(p => {
     const o2 = p.o, hp = Math.max(0, p.hp), tmp = o2.tp || 0, down = o2.st === ST.DOWN, dead = o2.st === ST.DEAD, closet = o2.st === ST.CLOSET;
-    const bw = o2.dn >= SURV.downsToDie && !down;
+    const bw = o2.bw && !down;
     const hv = down ? o2.dh / SURV.downHp * 100 : hp, col = down ? '#ff4040' : hv > 39 ? '#4cd964' : hv > 24 ? '#ffb020' : '#ff4040';
     const badge = dead ? 'DEAD' : closet ? 'CLOSET' : down ? 'DOWN' : o2.st === ST.PINNED ? 'PINNED' : bw ? 'B&W' : '';
     const items = `${o2.it && o2.it.includes('k') ? '<i class="it kit"></i>' : ''}${o2.it && o2.it.includes('p') ? '<i class="it pil"></i>' : ''}${o2.it && /[pmb]$/.test(o2.it) ? '<i class="it thr"></i>' : ''}`;
@@ -529,7 +544,7 @@ export function updateHUD(t) {
   if (s.team === 0) {
     if (o.st === ST.DOWN) stx = `INCAPACITATED · ${o.dh}<small>Teammates can revive you. You can still shoot your pistol.</small>`;
     else if (o.st === ST.PINNED) stx = 'PINNED<small>You can\'t move or shoot. A teammate has to shove or shoot it off.</small>';
-    else if (o.st === ST.DEAD) stx = 'YOU DIED<small>You will wait in a rescue closet further along the route.</small>';
+    else if (o.st === ST.DEAD) stx = 'YOU DIED<small>You will come back in a rescue closet further on. Your team has to open its door.</small>';
     else if (o.st === ST.CLOSET) stx = 'RESCUE CLOSET<small>Wait for your team to open the door.</small>';
   }
   if (s.team === 1 && s.alive && o.bd && !(OB.chapterMsg && t - OB.chapterMsg.t < 8)) {

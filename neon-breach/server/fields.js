@@ -21,7 +21,7 @@ class Heap {
 }
 
 /** sources: [[nodeIndex, startCost], ...]; closed: Set of closed dynamic-box ids. Returns Float64Array of distances. */
-export function buildField(nav, sources, closed, maxDist = 400) {
+export function buildField(nav, sources, closed, maxDist = 130) {
   const n = nav.nodes.length, d = new Float64Array(n).fill(Infinity), h = new Heap();
   // walk the links backwards: d[i] is the distance FROM node i TO the nearest source (links are one-way where there is a drop)
   if (!nav.rev) { nav.rev = nav.nodes.map(() => []); for (const a of nav.nodes) for (const j of a.links) nav.rev[j].push(a.i); nav.revC = nav.nodes.map(() => []); for (const a of nav.nodes) for (const c of a.cl || []) nav.revC[c.j].push([a.i, c.cost]); }

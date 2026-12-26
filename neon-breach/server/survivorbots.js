@@ -62,7 +62,7 @@ function advanceGoal(ob, p) {
   // finale before the rescue arrives: hold near the radio
   if (ob.fin && ob.fin.started && !ob.fin.rescue) { const r = m.finale.radio; return { x: r.x, y: r.y, z: r.z, key: 'radio' }; }
   if (ob.cresc && !ob.cresc.opened) {                           // the route is shut until the gate opens: head for the panel and hold there
-    const cr = m.crescendo, humans = ob.survivorsUp().filter(q => !q.bot);
+    const cr = ob.crescNow, humans = ob.survivorsUp().filter(q => !q.bot);
     return { x: cr.x, y: 0, z: cr.z, key: 'panel', panel: !ob.cresc.started && !humans.length };
   }
   if (ob.fin && !ob.fin.started) {

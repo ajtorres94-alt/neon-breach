@@ -3,8 +3,9 @@ import { createRenderer, MATERIALS } from './gl.js';
 import { getMap } from '/shared/maps.js';
 import { GUNS, drawGun } from './guns.js';
 import * as G from './geom.js';
+import { createGore } from './gore.js';
 import { createImpacts } from './impacts.js';
-import { drawGunHands } from './hands.js';
+import { drawGunHands, bendWrist } from './hands.js';
 import { preloadGuns, sleeveMesh, SLEEVE } from './gunmodels.js';
 import { drawSoldier } from './avatar.js';
 import { drawItem } from './items.js';
@@ -96,7 +97,7 @@ export function initGame() {
   R.onModels(() => { portraitCache = null; game.emit('portraits'); });
   preloadGuns(); R.models.preload();                                                         // Blender characters stream in while the menu is up
   bindCanvas(canvas); buildWheel(); S.models = () => R.models.info; S.rinfo = () => R.post;
-  OB.init({ R, S, game, send, spark: (...a) => spark(...a), toast: (...a) => toast(...a), banner: (...a) => banner(...a), spatial: (...a) => spatial(...a),
+  OB.init({ R, S, game, send, get gore() { return GORE; }, spark: (...a) => spark(...a), toast: (...a) => toast(...a), banner: (...a) => banner(...a), spatial: (...a) => spatial(...a),
     project: (x, y, z) => { const p = R.project(x, y, z); return p ? { x: p.x * S.W / canvas.width, y: p.y * S.H / canvas.height } : null; },
     los: (x, y, z) => { const e = eyePos(), d = [x - e[0], y - e[1], z - e[2]], L = Math.hypot(d[0], d[1], d[2]); return !raycast(game.map.boxes, e, [d[0] / L, d[1] / L, d[2] / L], L - 0.3); } });
   window.addEventListener('resize', resizeAll);
@@ -162,7 +163,7 @@ function resetStreaks() { clearBarriers(); S.units = []; S.uSm.clear(); S.fx = {
 function resetSession() {
   resetStreaks();
   S.players.clear(); game.roster.clear(); game.room = null; game.code = ''; game.myId = 0;
-  S.alive = false; S.phase = 'lobby'; S.flags = null; S.tokens = []; S.minesWorld = []; S.pj = []; S.lz = []; S.tracers = []; IMPACT.clear(); S.sparks = []; S.booms = [];
+  S.alive = false; S.phase = 'lobby'; S.flags = null; S.tokens = []; S.minesWorld = []; S.pj = []; S.lz = []; S.tracers = []; IMPACT.clear(); GORE.clear(); S.sparks = []; S.booms = [];
   $('h-feed').innerHTML = ''; audio.setRain(false); releaseLock();
 }
 
@@ -352,7 +353,7 @@ function onEvent(ev) {
     case 'boom': {
       const sc = (ev.r || 4.5) / 4.5;
       S.booms.push({ x: ev.x, y: ev.y, z: ev.z, t, life: 0.65, sc });
-      spark([ev.x, ev.y, ev.z], Math.round(26 * sc), [1, 0.6, 0.2], 9 * sc);
+      GORE.explosion(ev.x, ev.y, ev.z, sc, t); spark([ev.x, ev.y, ev.z], Math.round(26 * sc), [1, 0.6, 0.2], 9 * sc);
       const sp = spatial(ev.x, ev.y, ev.z, 1); audio.play('boom', sp);
       if (Math.hypot(ev.x - S.body.x, ev.z - S.body.z) < 12) S.shake = Math.min(1, S.shake + 0.8);
       break;
@@ -453,6 +454,7 @@ function onFlagEvent(ev) {
 
 // ------------------------------------------------------------------ effects
 const IMPACT = createImpacts(); window.__impacts = IMPACT;
+const GORE = createGore(() => (game.map ? game.map.boxes : [])); window.__gore = GORE;
 function spark(p, n, col, speed) {
   if (!settings.gfx.particles) n = Math.ceil(n / 3);
   for (let i = 0; i < n; i++) {
@@ -863,8 +865,8 @@ function drawViewmodel(t, cam) {
   const glove = [0.2, 0.18, 0.15], gloveDk = glove.map(c => c * 0.55);
   const d1 = rl ? rl.h1 : [0, 0, 0], d2 = rl ? rl.h2 : [0, 0, 0];
   const { w1, w2, a1, a2 } = drawGunHands(R, gun, { M: gm, P, skin, glove, d1, d2 });
-  const sleeve = (w, u, dx, dz) => {                                    // a creased sleeve from just behind the wrist towards the elbow; it leaves the wrist the way the forearm does
-    const e = [w[0] + dx, w[1] - 0.3, w[2] + dz], s = [w[0] + u[0] * 0.012, w[1] + u[1] * 0.012, w[2] + u[2] * 0.012], d = [e[0] - s[0], e[1] - s[1], e[2] - s[2]], l = Math.hypot(...d), k = SLEEVE / 2 / l;
+  const sleeve = (w, u, dx) => {                                    // a creased sleeve from just behind the wrist towards the elbow; it leaves the wrist the way the forearm does
+    R.texture('gloveS'); const { p: s, d } = bendWrist(R, w, u, [w[0] + dx[0], w[1] + dx[1], w[2] + dx[2]], glove.map(c => c * 0.8)), k = SLEEVE / 2 - 0.022;
     const cr = Array.from(G.alignY(new Float32Array(9), d[0], d[1], d[2])); R.texture('fabric', 1); R.drawBaked(sleeveMesh(R, op.suit), s[0] + d[0] * k, s[1] + d[1] * k, s[2] + d[2] * k, cr, 0.04, 0, 1); R.texture('plain');
   };
   const arm = (w, dx, dz) => {                                         // forearm: dark glove cuff, then the sleeve running back towards the elbow
@@ -872,7 +874,7 @@ function drawViewmodel(t, cam) {
     R.texture('plain'); R.tube(w[0], w[1], w[2], c[0], c[1], c[2], 0.03, 0.034, gloveDk, 0.1);
     R.texture('fabric', 2); R.tube(c[0] - ux * 0.005, c[1] - uy * 0.005, c[2] - uz * 0.005, w[0] + dx, w[1] - 0.3, w[2] + dz, 0.036, 0.05, op.suit, 0.05); R.texture('plain');
   };
-  if (a1) { sleeve(w1, a1, 0.1, 0.5); sleeve(w2, a2, w2[0] < w1[0] - 0.06 ? -0.2 : -0.06, 0.45); }
+  if (a1) { sleeve(w1, a1, [0.09, -0.24, 0.5]); sleeve(w2, a2, pst ? [-0.15, -0.24, 0.48] : [-0.17, -0.34, 0.42]); }
   else { arm(w1, 0.1, 0.5); arm(w2, w2[0] < w1[0] - 0.06 ? -0.2 : 0.12, 0.45); }
   if (t < S.flash) {
     R.transparent(true);
@@ -1075,11 +1077,9 @@ function drawTransparent(t, cam) {
   for (let i = S.booms.length - 1; i >= 0; i--) {
     const b = S.booms[i], k = (t - b.t) / b.life;
     if (k > 1) { S.booms.splice(i, 1); continue; }
-    const s = (1 + k * 8) * (b.sc || 1), a = (1 - k) * 0.7;
-    R.sphere(b.x, b.y, b.z, s / 2, s / 2 * (0.8 + k * 0.3), s / 2, [1, 0.5, 0.12], 1, a * 0.6);
-    R.sphere(b.x, b.y - s * 0.05, b.z, s * 0.3, s * 0.3, s * 0.3, [1, 0.9, 0.5], 1, a);
-    R.sphere(b.x, b.y + s * 0.25 * k, b.z, s * 0.55, s * 0.4, s * 0.55, [0.2, 0.18, 0.16], 0, a * 0.35 * k);
+    // the fireball itself is client/gore.js; this entry lights the street
   }
+  GORE.draw(R, window.__gt || t, (game.map.theme && game.map.theme.light) || 0.6);
   IMPACT.draw(R, t, (game.map.theme && game.map.theme.light) || 0.8, S.body.grounded ? S.body.y : 0);
   if (settings.gfx.mist && S.lights) drawBeams(R, S.lights, cam, t, 1);
   // sparks
@@ -1118,7 +1118,7 @@ function render(t, dt) {
   S.cam = cam;
   if (window.__cam) Object.assign(cam, window.__cam);                                                                                     // test hook: free camera
   if (window.__tp) { cam.x += Math.sin(cam.yaw) * window.__tp; cam.z += Math.cos(cam.yaw) * window.__tp; cam.y += 0.7; }     // test hook: pull the camera back
-  R.begin(cam, { brightness: settings.gfx.brightness, weather: S.weather, fogScale: settings.gfx.fogScale, time: t, shadowQuality: settings.gfx.quality === 'low' ? 0 : 1, mist: settings.gfx.mist && settings.gfx.quality !== 'low' && OB.active() ? (game.map.theme.mist ?? 0.75) : 0, fx: postFx() });
+  R.begin(cam, { brightness: settings.gfx.brightness, weather: S.weather, fogScale: settings.gfx.fogScale, time: t, shadowQuality: settings.gfx.quality === 'low' ? 0 : 1, mist: settings.gfx.mist && settings.gfx.quality !== 'low' && OB.active() ? (game.map.theme.mist ?? 0.75) : 0, fx: postFx(), keyLights: game.view === 'match' && S.lights ? S.lights.list : null });
   if (game.view === 'match' && S.lights) {
     const ex = [];
     if (t < S.flash) { const f = dirFromAngles(S.yaw, S.pitch); ex.push({ x: cam.x + f[0] * 0.9, y: cam.y + f[1] * 0.9 - 0.1, z: cam.z + f[2] * 0.9, r: 9, c: [1.5, 1.1, 0.6] }); }
@@ -1131,8 +1131,9 @@ function render(t, dt) {
     R.style({ outline: 0, rim: 0.25 });                            // cartoon outline + rim light on characters
     for (const pl of S.players.values()) {
       if (pl.id === game.myId || cam.killcam === pl.id) continue;
-      drawPlayer(pl, t, cam);
+      R.models.tag = pl.id; drawPlayer(pl, t, cam);
     }
+    R.models.tag = null;
     R.style({ outline: 0.0045, rim: 0.35 });
     drawWorldObjects(t, cam);
     R.style();
@@ -1140,7 +1141,7 @@ function render(t, dt) {
   R.occlude();
   drawTransparent(t, cam);
   drawViewmodel(t, cam);
-  R.end();
+  R.end(game.view === 'match' && OB.active() ? OB.outlines(t) : []);
   if (S.wantShot) { S.wantShot = false; try { game.shotURL = canvas.toDataURL('image/png'); game.emit('shot'); } catch { /* ignore */ } }
 }
 
@@ -1315,18 +1316,18 @@ function drawNametags(t) {
 let miniStatic = null;
 function buildMini() {
   if (!game.map) return;
-  const scale = 5, size = 60 * scale;
-  const c = document.createElement('canvas'); c.width = c.height = size; const g = c.getContext('2d');
-  g.fillStyle = '#10151c'; g.fillRect(0, 0, size, size);
+  const scale = 5, ox = (game.map.hx || 28) + 2, oz = (game.map.hz || 28) + 2;
+  const c = document.createElement('canvas'); c.width = ox * 2 * scale; c.height = oz * 2 * scale; const g = c.getContext('2d');
+  g.fillStyle = '#10151c'; g.fillRect(0, 0, c.width, c.height);
   const boxes = game.map.boxes.filter(b => !b.roof && b.y0 < 7).sort((a, b) => a.y1 - b.y1);
   for (const b of boxes) {
     const h = b.y1; if (h <= 0.01 && b.y0 < 0) { continue; }
     const v = Math.round(clamp(40 + h * 22, 40, 150));
     g.fillStyle = h < 0.7 ? `rgb(${v + 10},${v + 14},${v + 20})` : `rgb(${v},${v + 8},${v + 22})`;
-    g.fillRect((b.x0 + 30) * scale, (b.z0 + 30) * scale, (b.x1 - b.x0) * scale, (b.z1 - b.z0) * scale);
-    if (h > 1.4) { g.strokeStyle = 'rgba(160,190,230,0.55)'; g.lineWidth = 1; g.strokeRect((b.x0 + 30) * scale + 0.5, (b.z0 + 30) * scale + 0.5, (b.x1 - b.x0) * scale - 1, (b.z1 - b.z0) * scale - 1); }
+    g.fillRect((b.x0 + ox) * scale, (b.z0 + oz) * scale, (b.x1 - b.x0) * scale, (b.z1 - b.z0) * scale);
+    if (h > 1.4) { g.strokeStyle = 'rgba(160,190,230,0.55)'; g.lineWidth = 1; g.strokeRect((b.x0 + ox) * scale + 0.5, (b.z0 + oz) * scale + 0.5, (b.x1 - b.x0) * scale - 1, (b.z1 - b.z0) * scale - 1); }
   }
-  miniStatic = { c, scale };
+  miniStatic = { c, scale, ox, oz };
 }
 
 function drawMini(t) {
@@ -1341,7 +1342,7 @@ function drawMini(t) {
   if (rotate) mctx.rotate(S.yaw);
   mctx.translate(-b.x * ppu, -b.z * ppu);
   const k = ppu / sc;
-  mctx.drawImage(miniStatic.c, -30 * ppu, -30 * ppu, 60 * sc * k, 60 * sc * k);
+  mctx.drawImage(miniStatic.c, -miniStatic.ox * ppu, -miniStatic.oz * ppu, miniStatic.c.width * k, miniStatic.c.height * k);
   const dot = (x, z, r, col) => { mctx.fillStyle = col; mctx.beginPath(); mctx.arc(x * ppu, z * ppu, r, 0, 7); mctx.fill(); };
   // objectives
   const mp = game.map;

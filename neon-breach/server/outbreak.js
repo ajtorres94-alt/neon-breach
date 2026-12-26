@@ -37,7 +37,7 @@ export class Outbreak {
     this.field = null; this.fieldAt = 0; this.lureField = null; this.teamFlow = null;
     this.state = 'play';                 // play | done | wipe
     this.endAt = 0; this.endTimer = 0;
-    this.cresc = base.crescendo ? { started: false, openAt: 0 } : null;
+    this.crN = 0; this.cresc = base.crescendos.length ? { started: false, openAt: 0 } : null;            // the alarm gates, one after the other
     this.fin = base.finale ? { started: false, rescue: false } : null;
     this.closetUsed = new Set();
     this.half = room.vsHalf || 1;
@@ -53,6 +53,7 @@ export class Outbreak {
     return { closed, items, boss: null };
   }
 
+  get crescNow() { return this.base.crescendos[this.crN]; }
   setDyn(id, close) {
     const d = this.base.dyn.find(x => x.id === id); if (!d) return;
     const has = this.map.boxes.includes(d.box);
@@ -151,7 +152,7 @@ export class Outbreak {
   /** Nearest nav node that can actually be walked to in a straight line (not the one on the other side of a wall).
    *  Nodes off the route (table tops, car roofs: standable, but linked to nothing) are skipped, so anyone standing on one still maps to the ground beside it. */
   node(x, y, z) {
-    const nav = this.map.nav, ix = Math.floor((x + nav.half) / nav.cell), iz = Math.floor((z + nav.half) / nav.cell), c = [];
+    const nav = this.map.nav, ix = Math.floor((x + nav.hx) / nav.cell), iz = Math.floor((z + nav.hz) / nav.cell), c = [];
     for (let dx = -2; dx <= 2; dx++) for (let dz = -2; dz <= 2; dz++) { const l = nav.grid.get((ix + dx) + ',' + (iz + dz)); if (l) for (const n of l) if (this.base.flow[n.i] < Infinity) c.push([(n.x - x) ** 2 + (n.z - z) ** 2 + 12 * (n.y - y) ** 2, n]); }
     c.sort((a, b) => a[0] - b[0]);
     for (let k = 0; k < c.length && k < 8; k++) {
@@ -235,8 +236,9 @@ export class Outbreak {
     if (v.hp <= 0) this.infectedPlayerDied(v, att, wid, head);
   }
 
+  get maxDowns() { return SURV.downs[this.versus ? 'normal' : this.room.settings.difficulty] ?? 2; }
   goDown(p, att, wid) {
-    if (p.downs >= SURV.downsToDie) return this.die(p, att, wid);
+    if (p.downs >= this.maxDowns) return this.die(p, att, wid);
     p.down = true; p.downs++; p.downHp = SURV.downHp; p.hp = 0; p.tmp = 0; p.use = null;
     if (!p.owned.has('pistol')) p.owned.add('pistol');
     this.director.onDown(p);
@@ -881,7 +883,7 @@ export class Outbreak {
       }
     }
     // crescendo panel
-    const cr = this.base.crescendo;
+    const cr = this.crescNow;
     if (cr && this.cresc && !this.cresc.started && Math.hypot(cr.x - p.x, cr.z - p.z) < 2.4) { this.startCrescendo(p); return; }
     const fi = this.base.finale;
     if (fi && this.fin && !this.fin.started && Math.hypot(fi.radio.x - p.x, fi.radio.z - p.z) < 2.4) { this.startFinale(p); return; }
@@ -948,7 +950,7 @@ export class Outbreak {
     if (u.kind === 'revive') {
       const q = u.tgt; if (!q.down || q.dead) return;
       q.down = false; q.hp = 1; q.tmp = SURV.reviveHp - 1; q.downHp = 0;
-      this.room.emit({ e: 'revived', id: q.id, by: p.id, bw: q.downs >= SURV.downsToDie ? 1 : 0 });
+      this.room.emit({ e: 'revived', id: q.id, by: p.id, bw: q.downs >= this.maxDowns ? 1 : 0 });
     } else if (u.kind === 'heal') {
       if (!p.kit) return;
       p.kit = false; p.hp = Math.min(100, Math.round(p.hp + (100 - p.hp) * SURV.healFrac)); p.tmp = Math.min(p.tmp, 100 - p.hp); p.downs = 0;
@@ -966,7 +968,7 @@ export class Outbreak {
   }
 
   startCrescendo(p) {
-    const cr = this.base.crescendo; this.cresc.started = true; this.cresc.openAt = this.now + cr.open;
+    const cr = this.crescNow; this.cresc.started = true; this.cresc.openAt = this.now + cr.open;
     this.director.startPanic(cr.panic, 0.2);
     this.room.emit({ e: 'alarm', by: p.id, secs: cr.open });
     this.room.emit({ e: 'banner', msg: 'ALARM! HOLD OUT UNTIL THE GATE OPENS' });
@@ -1175,7 +1177,7 @@ export class Outbreak {
     for (const p of this.survivors()) {
       if (p.bot && room.phase === 'play') survivorBotThink(this, p, dt, t);
       if (p.dead) {
-        if (!this.versus && t - p.deadAt > 40) this.toCloset(p);
+        if (!this.versus && t - p.deadAt > SURV.closetWait) this.toCloset(p);
         continue;
       }
       if (!p.alive) continue;
@@ -1185,7 +1187,7 @@ export class Outbreak {
       if (p.y < -12) this.die(p, null, 'fall');
     }
     // crescendo gate
-    if (this.cresc && this.cresc.started && !this.cresc.opened && t >= this.cresc.openAt) { this.cresc.opened = true; this.setDyn(this.base.crescendo.gate, false); room.emit({ e: 'door', id: this.base.crescendo.gate, open: 1 }); room.emit({ e: 'banner', msg: 'THE GATE IS OPEN - MOVE!' }); }
+    if (this.cresc && this.cresc.started && !this.cresc.opened && t >= this.cresc.openAt) { const g = this.crescNow.gate; if (this.crN < this.base.crescendos.length - 1) { this.crN++; this.cresc = { started: false, openAt: 0 }; } else this.cresc.opened = true; this.setDyn(g, false); room.emit({ e: 'door', id: g, open: 1 }); room.emit({ e: 'banner', msg: 'THE GATE IS OPEN - MOVE!' }); }
     this.checkEnd(t);
   }
 
@@ -1255,7 +1257,7 @@ export class Outbreak {
   // ---------------------------------------------------------------- snapshot
   playerExtra(p, t) {
     const st = p.dead ? ST.DEAD : p.closet ? ST.CLOSET : p.ghost ? ST.GHOST : p.pinBy ? ST.PINNED : p.down ? ST.DOWN : ST.OK;
-    const o = { st, tp: Math.round(p.tmp || 0), dn: p.downs || 0, dh: Math.round(p.downHp || 0), lk: (p.lock || p.down || p.pinBy || (p.team === 1 && (p.pinV || p.charge))) ? 1 : 0 };
+    const o = { st, tp: Math.round(p.tmp || 0), dn: p.downs || 0, bw: p.team === 0 && this.maxDowns > 0 && (p.downs || 0) >= this.maxDowns ? 1 : 0, dh: Math.round(p.downHp || 0), lk: (p.lock || p.down || p.pinBy || (p.team === 1 && (p.pinV || p.charge))) ? 1 : 0 };
     if (p.team === 0) { o.sm = Math.round((p.stam ?? SURV.stamina) / SURV.stamina * 100); if (p.doorHold) o.dq = Math.round(Math.min(1, (t - p.doorHold.at) / p.doorHold.dur) * 100); const kt = p.kits && p.kits[p.wpn]; if (kt && kt !== '000000') o.kt = kt; o.it = (p.kit ? 'k' : '') + (p.pills ? 'p' : '') + (p.thr ? p.thr[0] : ''); if (p.bileUntil > t) o.bl = 1; if (p.use) { o.u = Math.round(Math.min(1, (t - p.use.start) / p.use.dur) * 100); o.uk = p.use.kind === 'heal' ? 'h' : 'r'; o.ut = p.use.tgt.id; } if (p.pinBy) o.pb = p.pinBy.id; }
     else { o.cl = p.cls ? KIND_IDS.indexOf(p.cls) : -1; if (p.pinV) o.pv = p.pinV.id; o.ab = Math.max(0, Math.ceil((p.abAt || 0) - t)); if (p.body) o.bd = 1; if (p.lying) o.li = 1; if (p.charge) o.ch = t < p.charge.at ? 1 : 2; if (p.body || !p.alive && !p.ghost) o.rs = Math.max(0, Math.ceil(p.respawnAt - t)); }
     o.ck = p.ck || 0; o.sk = p.sk || 0;
@@ -1268,7 +1270,7 @@ export class Outbreak {
     s.ar = this.areas.map(a => [a.id, a.kind === 'lure' ? (a.boom ? 'pipe' : 'bile') : a.kind, r2(a.x), r2(a.y), r2(a.z), a.r, Math.max(0, Math.round((a.until - t) * 10) / 10)]);
     const d = this.director;
     s.ob = {
-      dyn: [...this.closed].join(','), lk: [...this.doors.values()].filter(d => d.locked).map(d => d.id).join(','), cu: this.closeUp ? 1 : 0, ph: d.phase, st: d.started ? 1 : 0, cr: this.cresc ? (this.cresc.opened ? 2 : this.cresc.started ? 1 : 0) : -1, cro: this.cresc && this.cresc.started && !this.cresc.opened ? Math.ceil(this.cresc.openAt - t) : 0,
+      dyn: [...this.closed].join(','), lk: [...this.doors.values()].filter(d => d.locked).map(d => d.id).join(','), cu: this.closeUp ? 1 : 0, ph: d.phase, st: d.started ? 1 : 0, cr: this.cresc ? (this.cresc.opened ? 2 : this.cresc.started ? 1 : 0) : -1, cn: this.crN, cro: this.cresc && this.cresc.started && !this.cresc.opened ? Math.ceil(this.cresc.openAt - t) : 0,
       fn: this.fin ? (this.fin.rescue ? 3 : this.fin.started ? 1 : 0) : -1, fs: d.finale ? d.finale.stage : -1, fl: Math.max(0, Math.ceil((this.fin && this.fin.leaveAt ? this.fin.leaveAt : 0) - t)),
       pr: this.teamFlow ? Math.round(this.teamFlow.max / (this.base.routeLen || 1) * 100) : 0, half: this.half, vs: this.room.vsScore || [0, 0], sq: this.room.vsSurvSquad || 0,
       state: this.state, int: Math.round(d.teamIntensity() * 100),

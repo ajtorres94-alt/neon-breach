@@ -4,17 +4,19 @@
 
 import { P, hitBox, floorAt } from './physics.js';
 
-const CELL = 2, HALF = 28;
+const CELL = 2;
 const OFF = 0.037; // keeps the lattice off exact box edges (which sit on round numbers)
 
 export function buildNav(map) {
   const dyn = (map.dyn || []).map(d => d.box);              // barricades / gates / closet doors: links through them are tagged, not removed
-  const boxes = map.boxes;
   const nodes = [], grid = new Map();
-  const n = (HALF * 2) / CELL;
-  for (let ix = 0; ix < n; ix++) {
-    for (let iz = 0; iz < n; iz++) {
-      const x = -HALF + CELL / 2 + OFF + ix * CELL, z = -HALF + CELL / 2 + OFF + iz * CELL;
+  const hx = map.hx || 28, hz = map.hz || 28, nx = hx * 2 / CELL, nz = hz * 2 / CELL, bins = new Map();
+  // boxes by 8 m block, so each point only looks at what is near it
+  for (const b of map.boxes) for (let i = Math.floor((b.x0 - 1) / 8); i <= Math.floor((b.x1 + 1) / 8); i++) for (let j = Math.floor((b.z0 - 1) / 8); j <= Math.floor((b.z1 + 1) / 8); j++) { const k = i * 1000 + j; if (!bins.has(k)) bins.set(k, []); bins.get(k).push(b); }
+  const at = (x, z) => bins.get(Math.floor(x / 8) * 1000 + Math.floor(z / 8)) || [];
+  for (let ix = 0; ix < nx; ix++) {
+    for (let iz = 0; iz < nz; iz++) {
+      const x = -hx + CELL / 2 + OFF + ix * CELL, z = -hz + CELL / 2 + OFF + iz * CELL, boxes = at(x, z);
       const tops = new Set();
       for (const b of boxes) if (x > b.x0 && x < b.x1 && z > b.z0 && z < b.z1 && b.y1 > -0.01 && b.y1 < 8) tops.add(b.y1);
       for (const y of tops) {
@@ -37,7 +39,7 @@ export function buildNav(map) {
     for (let k = 1; k <= steps; k++) {
       const t = k / steps;
       const x = a.x + (b.x - a.x) * t, z = a.z + (b.z - a.z) * t;
-      const fy = floorAt(boxes, x, z, prev + P.step + 1e-3);
+      const boxes = at(x, z), fy = floorAt(boxes, x, z, prev + P.step + 1e-3);
       if (fy === -Infinity || prev - fy > 1.3) return false;
       // obstacles lower than a step are climbed by the physics, so only test the volume above step height
       if (hitBox(boxes, x, fy + P.step + 0.02, z, 0.3, P.h - P.step - 0.05)) return false;
@@ -48,7 +50,7 @@ export function buildNav(map) {
 
   const dirs = [[1, 0], [-1, 0], [0, 1], [0, -1], [1, 1], [1, -1], [-1, 1], [-1, -1]];
   for (const a of nodes) {
-    const ix = Math.round((a.x + HALF - CELL / 2 - OFF) / CELL), iz = Math.round((a.z + HALF - CELL / 2 - OFF) / CELL);
+    const ix = Math.round((a.x + hx - CELL / 2 - OFF) / CELL), iz = Math.round((a.z + hz - CELL / 2 - OFF) / CELL);
     for (const [dx, dz] of dirs) {
       const list = grid.get((ix + dx) + ',' + (iz + dz));
       if (!list) continue;
@@ -74,7 +76,7 @@ export function buildNav(map) {
       }
     }
   }
-  return { nodes, grid, cell: CELL, half: HALF };
+  return { nodes, grid, cell: CELL, hx, hz };
 }
 
 /** High ground for the infected: extra nodes nobody can walk to, joined to the ground (and to each other) by climbs. A climb is { j: node, pts: [[x, y, z]...], cost }.
@@ -86,7 +88,7 @@ export function addPerches(m) {
   };
   for (const p of m.perches || []) {
     const n = { i: nav.nodes.length, x: p.x, y: p.y, z: p.z, links: [], perch: true, window: !!p.window, base: -1 }; nav.nodes.push(n); if (p.id) by.set(p.id, n);
-    const k = Math.floor((p.x + nav.half) / nav.cell) + ',' + Math.floor((p.z + nav.half) / nav.cell); if (!nav.grid.has(k)) nav.grid.set(k, []); nav.grid.get(k).push(n);
+    const k = Math.floor((p.x + nav.hx) / nav.cell) + ',' + Math.floor((p.z + nav.hz) / nav.cell); if (!nav.grid.has(k)) nav.grid.set(k, []); nav.grid.get(k).push(n);
     for (const q of p.at) {
       let g = null, bd = 4; for (const c of nav.nodes) { if (c.perch || c.y > 1.3 || !(m.flow[c.i] < Infinity)) continue; const d = Math.hypot(c.x - q.x, c.z - q.z); if (d < bd && !hitBox(m.boxes, (c.x + q.x) / 2, c.y + 0.6, (c.z + q.z) / 2, 0.2, 1)) { bd = d; g = c; } }
       if (!g) continue; if (n.base < 0) n.base = g.i;
@@ -105,7 +107,7 @@ export function linkOpen(a, bi, closed) {
 
 /** Closest node to a world position (height-aware: a node on a crate is not "near" a pickup on the floor). */
 export function nearestNode(nav, x, y, z) {
-  const ix = Math.floor((x + nav.half) / nav.cell), iz = Math.floor((z + nav.half) / nav.cell);
+  const ix = Math.floor((x + nav.hx) / nav.cell), iz = Math.floor((z + nav.hz) / nav.cell);
   let best = null, bd = Infinity;
   for (let r = 1; r <= 4; r++) {
     for (let dx = -r; dx <= r; dx++) {
@@ -124,7 +126,7 @@ export function nearestNode(nav, x, y, z) {
 }
 
 // --- A* with a binary heap
-class Heap {
+export class Heap {
   constructor() { this.a = []; }
   push(item, pri) {
     const a = this.a; a.push([pri, item]); let i = a.length - 1;

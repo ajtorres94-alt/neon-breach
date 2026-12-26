@@ -2,7 +2,7 @@
 // helmet / headgear, gloves, boots, face details. Drawn at human proportions (~1.78 m). Hitboxes live in shared/ and are unchanged.
 import * as G from './geom.js';
 import { drawGun } from './guns.js';
-import { drawGunHands, drawLooseHand } from './hands.js';
+import { drawGunHands, drawLooseHand, bendWrist } from './hands.js';
 
 const S = (y, rx, rz, cx = 0, cz = 0) => ({ y, rx, rz, cx, cz });
 /** Catmull-Rom subdivision of loft stations (n extra sections between each pair) so silhouettes are curved instead of faceted. */
@@ -295,17 +295,14 @@ function drawModelled(R, pl, t, o, wp, skin, J) {
   R.state.gunTris = R.state.tris - g0;
   const M = Array.from(R.rotate(pl.ra + mk * 0.95, pl.rp + mk * 0.15)), P = (lx, ly, lz) => [og[0] + lx * M[0] + ly * M[3] + lz * M[6], og[1] + lx * M[1] + ly * M[4] + lz * M[7], og[2] + lx * M[2] + ly * M[5] + lz * M[8]];
   pl.mz = P(0, 0.02, gun.muzzle - 0.01);
-  const glove = agent ? [0.05, 0.045, 0.045] : [0.15, 0.145, 0.13], { w1, w2, c1, c2 } = drawGunHands(R, gun, { M, P, skin, glove, lod: o.far ? 1 : 0 });
+  const glove = agent ? [0.05, 0.045, 0.045] : [0.15, 0.145, 0.13], { w1, w2, a1, a2 } = drawGunHands(R, gun, { M, P, skin, glove, lod: o.far ? 1 : 0 });
   const bob = Math.abs(Math.sin(ph)) * 0.02 * amp, breath = Math.sin(t * 1.6 + (pl.id || 0)) * 0.004;
   const p = R.survivor(op.name, {
     hip: wp(lean * 0.7, (J.pelvis[1] - 0.02) * ch - (pl.crouch ? 0.05 : 0) + bob + breath, 0), yaw: pl.ra, pit: pit + pl.rp * 0.3, roll: -(pl.lean || 0) * 0.22 + Math.sin(ph) * 0.03 * amp, twist: -0.5,
-    headPitch: pl.rp * 0.85, headYaw: 0, headRoll: (pl.lean || 0) * -0.1, ankles, toes, kneeHint: fwd, wrists: [w2, w1], elbowHint: (s) => [cy * (s > 0 ? 0.6 : -0.25), -1, -sy * (s > 0 ? 0.6 : -0.25)],
+    headPitch: pl.rp * 0.85, headYaw: 0, headRoll: (pl.lean || 0) * -0.1, ankles, toes, kneeHint: fwd, wrists: [w2, w1], elbowHint: (s) => [cy * (s > 0 ? 0.55 : -0.5), -1, -sy * (s > 0 ? 0.55 : -0.5)],
   }, tc);
   R.texture('plain');
-  if (!o.far) for (const [w, c, el] of [[w1, c1, p.T[9]], [w2, c2, p.T[6]]]) {                  // gloved wrist: fills the cuff and runs into the palm
-    const k = 0.09 / (Math.hypot(el[0] - w[0], el[1] - w[1], el[2] - w[2]) || 1), b = w.map((v, i) => v + (el[i] - v) * k), m = w.map((v, i) => v + (c[i] - v) * 0.6);
-    R.sphere(w[0], w[1], w[2], 0.034, 0.034, 0.034, glove, 0, 1, 0.1); R.tube(b[0], b[1], b[2], w[0], w[1], w[2], 0.037, 0.034, glove, 0.1); R.tube(w[0], w[1], w[2], m[0], m[1], m[2], 0.034, 0.03, glove, 0.1);
-  }
+  if (!o.far) for (const [w, u, el] of [[w1, a1, p.T[9]], [w2, a2, p.T[6]]]) if (u) bendWrist(R, w, u, el, glove, 0.029, 0.037, 0.095, o.hi ? 6 : 4);                  // the gloved wrist bends from the hand into the sleeve
   if (pl.helm) { const h = p.head, st = [0.55, 0.58, 0.62]; R.rbox(h[0], h[1] + 0.05, h[2], 0.26, 0.16, 0.29, pl.ra, pl.rp, st, 0.07, 0, 1, 0.9); R.rbox(h[0], h[1] - 0.02, h[2], 0.29, 0.026, 0.32, pl.ra, pl.rp, [0.4, 0.42, 0.46], 0.012, 0, 1, 0.8); }
 }
 
@@ -460,7 +457,7 @@ export function drawInfectedBody(R, e, t, o = {}) {
     if (e.st === 10 && !o.corpse) R.sphere(e.rx, e.ry + 0.012, e.rz, 0.62, 0.006, 0.55, ZBLOOD, 0, 0.75);                   // a Crawler playing dead lies in its own pool, like any corpse
     if (e.st === 8 && !o.corpse) { const [a, b] = m.hands; R.rbox((a[0] + b[0]) / 2, (a[1] + b[1]) / 2 + 0.28, (a[2] + b[2]) / 2, 0.8, 0.62, 0.7, e.ra + 0.4, 0.3, [0.5, 0.48, 0.45], 0.12); }
     if (o.corpse && !o.corpse.fire && t - o.corpse.t0 < 11) R.sphere(e.rx, e.ry + 0.012, e.rz, 0.3 + Math.min(0.45, (t - o.corpse.t0) * 0.12), 0.006, 0.28 + Math.min(0.4, (t - o.corpse.t0) * 0.1), ZBLOOD, 0, 0.75);
-    return m.head;
+    return m;
   }
   const K = ZK[e.k] || ZK.common, idx = Math.floor((e.seed || 0.5) * 9973);
   const sc = K.sc * (0.95 + zh(idx) * 0.1), skin = K.skin || ZSKIN[idx % ZSKIN.length];

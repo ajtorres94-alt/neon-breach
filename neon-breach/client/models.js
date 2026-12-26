@@ -43,11 +43,16 @@ const pinned = (e) => !!e.pin;
 export function pose(J, e, t, o = {}) {
   const K = GAIT[e.k] || GAIT.common, idx = Math.floor((e.seed || 0.5) * 9973), S = 0.96 + zh(idx) * 0.08, st = e.st, yaw = e.ra;
   const fwd = [-Math.sin(yaw), 0, -Math.cos(yaw)], right = [Math.cos(yaw), 0, -Math.sin(yaw)], up = [0, 1, 0], L = (n, m) => len(sub(J[n], J[m])) * S;
-  const run = st === 1 || st === 7 || st === 9, amp = Math.min(1.15, (e.speed || 0) / 5.5), ph = st === 13 ? t * 10 + idx : (e.walk || 0) * (2.4 + zh(idx + 7) * 0.7);
+  const run = st === 1 || st === 7 || st === 9, amp = Math.min(1.15, (e.speed || 0) / 5.5), jog = run && !K.prowl && !K.prone && !o.corpse, cyc = (2.75 + zh(idx + 7) * 0.75) * S * (K.wide ? 1.1 : 1),                       // metres covered by two steps at a run
+    ph = st === 13 ? t * 10 + idx : jog ? (e.walk || 0) / 1.3 * 6.2832 / cyc + idx : (e.walk || 0) * (2.4 + zh(idx + 7) * 0.7), style = zh(idx + 21), limp = jog && zh(idx + 17) < 0.22 ? 1 : 0, stag = jog ? Math.max(0, Math.sin(t * 1.9 + idx) - 0.8) * 2.2 : 0;
   const atk = e.atk == null ? 9 : e.atk, swing = st === 2 ? 0.55 + 0.45 * Math.sin(t * 8 + idx) : atk < 0.45 ? Math.sin(atk / 0.45 * Math.PI) : 0;
   const lurk = K.prowl && st < 3, sit = st === 6, air = st === 4, pin = st === 5, stun = st === 3, wind = st === 8, charge = st === 11, brace = st === 12, clb = st === 13, dead = st === 10, prone = K.prone && !dead && !o.corpse, body = o.corpse || (dead && { t0: t - 3 }), ankH = J.ftL[1] * S;
   const legL = L('thL', 'caL') + L('caL', 'ftL'), standH = J.pelvis[1] * S, breath = Math.sin(t * 1.7 + idx) * 0.012;
   let hipH = standH * (0.975 - 0.02 * amp) + Math.abs(Math.sin(ph)) * 0.035 * amp, pit = -(K.hunch + amp * 0.2) + breath, sway = Math.sin(ph) * 0.045 * amp, roll = Math.sin(ph) * 0.05 * amp + (zh(idx + 5) - 0.5) * 0.14, twist = Math.sin(ph) * 0.16 * amp;
+  if (jog) {                                                             // a real run: both feet leave the ground, the body drops onto each landing and is thrown forward again
+    const go = Math.min(1, amp); hipH = standH * mix(0.97, 0.915, go) - Math.cos(ph * 2 - 1.05) * 0.052 * go * S - stag * 0.05; pit = -(K.hunch * 0.75 + 0.30 * go + stag * 0.22 + (style > 0.66 ? 0.12 : 0)) + breath + Math.sin(ph * 2) * 0.035 * go;
+    sway = Math.sin(ph) * 0.035 * go; roll = Math.sin(ph) * (0.075 + limp * 0.1) * go + (zh(idx + 5) - 0.5) * 0.16; twist = Math.cos(ph) * 0.26 * go;
+  }
   if (lurk) { hipH = standH * 0.56; pit = -1.0 + breath; }
   if (pin && K.prowl) { hipH = standH * 0.58; pit = -1.1; }
   if (sit) { hipH = 0.17 * standH + 0.03; pit = -0.62 + Math.sin(t * 5.2) * 0.02; }
@@ -67,7 +72,7 @@ export function pose(J, e, t, o = {}) {
   R[SPI] = ypr(yaw, pit * (body ? 1 : 0.9), roll * 0.3); child(SPI, PEL, 'spine', 'pelvis');
   R[CHE] = ypr(yaw - twist * 1.4 + (body ? 0 : swing * 0.22), pit * k3, -roll * 0.8); child(CHE, SPI, 'chest', 'spine');
   const twitch = body ? 0 : Math.sin(t * 7.3 + idx) > 0.93 ? 0.12 : 0;
-  const hp = prone ? 0.12 + swing * 0.2 : charge || brace ? -0.35 : body ? pit + 0.12 * face : sit ? -1.05 : lurk || pin ? -0.12 : air ? -0.2 : stun ? 0.45 : pit * 0.25 + 0.05, hy = yaw + (body ? (zh(idx + 8) - 0.5) * 1.2 * lie : twitch + Math.sin(t * 0.9 + idx) * 0.09), hr = body ? 0 : (zh(idx + 9) - 0.5) * 0.4 + twitch;
+  const hp = prone ? 0.12 + swing * 0.2 : charge || brace ? -0.35 : body ? pit + 0.12 * face : sit ? -1.05 : lurk || pin ? -0.12 : air ? -0.2 : stun ? 0.45 : pit * 0.25 + 0.05, hy = yaw + (body ? (zh(idx + 8) - 0.5) * 1.2 * lie : twitch + Math.sin(t * 0.9 + idx) * 0.09), hr = body ? 0 : (zh(idx + 9) - 0.5) * 0.4 + twitch + (jog ? Math.sin(ph + 0.6) * 0.13 * Math.min(1, amp) : 0);
   R[NEC] = ypr((yaw + hy) / 2, (pit * k3 + hp) / 2, hr * 0.5); child(NEC, CHE, 'neck', 'chest');
   R[HEA] = ypr(hy, hp, hr); child(HEA, NEC, 'head', 'neck');
   // ---- limbs: joints from IK, then a frame per bone built the same way at rest and in the pose
@@ -86,6 +91,13 @@ export function pose(J, e, t, o = {}) {
     else if (air) { ank = add(add(T[PEL], fwd, -0.5 * standH), right, s * 0.15); ank[1] -= 0.3 * standH; toe = -1.1; }
     else if (lurk || (pin && K.prowl)) { ank = at(0.24 * S, (0.02 + stp * 0.34 * amp) * S, lift); hint = add(add(fwd, right, s * 0.8), up, 0.3); toe = -lift * 2; }
     else if (clb) { const k = Math.max(0, stp); ank = at(0.15 * S, 0.1, 0.02 + k * 0.42 * standH); hint = add(add(fwd, right, s * 0.7), up, 0.2); toe = 0.5; }                 // up a wall: knees out, one foot over the other
+    else if (jog) {
+      // one foot's path relative to the hips: planted for a third of the cycle (it moves back exactly as fast as the ground), then the heel comes up behind and the knee drives through
+      const go = Math.min(1, amp), u = (((ph / 6.2832 + i * 0.5) % 1) + 1) % 1, sf = 0.34, lame = limp && i === (idx & 1) ? 0.7 : 1, half = sf * cyc * 0.5 * go; let x, y;
+      if (u < sf) { const q = u / sf; x = half * (0.9 - 2 * q); y = Math.max(0, q - 0.62) * 0.36 * go * S; toe = q < 0.2 ? (0.2 - q) * 1.1 : -Math.max(0, q - 0.5) * 1.9; }
+      else { const q = (u - sf) / (1 - sf), f = q * q * (3 - 2 * q), kick = Math.sin(Math.PI * Math.pow(q, 0.72)); x = mix(-1.1 * half, 0.9 * half, f) + Math.sin(Math.PI * q) * 0.16 * go * (q > 0.45 ? 1 : 0.2); y = (0.137 * (1 - q) + kick * 0.46 * lame) * go * standH; toe = q < 0.55 ? -0.95 - kick * 0.35 : mix(-1.3, 0.22, (q - 0.55) / 0.45); }
+      ank = at((K.wide ? K.wide * 0.8 : 0.075) * S, x * lame - 0.05, y); hint = add(add(fwd, right, s * (0.08 + zh(idx + i + 60) * 0.16)), up, 0.35);
+    }
     else { const stride = (run ? 0.46 : 0.24) * standH * 1.05, idle = amp < 0.2 ? (zh(idx + 12) - 0.5) * 0.24 * s : 0; ank = at((K.wide || 0.1) * S, stp * stride * Math.min(1, amp) + idle - 0.03, lift + Math.max(0, -stp) * 0.07 * amp); toe = -Math.max(0, -stp) * 0.75 * amp + Math.max(0, stp) * 0.28 * amp; }
     const footR = body || prone ? mul(R[PEL], ypr(-s * 0.35, -0.55 * (prone ? 1 : lie))) : ypr(fy, toe);
     limb(LEG[i], hip, ['th' + sd, 'ca' + sd, 'ft' + sd], ank, hint, L('th' + sd, 'ca' + sd), L('ca' + sd, 'ft' + sd), [0, 0, -1], footR);
@@ -106,6 +118,10 @@ export function pose(J, e, t, o = {}) {
     else if (stun) { hand = want(0.15, 0.42, 0.62); hint = [0, -1, 0]; }
     else if (lurk) hand = amp < 0.15 ? want(0.42, -0.78, 0.14) : want(0.45 - Math.sin(ph + (i ? Math.PI : 0)) * 0.42 * amp, -0.72 + Math.max(0, bob) * 0.16, 0.16);
     else if (clb) { hand = want(0.34, 0.42 + bob * 0.42, 0.02); hint = add(right.map(v => v * s), [0, -0.6, 0]); }
+    else if (jog && (style < 0.38 || (style > 0.66 && (i === (idx & 1))))) {                                                  // sprinters pump bent arms against the legs
+      const a = Math.cos(ph + i * Math.PI + 0.35), go = Math.min(1, amp); hand = want(0.24 + a * 0.52 * go + swing * 0.4, -0.52 + Math.max(0, a) * 0.42 * go + swing * 0.4, 0.16 - Math.max(0, a) * 0.16); hint = [right[0] * s * 0.45 - fwd[0] * 1.1, -0.35, right[2] * s * 0.45 - fwd[2] * 1.1]; }
+    else if (jog && style > 0.66) { const a = Math.cos(ph + i * Math.PI - 0.7); hand = want(-0.18 + a * 0.3, -0.86 + Math.abs(a) * 0.1, 0.3 + Math.sin(ph * 2 + idx) * 0.08); hint = [right[0] * s - fwd[0] * 0.6, -0.4, right[2] * s - fwd[2] * 0.6]; if (swing > 0.05) hand = want(0.6 + swing * 0.3, -0.2 + swing * 0.3, 0.1); }       // a dead arm thrown about by the run
+    else if (jog) { const a = Math.cos(ph + i * Math.PI + 0.3); hand = want(0.60 + reach * 0.2 + a * 0.24 + swing * 0.15, -0.16 - reach * 0.22 + a * 0.16 + swing * 0.3 * (s > 0 ? 1 : 0.5), out * 0.8 + Math.sin(ph + i) * 0.07 - swing * 0.2); }          // the rest reach for you, hands heaving with every stride
     else if (run) hand = want(0.72 + reach * 0.14 + swing * 0.12, -0.12 - reach * 0.26 + bob * 0.09 * amp + swing * 0.3 * (s > 0 ? 1 : 0.5), out * 0.7 - swing * 0.2);          // sprinting: arms out, grabbing
     else hand = want(0.22 + reach * 0.3 * (s > 0 ? 1 : 0.5) + swing * 0.55 + bob * 0.18 * amp, -0.86 + reach * 0.25 + swing * 0.7, out + 0.05 - swing * 0.25);
     const q = ik(sh, hand, l1, l2, hint), fr = frame(sub(q.end, q.mid), q.bend), rest = frame(sub(J['ha' + sd], J['la' + sd]), [0, 0, 1]);
@@ -119,7 +135,8 @@ export function pose(J, e, t, o = {}) {
     for (let r = 0; r < 3; r++) { B[b * 12 + r * 4] = M[r] * k; B[b * 12 + r * 4 + 1] = M[3 + r] * k; B[b * 12 + r * 4 + 2] = M[6 + r] * k; B[b * 12 + r * 4 + 3] = off[r]; }
   }
   const eye = add(T[HEA], app(R[HEA], sub(J.headTop, J.head)), S * 0.5);
-  return { B, head: eye, hands: [T[7], T[10]], S };
+  const look = app(R[HEA], [0, 0, -1]), gaze = (s) => add(T[HEA], app(R[HEA], [s * 0.032 + J.headTop[0] - J.head[0], (J.headTop[1] - J.head[1]) * 0.37, -0.085]), S);
+  return { B, head: eye, look, eyes: [gaze(-1), gaze(1)], hands: [T[7], T[10]], S };
 }
 
 /**
@@ -176,7 +193,8 @@ const crowdFS = (fs) => fs.replace('uniform vec3 uBurn;', 'varying vec3 vBurn;')
 export function skinFS(fs) {
   const swap = (s, a, b) => { if (!s.includes(a)) throw new Error('models.js: shader changed, missing ' + a); return s.replace(a, b); };
   fs = swap(fs, 'varying vec3 vNor;', 'varying vec3 vR0; varying vec3 vR1; varying vec3 vR2; uniform sampler2D uNrm; uniform sampler2D uMsk; uniform vec3 uBurn;');
-  fs = swap(fs, 'vec3 n = normalize(vNor);', 'vec3 tn = texture2D(uNrm, vUV).xyz * 2.0 - 1.0, mk = texture2D(uMsk, vUV).rgb; vec3 n = normalize(vec3(dot(vR0, tn), dot(vR1, tn), dot(vR2, tn))); float uSpecM = mk.g * 0.85; float uEmitM = max(max(uEmit, uBurn.z), mk.b * uBurn.y);');
+  fs = swap(fs, 'vec3 n = normalize(vNor);', 'vec3 tn = texture2D(uNrm, vUV).xyz * 2.0 - 1.0, mk = texture2D(uMsk, vUV).rgb; vec3 n = normalize(vec3(dot(vR0, tn), dot(vR1, tn), dot(vR2, tn))); float uSpecM = mk.g * 0.85; float uEmitM = max(max(uEmit, uBurn.z), mk.b * min(1.0, uBurn.y - 2.0 * step(1.9, uBurn.y)));');
+  fs = swap(fs, 'col += vec3(uFlash);', 'col += vec3(uFlash) + vec3(1.0, 0.62, 0.04) * min(1.0, mk.b * 2.6) * step(1.9, uBurn.y) * (uBurn.y - 2.0) * 0.6;');                    // the eyes of the infected glow yellow (their glow is passed as 2 + g)
   fs = swap(fs, 'texture2D(uTex, vUV).rgb * mix(vCol, uTint, uUseTint);', 'texture2D(uTex, vUV).rgb * mix(vec3(1.0), vCol, mk.r) * uBurn.x;');
   const i = fs.indexOf('void main(){\n  if (uOutlineOn'); if (i < 0) throw new Error('models.js: shader main moved');
   return fs.slice(0, i) + fs.slice(i).replace(/uSpec\b/g, 'uSpecM').replace(/uEmit\)/g, 'uEmitM)').replace('max(uEmitM,', 'max(uEmit,');
@@ -235,27 +253,48 @@ export function createModels(r) {
     if (!m || !m.ready) return null;
     // a figure far away is posed less often and carried along in between; a corpse that has settled is never posed again
     const pc = e.pc, cam = r.state.cam; let p;
-    if (pc && pc.p && pc.st === e.st && pc.m === m && --pc.n > 0) { p = pc.p; const d = [e.rx - pc.x, e.ry - pc.y, e.rz - pc.z]; if (d[0] || d[1] || d[2]) { for (let b = 0; b < BONES; b++) for (let k = 0; k < 3; k++) p.B[b * 12 + k * 4 + 3] += d[k]; for (const v of [p.head, ...p.hands]) for (let k = 0; k < 3; k++) v[k] += d[k]; } }
-    else { p = pose(m.J, e, t, o); if (pc) { const d = Math.hypot(e.rx - cam[0], e.rz - cam[2]); pc.p = p; pc.st = e.st; pc.m = m; pc.n = o.corpse ? (t - o.corpse.t0 > 0.8 ? 1e9 : 1) : d > 34 ? 5 : d > 22 ? 4 : d > 13 ? 3 : d > 7 ? 2 : 1; } }
+    if (pc && pc.p && pc.st === e.st && pc.m === m && --pc.n > 0) { p = pc.p; const d = [e.rx - pc.x, e.ry - pc.y, e.rz - pc.z]; if (d[0] || d[1] || d[2]) { for (let b = 0; b < BONES; b++) for (let k = 0; k < 3; k++) p.B[b * 12 + k * 4 + 3] += d[k]; for (const v of [p.head, ...p.eyes, ...p.hands]) for (let k = 0; k < 3; k++) v[k] += d[k]; } }
+    else { p = pose(m.J, e, t, o); if (pc) { const d = Math.hypot(e.rx - cam[0], e.rz - cam[2]); pc.p = p; pc.st = e.st; pc.m = m; pc.n = o.corpse ? (t - o.corpse.t0 > 0.8 ? 1e9 : 1) : d > 34 ? 4 : d > 24 ? 3 : d > 15 ? 2 : 1; } }
     if (pc) { pc.x = e.rx; pc.y = e.ry; pc.z = e.rz; }
     const D = DRESS[e.k] || {}, pick = (a, k) => a[k % a.length], T = [D.skin || (e.k === 'common' ? pick(Z.skin, idx) : [1, 1, 1]), D.shirt || pick(Z.shirt, idx >> 3), D.pants || pick(Z.pants, idx >> 5), D.hair || pick(Z.hair, idx >> 4), [1, 1, 1]];
-    submit(m, p.B, [e.rx, e.ry, e.rz], T, o.heat ? 1.6 : o.corpse && o.corpse.fire ? 0.2 : 0.8, o.corpse ? 0.15 : e.k === 'weeper' && e.st === 6 ? 0.2 : 1, o.ghost ? 0.35 : 1, !!o.batch, o.heat ? 0.75 : 0);
+    submit(m, p.B, [e.rx, e.ry, e.rz], T, o.heat ? 1.6 : o.corpse && o.corpse.fire ? 0.2 : 0.8, o.corpse ? 2 : e.k === 'weeper' && e.st === 6 ? 2.35 : 3, o.ghost ? 0.35 : 1, !!o.batch, o.heat ? 0.75 : 0);
     return p;
   }
   const lodOf = (m, at) => { const cam = r.state.cam, dist = Math.hypot(at[0] - cam[0], at[1] - cam[1], at[2] - cam[2]), zoom = r.state.fov < 0.7 ? 2 : 1, k = rows > 40 ? 0.7 : 1; return m.lods[Math.min(m.lods.length - 1, dist > 24 * zoom * k ? 2 : dist > 11 * zoom * k ? 1 : 0)]; };
   /** Draw everything queued with `batch`: one call per mesh and level of detail. */
   function flush() {
-    if (!rows) return 0; const n = rows; rows = 0; const { p, t, ib } = crowd, U = p.u; let calls = 0;
+    last = null; if (!rows) return 0; const n = rows; rows = 0; const { p, t, ib } = crowd, U = p.u; let calls = 0;
     gl.useProgram(p.p); r.common(U); gl.uniform1i(U.uNrm, 2); gl.uniform1i(U.uMsk, 3); gl.uniform1i(U.uCrowd, 5); gl.uniform1f(U.uAlpha, 1);
     gl.activeTexture(gl.TEXTURE5); gl.bindTexture(gl.TEXTURE_2D, t); gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, ROW, n, gl.RGBA, gl.FLOAT, data);
     const ids = new Float32Array(n); let at = 0; for (const q of queue.values()) { q.at = at; for (const i of q.rows) ids[at++] = i; } gl.bindBuffer(gl.ARRAY_BUFFER, ib); gl.bufferSubData(gl.ARRAY_BUFFER, 0, ids);
     gl.enableVertexAttribArray(4); gl.vertexAttribDivisor(4, 1);
+    last = [...queue.values()];
     for (const q of queue.values()) {
       gl.uniform4fv(U.uQ, q.m.q); gl.activeTexture(gl.TEXTURE2); gl.bindTexture(gl.TEXTURE_2D, q.m.n); gl.activeTexture(gl.TEXTURE3); gl.bindTexture(gl.TEXTURE_2D, q.m.k); gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, q.m.c);
       attribs(q.l); gl.bindBuffer(gl.ARRAY_BUFFER, ib); gl.vertexAttribPointer(4, 1, gl.FLOAT, false, 4, q.at * 4);
       gl.drawElementsInstanced(gl.TRIANGLES, q.l.n, gl.UNSIGNED_SHORT, 0, q.rows.length); r.state.tris += q.l.n / 3 * q.rows.length; calls++;
     }
     gl.vertexAttribDivisor(4, 0); gl.disableVertexAttribArray(4); queue.clear(); r.dirty(); return calls;
+  }
+  /** Depth of everything drawn this frame, seen from the light (the moving shadows). */
+  let last = null, solo = [], tag = null, dp = null, dpi = null; const tagged = new Map();
+  function depth(vp) {
+    dp ||= r.program(VS, r.SH_FS, ['aP', 'aT', 'aJ', 'aW']); gl.useProgram(dp.p); gl.uniformMatrix4fv(dp.u.uVP, false, vp);
+    for (const s of solo) { gl.uniform4fv(dp.u['uB[0]'], s.B); gl.uniform4fv(dp.u.uQ, s.m.q); const l = s.m.lods[Math.min(1, s.m.lods.length - 1)]; attribs(l); gl.drawElements(gl.TRIANGLES, l.n, gl.UNSIGNED_SHORT, 0); }
+    solo = [];
+    if (last && crowd) {
+      dpi ||= r.program(VSI, r.SH_FS, ['aP', 'aT', 'aJ', 'aW', 'aI']); gl.useProgram(dpi.p); gl.uniformMatrix4fv(dpi.u.uVP, false, vp); gl.uniform1i(dpi.u.uCrowd, 5); gl.activeTexture(gl.TEXTURE5); gl.bindTexture(gl.TEXTURE_2D, crowd.t); gl.activeTexture(gl.TEXTURE0); gl.enableVertexAttribArray(4); gl.vertexAttribDivisor(4, 1);
+      for (const q of last) { const l = q.m.lods[q.m.lods.length - 1]; gl.uniform4fv(dpi.u.uQ, q.m.q); attribs(l); gl.bindBuffer(gl.ARRAY_BUFFER, crowd.ib); gl.vertexAttribPointer(4, 1, gl.FLOAT, false, 4, q.at * 4); gl.drawElementsInstanced(gl.TRIANGLES, l.n, gl.UNSIGNED_SHORT, 0, q.rows.length); }
+      gl.vertexAttribDivisor(4, 0); gl.disableVertexAttribArray(4);
+    }
+    r.dirty();
+  }
+  /** Flat shapes of the figures drawn under a tag since the last call: [{ tag, col, a }]. */
+  let fp = null;
+  function flat(list, vp) {
+    fp ||= r.program(VS, 'precision mediump float; uniform vec4 uC; void main(){ gl_FragColor = uC; }', ['aP', 'aT', 'aJ', 'aW']); gl.useProgram(fp.p); gl.uniformMatrix4fv(fp.u.uVP, false, vp);
+    for (const q of list) { const s = tagged.get(q.tag); if (!s) continue; gl.uniform4f(fp.u.uC, q.col[0] * q.a, q.col[1] * q.a, q.col[2] * q.a, q.a); gl.uniform4fv(fp.u['uB[0]'], s.B); gl.uniform4fv(fp.u.uQ, s.m.q); const l = s.m.lods[Math.min(1, s.m.lods.length - 1)]; attribs(l); gl.drawElements(gl.TRIANGLES, l.n, gl.UNSIGNED_SHORT, 0); }
+    tagged.clear(); r.dirty();
   }
   function attribs(l) {
     gl.bindBuffer(gl.ARRAY_BUFFER, l.vb); for (let i = 0; i < 4; i++) gl.enableVertexAttribArray(i);
@@ -271,11 +310,12 @@ export function createModels(r) {
       const o = rows * ROW * 4; data.set(B, o); T.forEach((c, i) => data.set(c, o + (51 + i) * 4)); data[o + 224] = burn; data[o + 225] = glow; data[o + 226] = heat;
       let q = queue.get(l); if (!q) queue.set(l, q = { m, l, rows: [] }); q.rows.push(rows++); return;
     }
+    if (alpha === 1) { const s = { m, B: Float32Array.from(B) }; if (gl.texStorage2D) { solo.push(s); if (solo.length > 24) solo.shift(); } if (tag != null) tagged.set(tag, s); }
     T.forEach((c, i) => tint.set(c, i * 3));
     gl.useProgram(prog.p); r.common(U);                                                       // camera, sun, fog and dynamic lights, same as the world
     gl.uniform4fv(U['uB[0]'], B); gl.uniform4fv(U.uQ, m.q); gl.uniform3fv(U['uTints[0]'], tint); gl.uniform1i(U.uNrm, 2); gl.uniform1i(U.uMsk, 3); gl.uniform3f(U.uBurn, burn, glow, heat); gl.uniform1f(U.uAlpha, alpha);
     gl.activeTexture(gl.TEXTURE2); gl.bindTexture(gl.TEXTURE_2D, m.n); gl.activeTexture(gl.TEXTURE3); gl.bindTexture(gl.TEXTURE_2D, m.k); gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, m.c);
     attribs(l); gl.drawElements(gl.TRIANGLES, l.n, gl.UNSIGNED_SHORT, 0); r.state.tris += l.n / 3; r.dirty();
   }
-  return { draw, flush, survivor, soldier, preload, get info() { return { off: dead, crowd: !!crowd, ready: Object.keys(set).filter(n => set[n].ready), failed: Object.keys(set).filter(n => set[n].failed) }; } };
+  return { draw, flush, depth, flat, set tag(v) { tag = v; }, survivor, soldier, preload, get info() { return { off: dead, crowd: !!crowd, ready: Object.keys(set).filter(n => set[n].ready), failed: Object.keys(set).filter(n => set[n].failed) }; } };
 }

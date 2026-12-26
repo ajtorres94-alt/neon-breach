@@ -5,7 +5,8 @@
 export const SURV = {
   hp: 100, run: 6.2, walkCrouch: 2.6, limp: 4.3, limpBelow: 40,
   downHp: 300, downBleed: 3,            // incapacitated: a second health pool that bleeds out
-  downsToDie: 2,                        // the third time you go down you die ("black and white" after the second)
+  downs: { easy: 3, normal: 2, hard: 1, expert: 0 },   // how often you can go down in a chapter; the next time you die ("black and white" once they are used up). A medkit gives them back
+  closetWait: 18,                       // dead: this long until you wait for rescue in a closet further on
   reviveTime: 4, reviveHp: 30,          // revived with 30 temporary health
   healTime: 4.5, healFrac: 0.8,         // medkit heals 80% of missing health, removes black and white
   pillsTemp: 50, tempDecay: 1 / 3,      // temporary health from pills/revives bleeds away at 1 hp every 3 s

@@ -21,7 +21,7 @@ export const DEFAULTS = {
   access: { colorVision: 'none', shapeCues: false, reduceShake: false },
   keys: {
     forward: 'KeyW', back: 'KeyS', left: 'KeyA', right: 'KeyD', jump: 'Space', crouch: 'KeyC', sprint: 'ShiftLeft',
-    fire: 'Mouse0', ads: 'Mouse2', reload: 'KeyR', use: 'KeyE', heal: 'KeyF', pills: 'KeyQ', throwi: 'KeyG', melee: 'KeyV',
+    fire: 'Mouse0', ads: 'Mouse2', reload: 'KeyR', use: 'KeyE', heal: 'KeyV', pills: 'KeyQ', throwi: 'KeyG', melee: 'KeyF',
     mine: '', laser: '', knife: '', leanL: '', leanR: '',
     next: 'Wheel+', prev: 'Wheel-', call: 'KeyZ', score: 'Tab',
   },
@@ -43,7 +43,8 @@ export const settings = (() => {
     const saved = JSON.parse(localStorage.getItem(KEY) || 'null');
     if (saved && saved.keys && !saved.keys.use) delete saved.keys;          // bindings from the arena version: start from the Outbreak layout
     if (saved && !(saved.v >= 2) && saved.sight) { delete saved.sight.color; }        // the reticle used to be red by default
-    const out = merge(DEFAULTS, saved); out.v = 2;
+    if (saved && !(saved.v >= 3) && saved.keys) { if (saved.keys.heal === 'KeyF' && saved.keys.melee === 'KeyV') { saved.keys.heal = 'KeyV'; saved.keys.melee = 'KeyF'; } }        // shove moved to F, medkit to V
+    const out = merge(DEFAULTS, saved); out.v = 3;
     if (saved && saved.guns && typeof saved.guns === 'object') for (const [k, c] of Object.entries(saved.guns)) if (/^\w{2,12}$/.test(k) && /^[0-8]{6}$/.test(c)) out.guns[k] = c;
     return out;
   } catch { return merge(DEFAULTS, null); }
