@@ -66,4 +66,13 @@ console.log('Gun parts');
 console.log('What the infected see of their hits');
 { const { ob, r, me, tick, log, V } = make('blackout', 'versus', { team: 1 }), v = V[0], n = ob.base.nav.nodes.find(q => Math.abs(ob.base.flow[q.i] - 95) < 2); put(v, n.x, n.z); Object.assign(me, { cls: 'lurker', alive: true, ghost: false, hp: 250, x: n.x, y: 0, z: n.z + 1, yaw: 0, clawAt: 0, stunUntil: 0 }); ob.now = fake / 1000; log.length = 0; ob.claw(me); const h = log.filter(e => e.e === 'hit'); ok(h.length === 1 && h[0].d === INF.lurker.dmg && h[0].v === v.id, `a claw reports its damage (${h[0] && h[0].d})`);
   log.length = 0; ob.pin(v, me, 'pounce'); tick(2); const p = log.filter(e => e.e === 'hit'); ok(p.length >= 6 && p.length <= 9 && Math.abs(p.reduce((a, e) => a + e.d, 0) - 20) <= 6, `a pin reports ${p.length} times in 2 s, ${p.reduce((a, e) => a + e.d, 0)} damage in all`); v.hp = 1; log.length = 0; tick(0.5); ok(log.some(e => e.e === 'hit' && e.kill), 'and says so when the survivor goes down'); }
+console.log('Going down, dying and being rescued');
+for (const [diff, n] of [['easy', 3], ['normal', 2], ['hard', 1], ['expert', 0]]) {
+  const { ob, V } = make('blackout', 'campaign', { diff }), v = V[1]; let k = 0; const nd = ob.base.nav.nodes.find(q => Math.abs(ob.base.flow[q.i] - 60) < 3); V.forEach((q, i) => put(q, nd.x + i * 0.4, nd.z)); v.downs = 0;
+  for (let i = 0; i < 6 && !v.dead; i++) { ob.goDown(v, null, 'common'); if (!v.dead) { k++; v.down = false; v.hp = 30; } } ok(k === n && v.dead, `${diff}: goes down ${k} time(s), the next one is death`);
+}
+{ const { ob, tick, V, me } = make('blackout'), v = V.find(p => p !== me), nd = ob.base.nav.nodes.find(q => Math.abs(ob.base.flow[q.i] - 60) < 3); V.forEach((q, i) => put(q, nd.x + i * 0.4, nd.z)); ob.die(v, null, 'common'); tick(SURV.closetWait - 2); ok(v.dead && !v.closet, 'the dead wait first'); tick(4);
+  ok(v.alive && v.closet && ob.flowOf(v.closet.out.x, 0, v.closet.out.z) > 60, 'then stand in a closet further along the route'); const c = v.closet; Object.assign(me, { x: c.out.x, y: 0, z: c.out.z, yaw: Math.atan2(-(c.x - c.out.x), -(c.z - c.out.z)) }); ob.onUse(me, 1); tick(0.5); ok(!v.closet && v.alive && !ob.closed.has(c.door), 'a teammate opens the door and they are back');
+  ok(ob.base.closets.length >= 4, `${ob.base.closets.length} closets in the chapter`); }
+
 console.log(fails ? `\n${fails} FAILED` : '\nHorde OK'); process.exit(fails ? 1 : 0);

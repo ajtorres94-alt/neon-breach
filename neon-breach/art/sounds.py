@@ -1,0 +1,229 @@
+"""Sounds and music -> client/sounds/*.mp3 + manifest.json.   python3 art/sounds.py [group ...]
+Everything is mixed here from CC0 recordings: SFX = the npm package game-sound-effects (Kenney, OpenGameArt and Freesound CC0 clips), VCSL = the Versilian Community Sample Library (instruments).
+Set SND_SFX and SND_VCSL to where they are unpacked. Shots, voices and blows are layered, pitched, saturated and given a tail; loops are rendered on a circle so they have no seam."""
+import glob, json, os, subprocess, sys
+import numpy as np
+from scipy.signal import butter, sosfilt, resample_poly, fftconvolve
+SR = 44100; SFX = os.environ.get('SND_SFX', '/home/claude/snd/dl/game-sound-effects-0.2.6/package/public/sounds'); VC = os.environ.get('SND_VCSL', '/home/claude/snd/VCSL'); OUT = os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', 'client', 'sounds')
+rng = np.random.default_rng(7); cache = {}; MAN = {}
+MOST = {'melee': .55, 'throw': .5, 'heal': 2., 'gun:launcher': 2.2, 'radio': 2.4, 'bile': 1.6, 'rasp': 2.6, 'groan': 3.2, 'die': 4., 'crawler': 2.4, 'sdie': 2.4}      # longest take, seconds
+def load(name):
+    if name in cache: return cache[name].copy()
+    p = name if name.startswith('/') else next(iter(glob.glob(f'{SFX}/*/{name}.mp3')), None); assert p, name
+    x = np.frombuffer(subprocess.run(['ffmpeg', '-v', 'error', '-i', p, '-ac', '1', '-ar', str(SR), '-f', 'f32le', '-'], capture_output=True, check=True).stdout, np.float32).astype(float); a = np.abs(x); m = a.max() or 1
+    i = np.argmax(a > m * .012); x = x[max(0, i - 60):] / m; cache[name] = x; return x.copy()
+def pitch(x, r): return np.interp(np.arange(0, len(x) - 1, r), np.arange(len(x)), x)
+def filt(x, kind, f, n=2): return sosfilt(butter(n, np.clip(np.array(f) / (SR / 2), 1e-4, .98), kind, output='sos'), x)
+lp = lambda x, f, n=2: filt(x, 'lowpass', f, n); hp = lambda x, f, n=2: filt(x, 'highpass', f, n); bp = lambda x, a, b, n=2: filt(x, 'bandpass', [a, b], n)
+sat = lambda x, k: np.tanh(x * k) / np.tanh(k); norm = lambda x, p=1.: x / (np.abs(x).max() or 1) * p; sec = lambda t: int(t * SR)
+def cut(x, t, fade=.04): n = min(len(x), sec(t)); y = x[:n].copy(); f = min(n, sec(fade)); y[n - f:] *= np.linspace(1, 0, f) ** 1.5; return y
+def dec(x, t): return x * np.exp(-np.arange(len(x)) / SR / t)
+def rise(x, t): n = min(len(x), sec(t)); y = x.copy(); y[:n] *= np.linspace(0, 1, n) ** 1.5; return y
+def mix(*L):
+    """(sound, gain, start)..."""
+    n = max(len(x) + sec(t) for x, g, t in L); y = np.zeros(n)
+    for x, g, t in L: y[sec(t):sec(t) + len(x)] += x * g
+    return y
+def noise(t): return rng.normal(size=sec(t)) * .35
+def sub(f0, f1, t, d): n = sec(t); f = f1 + (f0 - f1) * np.exp(-np.arange(n) / SR / d); return np.sin(np.cumsum(f) / SR * 2 * np.pi) * np.exp(-np.arange(n) / SR / (t * .28))
+def room(t, bright=4000, pre=(), seed=0):
+    r = np.random.default_rng(seed); n = sec(t); y = r.normal(size=n) * np.exp(-6.9 * np.arange(n) / n) * .06; y = lp(y, bright, 1); y = y * .5 + lp(y, bright * .3, 1) * 1.2
+    for d, g in pre: y[sec(d):sec(d) + 90] += g * np.hanning(90) * .22
+    return y
+def wet(x, ir, w): y = fftconvolve(np.r_[x, np.zeros(len(ir))], ir)[:len(x) + len(ir)]; y = y / (np.abs(y).max() or 1); return mix((x, 1, 0), (y, w, 0))
+def write(name, x, br='64k'):
+    f = f'{OUT}/{name}.mp3'; y = np.asarray(x, np.float32); ch = 1 if y.ndim == 1 else 2
+    subprocess.run(['ffmpeg', '-v', 'error', '-y', '-f', 'f32le', '-ar', str(SR), '-ac', str(ch), '-i', '-', '-codec:a', 'libmp3lame', '-b:a', br, f], input=y.tobytes(), check=True)
+def put(name, takes, peak=.9, br='64k', trim=True):
+    """Save the takes of one game sound."""
+    L = []; most = MOST.get(name)
+    for i, x in enumerate(takes):
+        if most: x = cut(x, most, most * .4)
+        x = norm(x, peak * .92)
+        if trim: a = np.abs(x) > .004; e = len(a) - np.argmax(a[::-1]); x = cut(x, e / SR + .01, .03)
+        fn = f"{name.replace(':', '_')}{i + 1 if len(takes) > 1 else ''}"; write(fn, x, br); L.append(fn + '.mp3')
+    MAN[name] = L if len(L) > 1 else L[0]
+
+# ---------------------------------------------------------------- weapons
+STREET = room(1.5, 5200, ((.055, .8), (.098, .55), (.171, .4), (.262, .26)), 3)
+def shot(src, r, body, low, crack, thump, tail, k=2.4, dur=.5, mech=None):
+    """A recorded report pitched to size, a hard transient, the push in the chest and the street answering."""
+    out = []
+    for i in range(3):
+        q = r * (1 + (i - 1) * .025); g = cut(pitch(load(src[i % len(src)]), q), dur, dur * .5); g = lp(hp(g, 95), body * 1.25); air = norm(bp(g, 1100, min(body * 1.6, 12000))) ; o = load(src[(i + 1) % len(src)]); o = cut(pitch(o, q * .62), dur * .8, dur * .4)
+        n = noise(.09) * np.exp(-np.arange(sec(.09)) / SR / .010); n = norm(hp(n, crack)); mid = noise(.22) * np.exp(-np.arange(sec(.22)) / SR / (.022 + .03 * tail)); mid = norm(bp(mid, low * 6, low * 34)); s = sub(low * 2.4, low, .30, .025)
+        dry = sat(mix((g, .75, 0), (air, .75, 0), (lp(hp(o, 90), 1100), .4, 0), (n, .9, 0), (mid, .8, 0), (s, thump * .42, .001)), k); w = wet(dry, STREET, tail)
+        L = [(w, 1, 0)]
+        if mech: L += [(cut(hp(load(m), 500), .25), v, t) for m, v, t in mech]
+        out.append(cut(mix(*L), dur + 1.1, .5))
+    return out
+def guns():
+    A, B, C, D = 'gunshot-1', 'gunshot-2', 'gunshot-3', 'gunshot-4'
+    put('gun:pistol', shot([C, D], 1.18, 7500, 78, 2600, .55, .28, 2.2, .34)); put('gun:golden', shot([C, D], .95, 8000, 62, 2400, .8, .4, 2.8, .45))
+    put('gun:revolver', shot([D, B], .84, 6800, 58, 2000, .9, .5, 3.2, .55)); put('gun:deagle', shot([B, D], .76, 6200, 50, 1800, 1.05, .55, 3.6, .6))
+    put('gun:smg', shot([C, D], 1.42, 8200, 88, 3000, .4, .16, 2.0, .2)); put('gun:mp5', shot([D, C], 1.32, 6200, 82, 2600, .42, .15, 1.9, .2)); put('gun:p90', shot([C, D], 1.62, 9500, 98, 3600, .3, .12, 1.8, .16))
+    put('gun:rifle', shot([B, C], .92, 6600, 56, 1800, .85, .42, 3.4, .36)); put('gun:m4', shot([C, B], 1.12, 8600, 66, 2600, .68, .36, 3.0, .3)); put('gun:aug', shot([D, C], 1.02, 7600, 62, 2300, .7, .34, 2.8, .32))
+    put('gun:shotgun', shot([B, D], .70, 5400, 46, 1500, 1.15, .5, 3.8, .55)); put('gun:spas', shot([D, B], .64, 5000, 43, 1400, 1.2, .52, 4.0, .6))
+    put('gun:mossberg', shot([B, A], .60, 5200, 42, 1500, 1.25, .55, 4.0, .6, [('reload-2', .30, .36)]))
+    put('gun:sniper', shot([B, A], .66, 9000, 44, 2200, 1.2, .8, 4.0, .75, [('reload-1', .22, .55)]))
+    put('gun:launcher', [mix((norm(lp(pitch(load('thrusterFire_001'), .8), 5000)), .8, 0), (sub(130, 38, .5, .05), .9, 0), (cut(load('whoosh-3'), 1.), .5, .02))])
+    for n, L in dict(magout=[('metalClick', 1., .9), ('cloth2', .35, 1.2)], magin=[('metalLatch', 1., .85), ('impactPlate_light_001', .5, .8)], rack=[('reload-1', 1., 1.05), ('metalClick', .5, 1.2)], cyl=[('metalClick', 1., .8), ('lever-1', .5, 1.2)], loader=[('metalClick', .8, 1.3), ('impactMetal_light_002', .3, 1.1)],
+                      cylclose=[('metalLatch', 1., 1.1)], shell=[('reload-4', .9, 1.), ('impactPlastic', 0, 1)], pump=[('reload-2', 1., .9)], boltup=[('metalClick', .9, .85)], boltback=[('reload-3', 1., .9)], boltfwd=[('reload-4', 1., .85), ('metalLatch', .6, 1.)], bolt=[('reload-3', 1., 1.05)], rocketin=[('impactMetal_medium_001', .6, .7), ('metalLatch', .8, .7)], rocketlock=[('unlock-2', 1., .9)], empty=[('metalClick', 1., 1.35)]).items():
+        put(n, [mix(*[(cut(hp(pitch(load(s), r), 120), .9), g, 0) for s, g, r in L if g])], .75)
+    put('eject', [mix(*[(cut(pitch(load(f'casing-{k % 3 + 1}'), 1 + k * .06), .7), .7, k * .05) for k in range(5)])], .5)
+    put('brass', [cut(pitch(load(f'casing-{k}'), r), .8) for k in (1, 2, 3) for r in (1., 1.18)], .5); put('weapon', [mix((cut(load('metalLatch'), .5), .8, 0), (cut(load('cloth3'), .4), .5, 0), (cut(load('reload-3'), .3), .6, .11))], .7)
+    # explosion: crack, fireball, the ground, then rubble coming down
+    put('boom', [wet(sat(mix((lp(pitch(load(f'explosionCrunch_00{k}'), .55), 6000), 1, 0), (pitch(load(f'lowFrequency_explosion_00{k % 2}'), .7), 1, 0), (sub(95, 26, 1.1, .09), 1.2, 0), (lp(cut(pitch(load('gunshot-1'), .45), 1.6), 3000), .8, 0), (cut(lp(pitch(load('thunder-1'), .8), 1500), 3.2, 1.6), .5, .12), *[(cut(hp(load(f'impactMining_00{j}'), 300), .5), .10 + .1 * rng.random(), .45 + rng.random() * 1.3) for j in range(5)]), 2.6), STREET, .35) for k in (0, 2, 3)], .97, '80k')
+
+# ---------------------------------------------------------------- the infected
+GR = room(1.1, 2200, ((.04, .4), (.09, .25)), 5)
+def vox(L, k=1.6, w=.2, top=6500):
+    return wet(sat(lp(mix(*[(norm(pitch(load(s), r)), g, t) for s, r, g, t in L]), top), k), GR, w)
+def infected():
+    Zs = [f'zombie-{k}' for k in range(1, 6)]; Rs = [f'roar-{k}' for k in range(1, 6)]
+    put('groan', [vox([('zombie-1', .82, 1, 0), ('breath-3', .7, .25, 0)]), vox([('zombie-2', .74, 1, 0)]), vox([('zombie-1', .66, 1, 0), ('snore-2', .8, .3, .1)]), vox([('zombie-2', .92, 1, 0), ('breath-1', .6, .5, 1.1)]), vox([('zombie-3', .58, 1, 0), ('zombie-4', .6, .7, .7)]), vox([('zombie-1', .97, 1, 0)])], .8)
+    put('snarl', [vox([(z, r, 1, 0), (q, p, .55, .03)], 2.6, .22) for z, r, q, p in [('zombie-3', .95, 'roar-1', 1.25), ('zombie-4', .9, 'roar-2', 1.3), ('zombie-5', .8, 'roar-3', 1.2), ('zombie-3', 1.15, 'roar-4', 1.35), ('zombie-4', 1.12, 'roar-5', 1.25), ('zombie-2', 1.25, 'roar-1', 1.5)]], .85)
+    put('zdie', [mix((vox([(z, r, 1, 0)], 2.2, .2), .8, 0), (cut(load(f'squish-{i % 5 + 1}'), .5), .6, .02), (cut(load(f'impactPunch_medium_00{i}'), .3), .5, 0), (cut(load(f'impactSoft_heavy_00{i}'), .5), .7, .42)) for i, (z, r) in enumerate([('zombie-5', .9), ('zombie-4', .75), ('zombie-3', .8), ('zombie-5', 1.1)])], .8)
+    put('sdie', [mix((vox([('roar-2', .8, 1, 0), ('scream-1', .62, .4, .05)], 2.2, .35), 1, 0), (load('squish-3'), .5, .1)), mix((vox([('roar-4', .75, 1, 0), ('zombie-1', 1.1, .5, .2)], 2.2, .35), 1, 0), (load('squish-5'), .5, .1))], .85)
+    # warnings: each special has its own voice
+    put('lurker', [vox([('scream-1', 1.28, 1, 0), ('hiss-1', 1.1, .35, .05)], 2.4, .45, 9000), vox([('scream-1', 1.12, 1, 0), ('roar-3', 1.7, .4, .1)], 2.4, .45, 9000)], .8)
+    put('tether', [vox([('zombie-5', .62, 1, 0), ('burp-1', .8, .5, .1), ('zombie-5', .55, .9, .62), ('squish-2', .7, .4, .7)], 2, .35)], .8)
+    put('bloater', [vox([('burp-2', .62, 1, 0), ('bubbles-2', .7, .5, 0), ('zombie-2', .55, .4, .1)], 1.8, .25, 4200), vox([('burp-3', .58, 1, 0), ('bubbles-4', .6, .5, .1), ('zombie-1', .5, .4, .1)], 1.8, .25, 4200)], .8)
+    put('spitter', [vox([('hiss-2', .8, .8, 0), ('spray-1', .7, .4, .1), ('zombie-4', 1.5, .5, 0)], 2, .3, 9500)], .75)
+    put('rammer', [mix((vox([('roar-5', .62, 1, 0), ('roar-1', .55, .8, .08)], 3, .4), 1, 0), *[(cut(load(f'ground_slam-{j % 5 + 1}'), .3), .5, .5 + j * .16) for j in range(5)])], .95)
+    put('crawler', [vox([('roar-3', .85, 1, 0), ('snore-1', 1.3, .5, 0), ('squish-1', .8, .5, .1)], 2.6, .25)], .85); put('rasp', [vox([('snore-3', .62, 1, 0), ('breath-3', .55, .5, 0)], 1.4, .2, 3600), vox([('snore-2', .55, 1, 0)], 1.4, .2, 3600)], .5)
+    # her crying: short breaths caught on a falling voice
+    def sob(seed):
+        r = np.random.default_rng(seed); L = []; t = 0
+        for k in range(4):
+            d = r.uniform(.28, .5); n = sec(d); f = r.uniform(430, 520) * (1 - .24 * np.linspace(0, 1, n) ** .7) * (1 + .018 * np.sin(np.arange(n) / SR * 2 * np.pi * 6.2)); ph = np.cumsum(f) / SR * 2 * np.pi; v = sum(np.sin(ph * h) * a for h, a in ((1, 1), (2, .5), (3, .32), (4, .12), (5, .08))); v = bp(v + noise(d) * .25, 350, 3200) * np.hanning(n) ** .6; L.append((norm(v), r.uniform(.6, 1), t)); g = cut(hp(pitch(load(f'gasp-{k % 3 + 1}'), 1.25), 500), .3); L.append((norm(g), .22, t + d)); t += d + r.uniform(.12, .3)
+        return wet(mix(*L), room(2.6, 3800, (), 11), .5)
+    put('sob', [sob(1), sob(2), sob(3)], .6); put('weeperrage', [vox([('scream-1', 1.0, 1, 0), ('scream-1', .74, .8, .06), ('roar-4', 1.1, .6, .1)], 3.2, .5, 10000)], .97)
+    put('brute', [mix((vox([('roar-1', .46, 1, 0), ('roar-5', .42, .9, .1), ('thunder-1', .7, .3, 0)], 3.4, .5, 3800), 1, 0), (sub(60, 27, 1.6, .3), .7, 0))], .98)
+    put('squeak', [mix(*[(cut(pitch(load(f'plastic-{k + 1}'), 1.7), .2), .0, 0) for k in range(1)], *[(norm(np.sin(np.cumsum(np.linspace(750 + 130 * (k % 2), 1350, sec(.09))) / SR * 2 * np.pi) * np.hanning(sec(.09)) + .3 * np.sin(np.cumsum(np.linspace(1500, 2700, sec(.09))) / SR * 2 * np.pi) * np.hanning(sec(.09))), .9, k * .27) for k in range(3)])], .5)
+    # the crowd: dozens of voices at different distances
+    def crowd(t, n, seed, loud=1., circ=False):
+        r = np.random.default_rng(seed); N = sec(t); y = np.zeros(N * (1 if circ else 1) + sec(3)); src = Zs + Rs + ['scream-1', 'gasp-2']
+        for k in range(n):
+            s = src[r.integers(len(src))]; q = r.uniform(.6, 1.35); d = r.uniform(0, 1) ** .7; x = lp(norm(pitch(load(s), q)), 5200 - 4200 * d); x = cut(x, 2.5); at = int(r.uniform(0, 1) * N); g = (1.1 - .8 * d) * loud * (.5 if s == 'scream-1' else 1); e = min(len(y), at + len(x)); y[at:e] += x[:e - at] * g
+        y[:len(y) - N] += y[N:] if circ else 0; y = y[:N] if circ else y; return y
+    put('horde', [wet(sat(crowd(2.6, 34, s) * .4, 2.), room(2.2, 1800, (), 21), .6) for s in (1, 2)], .9); put('hordebig', [mix((wet(sat(rise(crowd(4.2, 90, s), .5) * .3, 2.4), room(3, 1500, (), 22), .7), 1, 0), (sub(52, 34, 3.5, 1.), .35, 0)) for s in (3, 4)], .97, '80k')
+    loop('hordeloop', circ_verb(sat(crowd(9, 170, 5, circ=True) * .22, 1.8), room(1.8, 1700, (), 23), .5), .8)
+    r = np.random.default_rng(9); N = sec(6); y = np.zeros(N)
+    for k in range(330): x = cut(lp(pitch(load(f'footstep_concrete_00{r.integers(5)}'), r.uniform(.75, 1.1)), r.uniform(700, 3800)), .16); at = r.integers(N); i = (at + np.arange(len(x))) % N; y[i] += x * r.uniform(.15, 1)
+    loop('feetloop', circ_verb(y, room(.7, 1500, (), 24), .3), .7)
+def circ_verb(x, ir, w): n = len(x); y = np.fft.irfft(np.fft.rfft(x) * np.fft.rfft(np.r_[ir, np.zeros(max(0, n - len(ir)))][:n]), n); return x + norm(y, np.abs(x).max()) * w
+LOOPS = {}
+def loop(name, x, peak=.8, br='64k', pad=.5):
+    """A seamless loop: written with half a second of itself on either side; the player loops the middle, so the encoder's silence never shows."""
+    x = norm(x, peak); n = sec(pad); y = np.concatenate([x[-n:], x, x[:n]]); write(name, y, br); MAN[name] = {'f': name + '.mp3', 'loop': [round(pad * .6, 4), round(pad * .6 + len(x) / SR, 4)]}
+
+# ---------------------------------------------------------------- people, blows, things
+def foley():
+    put('step', [mix((cut(load(f'footstep_concrete_00{k}'), .3), 1, 0), (cut(lp(load(f'impactSoft_medium_00{k}'), 700), .12), .12, 0), (cut(hp(load(f'impactMining_00{k}'), 1500), .12), .16, .01)) for k in range(5)], .6); put('stepin', [cut(load(f'footstep0{k}'), .35) for k in (0, 2, 4, 6, 8)], .5)
+    put('land', [mix((load('impactSoft_heavy_001'), 1, 0), (load('footstep_concrete_002'), .7, .02), (load('cloth1'), .4, 0))], .7); put('jump', [cut(load('cloth4'), .35)], .35)
+    put('melee', [mix((pitch(load(f'whoosh-{k}'), .95), 1, 0), (cut(load('cloth2'), .3), .35, 0)) for k in (1, 2, 4)], .6); put('throw', [pitch(load('whoosh-1'), 1.15), pitch(load('whoosh-4'), 1.2)], .5)
+    put('meleehit', [sat(mix((load(f'impactPunch_heavy_00{k}'), 1, 0), (lp(load(f'impactSoft_heavy_00{k}'), 900), .9, 0), (sub(120, 48, .2, .03), .6, 0)), 2) for k in range(4)], .85)
+    put('punch', [sat(mix((pitch(load('impactPunch_heavy_002'), .6), 1, 0), (pitch(load(f'ground_slam-{k}'), .7), 1, 0), (sub(90, 30, .5, .06), 1, 0)), 2.6) for k in (1, 3)], .97)
+    put('claw', [mix((cut(hp(load(f'whoosh-{k % 5 + 1}'), 400), .2), .5, 0), (cut(load(f'impactPunch_medium_00{k}'), .25), .9, .05), (cut(load(f'squish-{k + 1}'), .3), .45, .06), (cut(load('paper-2'), .2), .3, .05)) for k in range(4)], .75)
+    put('pop', [mix((sat(mix((pitch(load('lowFrequency_explosion_000'), .95), 1, 0), (pitch(load('explosionCrunch_001'), .7), .45, 0), (sub(100, 34, .4, .04), .9, 0)), 2.4), 1, 0), (pitch(load('squish-1'), .6), .9, .02), (pitch(load('squish-4'), .75), .8, .09), (pitch(load('splash-2'), .75), .7, .05), (load('slime_000'), .5, .15), *[(cut(pitch(load(f'squish-{j % 5 + 1}'), 1.1 + .1 * j), .3), .35, .4 + j * .14) for j in range(6)])], .97)
+    put('bile', [mix((pitch(load('splash-4'), .8), 1, 0), (load('slime_001'), .6, .05), (load('squish-2'), .6, .1))], .75); put('acid', [cut(mix((load('frying_sizzle-2'), 1, 0), (hp(load('hiss-3'), 2000), .4, 0)), 2.4, 1.2)], .6)
+    put('molotov', [mix((load('impactGlass_heavy_001'), 1, 0), (load('glass_003'), .5, .03), (rise(cut(load('campfire-2'), 3, 1.4), .1), .9, .06), (sub(80, 40, .5, .1), .5, .05), (cut(load('thrusterFire_002'), .9, .6), .5, .05))], .9)
+    put('hurt', [mix((load(f'impactPunch_medium_00{k}'), 1, 0), (cut(pitch(load(f'gasp-{k + 1}'), .82), .6), .55, .03)) for k in range(3)], .75); put('dieo', [mix((vox([('gasp-1', .7, 1, 0)], 2, .1), .7, 0), (load('impactSoft_heavy_003'), 1, .35))], .8)
+    put('die', [mix((vox([('gasp-3', .6, 1, 0)], 2, .3), .7, 0), (load('impactSoft_heavy_004'), 1, .4), (sub(70, 30, 1.6, .4), .7, 0))], .85); put('downed', [mix((vox([('gasp-2', .72, 1, 0)], 2, .2), .9, 0), (load('impactSoft_heavy_000'), .9, .25), (load('cloth1'), .5, .2))], .85)
+    put('thud', [mix((pitch(load(f'impactMetal_heavy_00{k}'), .55), 1, 0), (pitch(load(f'impactPlate_heavy_00{k}'), .6), .8, 0), (sub(75, 40, .35, .05), .8, 0)) for k in range(4)], .95)
+    put('door', [mix((pitch(load('creak2'), .75), .6, 0), (cut(load('gate-2'), 1.2), .8, 0), (pitch(load('impactMetal_heavy_003'), .7), .8, .55), (load('metalLatch'), .7, .62))], .85); put('lock', [mix((load('metalLatch'), 1, 0), (pitch(load('unlock-3'), .8), .9, .08), (pitch(load('impactMetal_medium_002'), .8), .4, .12))], .8)
+    put('heal', [mix((load('zipper-1'), .8, 0), (load('cloth3'), .9, .25), (load('paper-3'), .7, .5), (load('cloth1'), .8, .8))], .6); put('pills', [mix((load('plastic-2'), .9, 0), *[(cut(load(f'impactPlank_medium_00{j}'), .05), .3, .1 + j * .05) for j in range(4)], (load('drink-2'), .7, .4))], .6)
+    put('pickup', [mix((load('cloth2'), 1, 0), (load('metalClick'), .35, .06))], .55); put('radio', [mix((cut(load('electric-1'), .7), .6, 0), (load('computerNoise_002'), .4, .4), (hp(noise(1.2), 1500) * np.exp(-np.arange(sec(1.2)) / SR / .5), .35, 0))], .6)
+    put('alarm', [cut(wet(sat(load('siren-1') if len(load('siren-1')) else 0, 1.5), STREET, .5), 13, 3)], .75, '56k'); put('tink', [load('impactMetal_light_001'), load('impactMetal_light_003')], .6)
+    h = mix((sub(62, 38, .3, .05), 1, 0), (sub(55, 34, .28, .05), .75, .24)); loop('heartloop', np.r_[h, np.zeros(sec(.95) - len(h))] if len(h) < sec(.95) else h[:sec(.95)], .9)
+def ambience():
+    def bed(L, t, seed, rt=1.5):
+        r = np.random.default_rng(seed); N = sec(t); y = np.zeros(N)
+        for s, q, f, g in L:
+            x = lp(pitch(load(s), q), f); f_ = sec(1.2)
+            if len(x) < f_ * 2.5: x = np.tile(x, 6)
+            e = np.ones(len(x)); e[:f_] = np.linspace(0, 1, f_) ** .5; e[-f_:] = np.linspace(1, 0, f_) ** .5; x = x * e; at = 0
+            while at < N: i = (at + np.arange(len(x))) % N; np.add.at(y, i, x * g); at += len(x) - f_
+        return y
+    loop('amb_blackout', bed([('wind-4', .62, 1400, 1), ('wind-1', .45, 700, .8), ('traffic-3', .5, 260, .25)], 24, 1), .7, '56k'); loop('amb_underpass', bed([('wind-2', .35, 420, 1), ('fridge-2', .6, 500, .35), ('generator-1', .5, 220, .4)], 20, 2) + .0, .7, '56k'); loop('amb_harbor', bed([('ocean_wave-2', .7, 1600, .9), ('ocean_wave-4', .6, 1100, .8), ('wind-4', .55, 900, .6)], 24, 3), .7, '56k')
+    FAR = room(4.5, 900, ((.21, .5), (.44, .3)), 31); far = lambda s, r, f=900, t=3: cut(wet(cut(lp(pitch(load(s), r), f), t), FAR, 1.1), t + 3.5, 2)
+    put('far', [far('clang-2', .5), far('dog-3', .8, 1100), far('scream-1', .8, 900), far('gunshot-2', .6, 600), far('impactMetal_heavy_001', .4), far('creak3', .45, 1200), far('wolf_howl-1', .85, 1000, 5), far('roar-2', .6, 700), far('car_crash-1', .7, 700, 4), far('crow-1', .8, 1200)], .75)
+    put('farin', [far('clang-3', .45, 1300), far('chain-2', .6, 1800), far('impactMetal_heavy_004', .35, 1000), far('roar-5', .55, 800), far('creak1', .4, 1500), far('ground_slam-2', .5, 700), far('zombie-1', .6, 900), far('drip-2', .9, 5000), far('drip-4', .8, 5000)], .7)
+    put('drip', [wet(cut(load(f'drip-{k}'), .5), room(3, 5000, (), 33), .7) for k in (1, 2, 3)], .5); loop('fireloop', bed([('campfire-1', .9, 5000, 1), ('campfire-3', .75, 3000, .6)], 9, 4), .7, '56k')
+
+# ---------------------------------------------------------------- the score: four layers that fade in and out over one another (client/audio.js), all in D
+def inst(path): f = glob.glob(f'{VC}/**/{glob.escape(path)}.wav', recursive=True); assert f, path; return load(f[0])
+NOTE = {n: i for i, n in enumerate('C C# D D# E F F# G G# A A# B'.split())}
+def midi(s): i = 2 if s[1] == '#' else 1; return NOTE[s[:i]] + 12 * (int(s[i:]) + 1)
+class Tape:
+    """A circular stereo tape: whatever runs past the end comes round to the beginning."""
+    def __init__(s, t): s.n = sec(t); s.y = np.zeros((2, s.n)); s.send = np.zeros((2, s.n))
+    def put(s, x, t, g=1., pan=0., w=.5):
+        i = (sec(t) + np.arange(len(x))) % s.n; l, r = np.cos((pan + 1) * np.pi / 4), np.sin((pan + 1) * np.pi / 4)
+        for c, a in enumerate((l, r)): np.add.at(s.y[c], i, x * g * a); np.add.at(s.send[c], i, x * g * a * w)
+    def done(s, rt=5., bright=3000, wetg=1.):
+        out = []
+        for c in range(2): ir = room(rt, bright, (), 50 + c); ir = np.r_[ir, np.zeros(max(0, s.n - len(ir)))][:s.n]; v = np.fft.irfft(np.fft.rfft(s.send[c]) * np.fft.rfft(ir), s.n); out.append(s.y[c] + v * wetg)
+        return np.stack(out, 1)
+def swell(x, a=1.5, r=2.): n, m = min(len(x) // 2, sec(a)), min(len(x) // 2, sec(r)); y = x.copy(); y[:n] *= np.sin(np.linspace(0, np.pi / 2, n)) ** 2; y[-m:] *= np.cos(np.linspace(0, np.pi / 2, m)) ** 2; return y
+def tuned(path, root, note): return pitch(inst(path), 2 ** ((midi(note) - midi(root)) / 12))
+def long(x, t):
+    """Stretch a held note by overlapping copies of its middle."""
+    a, b = int(len(x) * .22), int(len(x) * .72); m = x[a:b]; f = len(m) // 3; e = np.ones(len(m)); e[:f] = np.linspace(0, 1, f) ** .5; e[-f:] = np.linspace(1, 0, f) ** .5; N = sec(t); y = np.zeros(N + len(m)); at = 0
+    while at < N: y[at:at + len(m)] += m * e; at += len(m) - f
+    return y[:N]
+def music():
+    r = np.random.default_rng(12); PED = lambda n: tuned('NT5_PedalQuiet_C1_rr1', 'C1', n); VIB = lambda n: tuned('Vibes_bowed_D4_rr1_Main', 'D4', n) if midi(n) > 55 else tuned('Vibes_bowed_A2_rr1_Main', 'A2', n); GLS = lambda n: tuned('glass1_D#4_Slow_1_Main', 'D#4', n); PSA = lambda n: tuned('BowedPsaltery_D4_Main_LongBow_rr1', 'D4', n); PNO = lambda n: tuned('GPiano_sus_C1_v2_rr1_Player', 'C1', n) if midi(n) < 34 else tuned('GPiano_sus_D3_v2_rr1_Player', 'D3', n) if midi(n) < 60 else tuned('GPiano_sus_C5_v2_rr1_Player', 'C5', n)
+    # 1. dread: always there. A drone that beats against itself, bowed metal, a piano note nobody answers
+    T = Tape(80); dr = lp(long(PED('D1'), 40), 420); T.put(swell(dr, 6, 6), 0, .50, 0, .3); T.put(swell(lp(long(PED('D#1'), 26), 380), 7, 7), 38, .34, .2, .3); T.put(swell(lp(long(PED('D1'), 24), 420), 6, 6), 62, .46, -.1, .3)
+    dg = lp(pitch(inst('Didgeridoo1_Sus2_Main'), .5), 700); [T.put(swell(cut(dg, 14), 4, 5), t, .22, p, .7) for t, p in ((8, -.5), (44, .5))]
+    for t, n, g, p in ((3, 'A3', .12, -.6), (14, 'A#3', .11, .5), (25, 'D4', .12, -.2), (33, 'D#4', .10, .6), (47, 'A3', .12, .4), (56, 'G#3', .12, -.6), (67, 'C#4', .11, .1)): T.put(swell(cut(VIB(n), 9), 2.5, 4), t, g, p, 1.4)
+    for t, n, p in ((10, 'A5', .7), (30, 'D#6', -.7), (52, 'A5', -.4), (70, 'E6', .5)): T.put(swell(cut(GLS(n), 9), 3, 4), t, .035, p, 2)
+    for t, n, g, p in ((6, 'D3', .16, .1), (7.4, 'D#3', .10, .2), (22, 'A2', .16, -.2), (41, 'D3', .15, .1), (42.4, 'C#3', .10, .2), (59, 'F3', .13, -.1), (61.2, 'E3', .11, 0), (74, 'D2', .16, 0)): T.put(cut(PNO(n), 7, 4), t, g, p, 1.6)
+    for t, s, q, g in ((18, 'susCymb1_scrape_1', .5, .10), (50, 'gong_scrape_mf', .6, .13), (64, 'susCymb1_bow_13', .6, .08), (36, 'BrakeDrum1_Bowed_rr2_Mid', .45, .10)): T.put(cut(pitch(inst(s), q), 9, 3), t, g, r.uniform(-.7, .7), 1.6)
+    loop('mus_dread', T.done(6.5, 2600, 1.5), .62, '112k')
+    # 2. unease: they have noticed you. Clusters sliding out of tune, a slow heart
+    T = Tape(48)
+    for t in np.arange(0, 48, 1.5): T.put(lp(pitch(inst('BDrumNew_hit_v3_rr1_Sum'), .72), 260), t, .50, 0, .4); T.put(lp(pitch(inst('BDrumNew_hit_v2_rr2_Sum'), .68), 240), t + .34, .32, 0, .4)
+    for t, ns in ((0, ('D3', 'D#3', 'A3')), (12, ('D3', 'E3', 'A#3')), (24, ('C#3', 'D3', 'G#3')), (36, ('D3', 'D#3', 'F3', 'B3'))):
+        for k, n in enumerate(ns): x = long(PSA(n), 13); w = 1 + .008 * np.sin(np.arange(len(x)) / SR * 2 * np.pi * (.21 + .07 * k)) + .02 * np.linspace(0, 1, len(x)) * (k - 1); x = np.interp(np.cumsum(w), np.arange(len(x)), x); x *= .7 + .3 * np.sin(np.arange(len(x)) / SR * 2 * np.pi * (7.5 + k)); T.put(swell(lp(x, 2600), 3.5, 3.5), t, .085, (k - 1) * .6, 1.1)
+    for t, s, q, g in ((8, 'susCymb1_cresc_4s', .8, .16), (20, 'susCymb1_bow_17', .7, .10), (31.5, 'susCymb1_cresc_4s', .7, .18), (44, 'susCymb1_cresc_4s', .9, .16)): T.put(cut(pitch(inst(s), q), 7, 2), t, g, r.uniform(-.5, .5), .9)
+    for t in (11.6, 35.6): T.put(cut(pitch(inst('Timpani1_Roll_v3_rr1_Sum'), .8), 4, 2), t - 3, .3, .3, .7)
+    loop('mus_unease', T.done(4.5, 3200, 1.2), .7, '112k')
+    # 3. the horde: 132 beats a minute, toms, timpani and struck iron, strings sawing at a semitone
+    b = 60 / 132; T = Tape(b * 64); BD, TH, TI = inst('BDrumNew_hit_v7_rr1_Sum'), inst('TomH_HitM_v4_rr1_Mid'), inst('Timpani1_Hit_v4_rr1_Sum'); BR, AN = inst('BrakeDrum1_Hammer_v3_rr1_Mid'), inst('Anvil_Hit1_v3_rr1_Mid')
+    for bar in range(16):
+        t0 = bar * 4 * b; hot = bar % 4 == 3
+        for q, g in ((0, 1), (.75, .7), (1.5, .85), (2.5, .8), (3, .95), (3.5, .6)): T.put(pitch(BD, .8), t0 + q * b, .55 * g, 0, .25)
+        for q in np.arange(0, 4, .25): a = q in (.5, 1.25, 2, 2.75, 3.25) or (hot and q >= 2); T.put(cut(pitch(TH, .62 + .12 * (int(q * 4) % 3)), .5), t0 + (q + r.normal(0, .008)) * b, (.36 if a else .12) * r.uniform(.8, 1.1), .5 if int(q * 4) % 2 else -.5, .35)
+        T.put(pitch(TI, .75 if bar % 8 < 4 else .7), t0, .5, -.2, .5); T.put(pitch(TI, .794 if bar % 2 else .75), t0 + 2.5 * b, .35, .2, .5)
+        if bar % 2: T.put(cut(pitch(BR, .6), 1.5), t0 + 1 * b, .20, .6, .8); T.put(cut(pitch(AN, .5), 1.5), t0 + 3 * b, .13, -.6, .8)
+        for q in np.arange(0, 4, .5): n = ('D3', 'D3', 'D#3', 'D3', 'D3', 'F3', 'D#3', 'D3')[int(q * 2)] if bar % 8 < 6 else ('G#3', 'G3', 'F#3', 'F3', 'E3', 'D#3', 'D3', 'C#3')[int(q * 2)]; [T.put(swell(cut(lp(sat(PSA(n)[sec(.35):], 3) , 2400), b * .48, .05), .012, .05), t0 + q * b, .13, p, .3) for p in (-.35, .35)]; T.put(cut(lp(sat(PED(n[:-1] + '1'), 4), 800), b * .45, .06), t0 + q * b, .22, 0, .1)
+        if bar % 4 == 0: T.put(cut(inst('susCymb1_hit_f1'), 3, 2), t0, .16, .3, .6)
+        if bar % 8 == 7: T.put(cut(inst('susCymb1_cresc_1.5s'), 2.4, .5), t0 + 4 * b - 1.6, .3, 0, .6)
+    loop('mus_horde', T.done(1.9, 4200, .8), .85, '112k')
+    # 4. the Brute: half as fast, twice as heavy
+    b = 60 / 88; T = Tape(b * 32)
+    for bar in range(8):
+        t0 = bar * 4 * b
+        for q, g in ((0, 1), (.5, .6), (2, .9), (3, .7), (3.5, .7)): T.put(pitch(BD, .62), t0 + q * b, .8 * g, 0, .4); T.put(pitch(TI, .56 if bar % 2 == 0 else .594), t0 + q * b, .5 * g, .1, .5)
+        for k, n in enumerate(('D1', 'D2', 'G#2') if bar % 2 == 0 else ('D#1', 'D#2', 'A2')): x = cut(lp(sat(long(PED(n), 4 * b), 5), 1500), 2.6 * b, .8 * b); T.put(rise(x, .05), t0, .27, (k - 1) * .5, .5)
+        T.put(cut(pitch(BR, .42), 2), t0 + 2 * b, .28, -.5, .9); 
+        if bar % 4 == 0: T.put(cut(pitch(inst('gong_f'), .7), 7, 4), t0, .35, .3, .5)
+        T.put(cut(pitch(inst('Didgeridoo1_Bark1_Main_rr3'), .62), 1.4), t0 + 1 * b, .3, .5, .6)
+    loop('mus_brute', T.done(2.6, 3000, .9), .9, '112k')
+    # stings
+    def sting(L, rt=4): T = Tape(9); [T.put(x, t, g, p, w) for x, t, g, p, w in L]; return T.done(rt, 3000, 1.2).mean(1)
+    put('sting', [sting([(cut(PNO(n), 6, 3), .02 * k, .35, 0, 1) for k, n in enumerate(ns)] + [(cut(pitch(inst('gong_mf'), .8), 5, 3), 0, .3, 0, .7), (cut(swell(VIB(v), .02, 3), 5), 0, .22, 0, 1.4)]) for ns, v in ((('C1', 'C#1', 'F#1', 'G1'), 'D#5'), (('D1', 'D#1', 'A1', 'A#1'), 'E5'))], .85, '80k')
+    put('stinghorde', [sting([(cut(inst('susCymb1_cresc_2s'), 2.6, .4), 0, .5, 0, .6), (cut(pitch(inst('gong_fff'), .7), 6, 3), 1.9, .5, 0, .6), (pitch(BD, .6), 1.9, .9, 0, .5), (cut(pitch(TI, .56), 3), 1.9, .7, 0, .6)] + [(cut(swell(PSA(n), .5, 1.), 3.4), .1, .16, 0, .9) for n in ('D4', 'D#4', 'G#4', 'A4')])], .95, '80k')
+    put('lost', [sting([(cut(PNO(n), 7, 4), t, .4, 0, 1.4) for n, t in (('D3', 0), ('C#3', .9), ('A2', 1.8), ('D2', 2.8))] + [(cut(PED('D1'), 6, 3), 2.8, .4, 0, .6)])], .8, '80k'); put('win', [sting([(cut(PNO(n), 7, 4), t, .32, 0, 1.4) for n, t in (('D3', 0), ('A3', .3), ('D4', .6), ('F#4', .9), ('A4', 1.4))] + [(cut(swell(VIB('D4'), .5, 3), 5), .8, .2, 0, 1)])], .7, '80k')
+
+if __name__ == '__main__':
+    os.makedirs(OUT, exist_ok=True); fj = f'{OUT}/manifest.json'; G = dict(guns=guns, infected=infected, foley=foley, ambience=ambience, music=music); want = sys.argv[1:] or list(G)
+    if os.path.exists(fj): MAN.update(json.load(open(fj)))
+    for g in want: G[g](); print(g, 'done', flush=True)
+    json.dump(MAN, open(fj, 'w'), indent=0, sort_keys=True); used = {f for v in MAN.values() for f in ([v] if isinstance(v, str) else [v['f']] if isinstance(v, dict) else v)}
+    for f in os.listdir(OUT):
+        if f.endswith('.mp3') and f not in used: os.remove(f'{OUT}/{f}')
+    print(len(MAN), 'sounds,', len(used), 'files,', sum(os.path.getsize(f'{OUT}/{f}') for f in used) // 1024, 'KB')

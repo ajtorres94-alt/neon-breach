@@ -31,9 +31,11 @@ Deploy anywhere that runs Node ≥ 18 (Railway, Fly, Render…): the start comma
 - **Numbers**: about 20 infected around you in quiet stretches, 100 or more at once in a horde (up to 160-200 on Hard and Expert, never above 200). Only a few can claw one survivor at a time.
 - **Height**: infected climb to windows, fire escapes, container tops and roofs and drop on the team from there; player infected can climb the same spots.
 - **Safe-room doors**: tap Use to open or close, hold it to lock or unlock (from inside). The infected pound on a shut door: a locked one holds far longer. A chapter ends when everyone is in and the door is shut.
+- **Length**: a chapter is a route of about 600 m through ten lanes, roughly five minutes, with two alarm gates and four rescue closets.
+- **Downs**: three on Easy, two on Normal, one on Hard, none on Expert; the next one kills. The dead come back in a rescue closet further on, and the team has to open its door.
 - **Sprint**: hold Sprint for up to 5 seconds of stamina; it refills in 8 after a short pause.
 - **Gunsmith**: eight scopes, barrels, magazines, grips, stocks and attachments per gun, each with a drawback (`shared/gunsmith.js`). Head shots shorten every weapon's time to kill.
-- **Choke points and events**: every chapter is one route snaking through four lanes with narrow gaps, doorways, an overpass corridor and a stairwell. Each chapter has a **route the Director closes** (one of two paths is barricaded each run), a **crescendo** (an alarm gate / flood shutter: start it and hold out until it opens) and, in Harbor, a **finale** (radio the boat, survive the waves and two Brutes, then get everyone onto the pier).
+- **Choke points and events**: every chapter is one route snaking through ten lanes with narrow gaps, doorways, an overpass corridor and a stairwell. Each chapter has a **route the Director closes** (one of two paths is barricaded each run), a **crescendo** (an alarm gate / flood shutter: start it and hold out until it opens) and, in Harbor, a **finale** (radio the boat, survive the waves and two Brutes, then get everyone onto the pier).
 
 ## How the AI Director works
 
@@ -56,7 +58,7 @@ The horde itself is cheap: every common walks downhill on one **flow field** (a 
 
 ## Controls
 
-**Mouse & keyboard**: WASD move · mouse aim · click fire · right-click aim · R reload · **E** use / pick up / hold to revive · **F** hold to use a medkit · **Q** pills · **G** throw · **V** shove · C crouch · Space jump · 1 primary, 2 pistol · hold Z for callouts · Tab scoreboard. As the infected: click to claw, right-click (or E) for your ability; as a ghost, click to spawn. Everything is rebindable in Settings.
+**Mouse & keyboard**: WASD move · mouse aim · click fire · right-click aim · R reload · **E** use / pick up / hold to revive · **V** hold to use a medkit · **Q** pills · **G** throw · **F** shove · C crouch · Space jump · 1 primary, 2 pistol · hold Z for callouts · Tab scoreboard. As the infected: click to claw, right-click (or E) for your ability; as a ghost, click to spawn. Everything is rebindable in Settings.
 
 **Controller**: left stick move · right stick aim · LT aim · RT fire · A jump · B crouch · X reload · Y switch weapon · RB shove · LB throw · D-pad down use / revive · D-pad left medkit · D-pad right pills · D-pad up callouts.
 
@@ -74,6 +76,8 @@ shared/outbreak.js     survivor rules, infected classes, items, director tuning,
 shared/gunsmith.js     gun parts and what they change; shared/maps.js map assembly, flow distance; shared/nav.js navigation (links tagged by the dynamic boxes that block them)
 client/outbreak.js     client side: snapshots, controls for both sides, HUD, audio cues, lights (flashlights, fires)
 client/models.js       Blender characters: loading, skeleton, skinning, the horde drawn in batches
+client/gore.js         bursts, vomit, explosions, splats
+client/audio.js        recorded sounds, wall muffling, echo by place, ambience, the layered score (client/sounds, mixed by art/sounds.py)
 client/kits.js         where each gunsmith part sits on each gun
 client/post.js         ambient shadows, bloom, anti-aliasing, upscaling
 client/infected.js     corpses, items, barricades/gates/doors, panels, claws; client/avatar.js draws the infected bodies

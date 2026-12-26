@@ -12,3 +12,6 @@ Browser co-op zombie shooter: Node server (`server/`, authoritative), rules and 
 - Look at the result: run the server, take screenshots, and compare them with the art bible.
 - Gun parts: numbers in `shared/gunsmith.js`, meshes in `art/attach.py`, positions in `client/kits.js`. A set-up is a six-digit code; the server cleans whatever a client sends.
 - Up to 200 infected are alive at once: anything done per infected per tick must be cheap (`around()` grid, flow fields), and drawing goes through the batches in `client/models.js`.
+- Chapters are ten lanes (`LANES` in `shared/campaign.js`); lanes 2-7 come from `PLACES`. Path nodes sit on a 2 m grid: keep walls between grid lines and doors on them, and run `test/validate-campaign.js`.
+- The map is drawn in blocks (`chunk`/`viewTest` in `client/gl.js`): blocks two lanes away are skipped, so nothing may be visible over a lane wall.
+- Sounds: `art/sounds.py` mixes CC0 recordings into `client/sounds`; nothing with another licence goes in. Every name needs a synthesised stand-in in `client/audio.js`.

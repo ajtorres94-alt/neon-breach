@@ -18,8 +18,10 @@ Variants in the horde carry one loud, worn accent so they can be picked out of a
 
 ## Light
 - One dim, high key light per chapter plus practical lamps. Every bright pool needs a visible source.
-- Chapter `light`: Blackout 0.88, Underpass 0.78, Harbor 0.68. Fog ends at 46, 40 and 50 m.
+- Chapter `light`: Blackout 0.6, Underpass 0.5, Harbor 0.5: light comes from lamps, fires and flashlights, not from the sky. Fog ends at 46, 40 and 50 m.
 - Shadows are dark but not black: the film pass stops blacks short of zero. If a corner can't be read at brightness 1, add a lamp rather than raising `light`.
+- Everything that moves throws a real shadow (`renderDyn`), away from the nearest lamp, or the moon where there is none.
+- The eyes of the infected glow a dull yellow. Teammates are outlined along their own silhouette: blue, red when they need help, white when the next fall kills them.
 - Lamps glow in the air (`drawBeams`) and mist lies below about 1 m (`uMist`, per chapter `theme.mist`, default 0.75).
 
 ## Camera
@@ -40,6 +42,7 @@ Every surface has colour, relief and gloss. Wet is glossy, dust is matt; nothing
 | Brick | the same in brick red |
 | Wood | splintered hole along the grain, splinters |
 | Bodies | short dark mist |
+| Bloater bursting | wet cloud, gobs that fly and stick, lumps, a puddle; never a plain sphere (`client/gore.js`) |
 
 Set in `SURFACES` in `client/impacts.js`. Holes only go on real walls, floors and slabs, not on boxes hidden inside a model.
 
@@ -48,3 +51,9 @@ Set in `SURFACES` in `client/impacts.js`. Holes only go on real walls, floors an
 - Close-up budgets: common infected 10-12k, specials 14-17k, survivors 19-23k, held guns about 24k, vehicles up to 26k, clutter under 3k. Characters and guns need three levels of detail.
 - Edges are bevelled and worn, never razor sharp. Dirt collects low and in creases, wear shows on corners and handles.
 - What exists and what is still wanted: `asset_checklist.md`.
+
+## Guns
+Each keeps the finish of the thing it is modelled on (`PAL` in `art/guns.py`): black service pistol, stainless magnum, nickel hand cannon, wood and orange rifle, sand-coloured carbine, green bullpup and long rifle, walnut pump, grey combat shotgun, red shells on the autoloader. Wrists bend from the hand into the forearm (`bendWrist`), never at an angle.
+
+## Sound
+Recordings, layered: crack, body, chest and the answer of the place. Warnings come first: each special has a voice you can name with your eyes shut. The score is four layers in D (dread, unease, horde, Brute) that follow the tension.

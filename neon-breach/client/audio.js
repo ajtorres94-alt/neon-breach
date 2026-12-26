@@ -1,10 +1,11 @@
+// Sounds are recordings mixed by art/sounds.py (client/sounds); each one has a synthesised stand-in below that plays until it has loaded, or if it is missing.
 // Procedural audio, designed to sit closer to a AAA shooter mix than a chiptune: layered gunshots (crack + body + sub thump +
 // reverberant tail), metallic reload foley, convolution reverb on a send bus, a soft-clip "punch" stage on weapons, and a
 // cyberpunk score: synthwave / dark-electro with four-on-the-floor kick, rolling bass, arps and lead stabs (menu 130 bpm, match 170 bpm).
 // Buses: master -> { sfx, ui, music } ; sfx and music also feed a shared reverb.
 
-let ctx = null, buses = null, noiseBuf = null, rainNodes = null, musicTimer = null, reverb = null, gunBus = null, musicMode = null;
-const vol = { master: 0.8, sfx: 1, ui: 0.8, music: 0.35 };
+let ctx = null, buses = null, noiseBuf = null, rainNodes = null, musicTimer = null, gunBus = null, musicMode = null;
+const vol = { master: 0.8, sfx: 1, ui: 0.8, music: 0.5 };
 
 export function initAudio() {
   if (ctx) { if (ctx.state === 'suspended') ctx.resume(); return; }
@@ -21,20 +22,14 @@ export function initAudio() {
   noiseBuf = ctx.createBuffer(1, len, ctx.sampleRate);
   const d = noiseBuf.getChannelData(0); let b0 = 0, b1 = 0, b2 = 0;
   for (let i = 0; i < len; i++) { const w = Math.random() * 2 - 1; b0 = 0.99765 * b0 + w * 0.099046; b1 = 0.963 * b1 + w * 0.2965164; b2 = 0.57 * b2 + w * 1.0526913; d[i] = (b0 + b1 + b2 + w * 0.1848) * 0.28 * 0.5 + w * 0.5; }
-  // reverb: synthetic stereo impulse response (early reflections + dense decaying tail, darkening over time)
-  const irLen = Math.floor(ctx.sampleRate * 2.4), ir = ctx.createBuffer(2, irLen, ctx.sampleRate);
-  for (let c = 0; c < 2; c++) {
-    const ch = ir.getChannelData(c); let lp = 0;
-    for (let i = 0; i < irLen; i++) {
-      const tt = i / irLen, k = 0.15 + 0.8 * tt;                          // low-pass gets stronger over time
-      lp += (Math.random() * 2 - 1 - lp) * (1 - k);
-      ch[i] = lp * Math.pow(1 - tt, 2.6) * (i < 400 ? 0.2 : 1);
-    }
-    for (const e of [0.011, 0.023, 0.037, 0.052]) ch[Math.floor(e * ctx.sampleRate) + c * 40] += (c ? -0.5 : 0.5) * (1 - e * 8);
-  }
-  reverb = ctx.createConvolver(); reverb.buffer = ir;
-  const wet = ctx.createGain(); wet.gain.value = 0.32; reverb.connect(wet); wet.connect(master);
-  buses.revIn = ctx.createGain(); buses.revIn.connect(reverb);
+  // three places to stand, each with its own echo: an open street between brick walls, a small room, a tunnel. The listener's place decides which one hears the sounds
+  const space = (secs, decay, bright, early, seed) => {
+    const n = Math.floor(ctx.sampleRate * secs), ir = ctx.createBuffer(2, n, ctx.sampleRate); let r = seed; const rnd = () => (r = (r * 16807) % 2147483647) / 1073741823.5 - 1;
+    for (let c = 0; c < 2; c++) { const ch = ir.getChannelData(c); let lp1 = 0; for (let i = 0; i < n; i++) { const u = i / n; lp1 += (rnd() - lp1) * bright * (1 - 0.75 * u); ch[i] = lp1 * Math.exp(-decay * u) * (i < ctx.sampleRate * 0.012 ? 0.15 : 1); } for (const [d, g] of early) { const at = Math.floor((d + c * 0.0017) * ctx.sampleRate); for (let k = 0; k < 40 && at + k < n; k++) ch[at + k] += g * (c ? -1 : 1) * rnd() * (1 - k / 40) * 2.2; } }
+    const v = ctx.createConvolver(); v.buffer = ir; return v;
+  };
+  buses.revIn = ctx.createGain(); buses.spaces = {};
+  for (const [k, v, w] of [['street', space(2.2, 6.2, 0.42, [[0.041, 0.5], [0.073, 0.42], [0.118, 0.3], [0.19, 0.2]], 11), 0.5], ['room', space(0.6, 5.5, 0.6, [[0.006, 0.6], [0.011, 0.5], [0.017, 0.4], [0.026, 0.3]], 23), 0.55], ['tunnel', space(3.4, 5.6, 0.34, [[0.013, 0.6], [0.027, 0.5], [0.043, 0.45], [0.066, 0.35], [0.1, 0.3]], 37), 0.6]]) { const g = ctx.createGain(), wet = ctx.createGain(); g.gain.value = k === 'street' ? 1 : 0; wet.gain.value = w; buses.revIn.connect(g); g.connect(v); v.connect(wet); wet.connect(sfx); buses.spaces[k] = g; }
   // weapon "punch" stage: soft saturation then a gentle high shelf for bite
   const shaper = ctx.createWaveShaper(), curve = new Float32Array(1024);
   for (let i = 0; i < 1024; i++) { const x = i / 512 - 1; curve[i] = Math.tanh(x * 2.2) / Math.tanh(2.2); }
@@ -206,40 +201,64 @@ const SOUNDS = {
 // Drop licensed / royalty-free audio files into client/sounds/ and list them in client/sounds/manifest.json:
 //   { "gun:m4": ["m4_1.ogg", "m4_2.ogg"], "reload": "reload.wav", "boom": "explosion.ogg" }
 // Any sound with an entry plays the recording (random variant, slight pitch jitter) instead of the synthesised one.
-const samples = new Map();
+const samples = new Map();                       // name -> [AudioBuffer]
+const loopAt = new Map();                        // name -> [start, end] of a seamless loop, in seconds
+const LAST = /^(mus_|amb_|far)/;                 // the big ones are fetched after everything that has to be heard at once
 async function loadSamples() {
-  try {
-    const r = await fetch('sounds/manifest.json', { cache: 'no-cache' }); if (!r.ok) return;
-    const man = await r.json();
-    for (const [name, spec] of Object.entries(man)) {
-      const files = (Array.isArray(spec) ? spec : [spec]).filter(f => typeof f === 'string' && /^[\w .\-/]+$/.test(f) && !f.includes('..'));
-      const bufs = [];
-      for (const f of files) { try { const rr = await fetch('sounds/' + f); if (!rr.ok) continue; bufs.push(await ctx.decodeAudioData(await rr.arrayBuffer())); } catch { /* skip bad file */ } }
-      if (bufs.length) samples.set(name, bufs);
-    }
-  } catch { /* no manifest: everything stays synthesised */ }
+  let man; try { const r = await fetch('sounds/manifest.json', { cache: 'no-cache' }); if (!r.ok) return; man = await r.json(); } catch { return; }      // no manifest: everything stays synthesised
+  const jobs = []; for (const [name, spec] of Object.entries(man)) { const isLoop = spec && spec.f; for (const [i, f] of (isLoop ? [spec.f] : Array.isArray(spec) ? spec : [spec]).entries()) if (typeof f === 'string' && /^[\w .\-/]+$/.test(f) && !f.includes('..')) jobs.push({ name, f, loop: isLoop ? spec.loop : null, rank: (LAST.test(name) ? 100 : /^(gun:|groan|snarl|step|zdie|hurt|melee)/.test(name) ? 0 : 10) + i }); }
+  jobs.sort((x, y) => x.rank - y.rank);
+  const work = async () => { for (let j; (j = jobs.shift());) try { const r = await fetch('sounds/' + j.f); if (!r.ok) continue; const buf = await ctx.decodeAudioData(await r.arrayBuffer()); if (j.loop) loopAt.set(j.name, j.loop); if (!samples.has(j.name)) samples.set(j.name, []); samples.get(j.name).push(buf); if (j.name.startsWith('mus_') || j.name.startsWith('amb_')) refresh(); } catch { /* skip a bad file */ } };
+  await Promise.all([1, 2, 3, 4].map(work));
 }
-function playSample(name, v, p) {
-  const bufs = samples.get(name); if (!bufs) return false;
-  const src = ctx.createBufferSource(); src.buffer = bufs[Math.floor(Math.random() * bufs.length)];
-  src.playbackRate.value = 0.97 + Math.random() * 0.06;
-  const g = ctx.createGain(); g.gain.value = v; src.connect(g);
-  const ui = ['hit', 'headshot', 'kill', 'pickup', 'weapon', 'flag', 'capture', 'lost', 'tick', 'callout', 'camalert', 'vote', 'start', 'win', 'click'].includes(name);
-  out(g, ui ? 'ui' : 'sfx', p, ui ? 0 : 0.25);
-  src.start(); return true;
+const UI = new Set(['hit', 'headshot', 'kill', 'weapon', 'flag', 'capture', 'lost', 'tick', 'callout', 'camalert', 'vote', 'start', 'win', 'click', 'sting', 'stinghorde']);
+const LEVEL = { 'gun:shotgun': 0.95, 'gun:spas': 0.95, 'gun:mossberg': 0.95, 'gun:sniper': 1, step: 0.42, stepin: 0.42, brass: 0.35, eject: 0.6, groan: 0.8, claw: 0.75, melee: 0.8, rasp: 0.9, far: 1, farin: 1, sting: 0.75, stinghorde: 0.9, win: 0.9, lost: 0.9 };
+let voices = 0; const lastAt = new Map(), lastTake = new Map();
+/** o: { vol, pan, occ (0..1 how much wall is in the way), d (metres), delay, rate } */
+function playSample(name, v, p, o = {}) {
+  const bufs = samples.get(name); if (!bufs) return false; const now = ctx.currentTime, big = v > 0.5;
+  if (now - (lastAt.get(name) || -1) < (name.startsWith('gun:') ? 0.012 : 0.03) || voices > (big ? 60 : 38)) return true; lastAt.set(name, now);                      // thirty claws in one frame are heard as one
+  let k = Math.floor(Math.random() * bufs.length); if (bufs.length > 1 && k === lastTake.get(name)) k = (k + 1) % bufs.length; lastTake.set(name, k);
+  const src = ctx.createBufferSource(), ui = UI.has(name), g = ctx.createGain(), at = now + (o.delay || 0); src.buffer = bufs[k]; src.playbackRate.value = (o.rate || 1) * (ui ? 1 : 0.955 + Math.random() * 0.09); g.gain.value = v * (LEVEL[name] ?? 0.9); src.connect(g);
+  let n = g; const cut = Math.min(20000, 21000 / (1 + (o.d || 0) * 0.05)) * (o.occ ? 1 - 0.955 * o.occ : 1);                                                         // air takes the top off far sounds, walls take nearly all of it
+  if (cut < 17000) { const f = ctx.createBiquadFilter(); f.type = 'lowpass'; f.frequency.value = Math.max(260, cut); f.Q.value = 0.4; g.connect(f); n = f; }
+  out(n, ui ? 'ui' : 'sfx', p, ui ? 0 : name.startsWith('far') ? 0.15 : 0.14 + Math.min(0.5, (o.d || 0) * 0.022) + (o.occ ? 0.15 : 0));
+  voices++; src.onended = () => { voices--; }; src.start(at); return true;
 }
 
 /** True when a recorded sample overrides this sound name. */
 export const hasSample = (name) => samples.has(name);
 
-/** Play a named sound. opts: {vol (0..1), pan (-1..1)} */
+/** Play a named sound. opts: {vol (0..1), pan (-1..1), occ, d, delay, rate} */
 export function play(name, opts = {}) {
   if (!ctx || !buses) return;
-  const t = ctx.currentTime, v = opts.vol == null ? 1 : opts.vol, p = opts.pan || 0;
-  if (samples.size && playSample(name, v, p)) return;
+  const v = opts.vol == null ? 1 : opts.vol, p = opts.pan || 0; if (!(v >= 0) || !isFinite(v)) return;
+  if (samples.size && playSample(name, v, p, opts)) return;
+  const t = ctx.currentTime + (opts.delay || 0);
   if (name.startsWith('gun:')) { const g = GUN[name.slice(4)]; if (g) g(t, v, p); return; }
   const s = SOUNDS[name]; if (s) s(t, v, p);
 }
+
+// ------------------------------------------------------------------ beds: loops whose level follows the game (the crowd, its feet, fires, your heart, the wind, the four layers of the score)
+const beds = new Map();
+function bed(name, level, pan = 0, tau = 0.4, bus = 'sfx') {
+  if (!ctx || !samples.has(name)) return; let b = beds.get(name);
+  if (!b) {
+    if (level < 0.004) return; const src = ctx.createBufferSource(), g = ctx.createGain(), q = ctx.createStereoPanner ? ctx.createStereoPanner() : null, L = loopAt.get(name) || [0, 0]; src.buffer = samples.get(name)[0]; src.loop = true; if (L[1]) { src.loopStart = L[0]; src.loopEnd = L[1]; } g.gain.value = 0; src.connect(g);
+    if (q) { g.connect(q); q.connect(buses[bus]); } else g.connect(buses[bus]); src.start(0, L[0]); beds.set(name, b = { src, g, q, quiet: 0 });
+  }
+  b.g.gain.setTargetAtTime(level, ctx.currentTime, tau); if (b.q) b.q.pan.setTargetAtTime(Math.max(-1, Math.min(1, pan)), ctx.currentTime, 0.15);
+  if (level < 0.004) { if (!b.quiet) b.quiet = ctx.currentTime; else if (ctx.currentTime - b.quiet > tau * 6 + 1 && !name.startsWith('mus_')) { b.src.stop(); beds.delete(name); } } else b.quiet = 0;
+}
+/** Levels for this moment: { horde, hordePan, feet, fire, firePan, heart } (0..1). */
+export function setBeds(o) { bed('hordeloop', (o.horde || 0) * 0.85, (o.hordePan || 0) * 0.6, 0.5); bed('feetloop', (o.feet || 0) * 0.7, (o.hordePan || 0) * 0.6, 0.35); bed('fireloop', (o.fire || 0) * 0.55, o.firePan || 0, 0.25); bed('heartloop', (o.heart || 0) * 0.95, 0, 0.5); }
+let ambMap = null;
+/** The air of a place: wind in the streets, machines and drips underground, the sea. Null = silence. */
+export function setAmbience(map) { if (map === ambMap) return; const old = ambMap; ambMap = map; if (old) bed('amb_' + old, 0, 0, 0.8); if (map) bed('amb_' + map, 0.34, 0, 1.5); }
+function refresh() { if (ambMap) bed('amb_' + ambMap, 0.34, 0, 1.5); }
+let spaceNow = 'street';
+/** Where the listener stands: 'street' (long, open echo), 'room' (short and close) or 'tunnel' (long and hard). */
+export function setSpace(k) { if (!buses || !buses.spaces || k === spaceNow) return; spaceNow = k; for (const [n, g] of Object.entries(buses.spaces)) g.gain.setTargetAtTime(n === k ? 1 : 0, ctx.currentTime, 0.18); }
 
 /** Rain ambience on/off (two layers: broadband hiss + low rumble). */
 export function setRain(on) {
@@ -277,12 +296,21 @@ const bassNote = (t, m, len, g) => { const f = mtof(m); tone('music', t, f, f, l
 /** Detuned saw stab / lead. */
 const lead = (t, m, len, g, lp = 3200) => { const f = mtof(m); for (const det of [-12, 0, 12]) tone('music', t, f, f, len, 0.06 * g, 'sawtooth', det / 40, { a: 0.006, detune: det, lp, send: 0.45, hold: len * 0.3 }); };
 
+const LAYERS = ['mus_dread', 'mus_unease', 'mus_horde', 'mus_brute'], step01 = (a, b, v) => { v = Math.max(0, Math.min(1, (v - a) / (b - a))); return v * v * (3 - 2 * v); };
+/** The recorded score: dread is always there; unease, the horde and the Brute come in over it as the danger grows, and leave slowly. */
+function score() {
+  const mix = () => { const menu = musicMode === 'menu', T = menu ? 0 : tensionLvl, B = !menu && bruteOn ? 1 : 0, h = step01(0.5, 0.78, T) * (1 - B), u = step01(0.10, 0.34, T) * (1 - 0.75 * h) * (1 - B);
+    for (const [n, v] of [['mus_dread', 1.25 - 0.75 * Math.max(h, B)], ['mus_unease', u * 1.5], ['mus_horde', h * 1.25], ['mus_brute', B]]) { const b = beds.get(n), up = !b || v > b.want; bed(n, v, 0, up ? 0.9 : 3.2, 'music'); if (beds.get(n)) beds.get(n).want = v; } };
+  mix(); musicTimer = setInterval(mix, 250);
+}
 /** mode: 'menu' (130 bpm, moody but moving) | 'match' (170 bpm, full-throttle) */
 export function setMusic(mode) {
   if (musicTimer) { clearInterval(musicTimer); musicTimer = null; }
   musicMode = mode;
+  if (ctx && mode !== 'dread') { setAmbience(null); setBeds({}); setSpace('street'); }
   if (!ctx || !mode) return;
-  if (mode === 'dread') return dreadMusic();
+  if (mode === 'dread' || mode === 'menu') { if (samples.has('mus_dread')) return score(); if (mode === 'dread') dreadMusic(); const wait = setInterval(() => { if (musicMode !== mode) return clearInterval(wait); if (samples.has('mus_dread')) { clearInterval(wait); if (musicTimer) { clearInterval(musicTimer); musicTimer = null; } score(); } }, 700); return; }
+  for (const n of LAYERS) bed(n, 0, 0, 0.6, 'music');
   const menu = mode === 'menu', bpm = menu ? 130 : 170, beat = 60 / bpm, barLen = beat * 4, s16 = beat / 4;
   const prog = menu ? PROG : PROG2;
   const ARP = [0, 2, 1, 3, 2, 1, 3, 2, 0, 3, 1, 2, 3, 1, 2, 3];                         // chord-tone order for the 16th arp

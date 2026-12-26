@@ -11,7 +11,7 @@ export const DEFAULTS = {
   name: '',
   op: 0,
   gfx: { quality: 'high', brightness: 1, fov: 90, fogScale: 1, particles: true, dynRes: true, ao: true, bloom: true, sharpen: 0.4, film: 0.6, mist: true },
-  audio: { master: 0.8, sfx: 1, ui: 0.8, music: 0.35 },
+  audio: { master: 0.8, sfx: 1, ui: 0.8, music: 0.5 },
   mouse: { sens: 1.0, adsMult: 0.7, invert: false },
   pad: { sens: 1.0, deadzone: 0.15, invert: false },
   sight: { shape: 'cross', color: 'white', size: 1 },
@@ -43,6 +43,7 @@ export const settings = (() => {
     const saved = JSON.parse(localStorage.getItem(KEY) || 'null');
     if (saved && saved.keys && !saved.keys.use) delete saved.keys;          // bindings from the arena version: start from the Outbreak layout
     if (saved && !(saved.v >= 2) && saved.sight) { delete saved.sight.color; }        // the reticle used to be red by default
+    if (saved && !(saved.v >= 3) && saved.audio && saved.audio.music === 0.35) saved.audio.music = 0.5;            // the old default, for the old score
     if (saved && !(saved.v >= 3) && saved.keys) { if (saved.keys.heal === 'KeyF' && saved.keys.melee === 'KeyV') { saved.keys.heal = 'KeyV'; saved.keys.melee = 'KeyF'; } }        // shove moved to F, medkit to V
     const out = merge(DEFAULTS, saved); out.v = 3;
     if (saved && saved.guns && typeof saved.guns === 'object') for (const [k, c] of Object.entries(saved.guns)) if (/^\w{2,12}$/.test(k) && /^[0-8]{6}$/.test(c)) out.guns[k] = c;

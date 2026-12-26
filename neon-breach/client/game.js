@@ -287,7 +287,8 @@ function listenerPos() { const b = S.body; return [b.x, b.y + S.eyeH, b.z]; }
 function spatial(x, y, z, base = 1) {
   const L = listenerPos(), dx = x - L[0], dz = z - L[2], d = Math.hypot(dx, L[1] - y, dz);
   const pan = clamp((dx * Math.cos(S.yaw) - dz * Math.sin(S.yaw)) / (d + 0.1), -1, 1) * 0.8;
-  return { vol: clamp(base / (1 + d * 0.09), 0.03, 1), pan };
+  let occ = 0; if (d > 2.5 && d < 60 && game.map && OB.active()) { const e = [L[0], L[1], L[2]], v = [dx / d, (y - L[1]) / d, dz / d]; if (raycast(game.map.boxes, e, v, d - 0.6)) { occ = 0.72; if (raycast(game.map.boxes, [e[0], e[1] + 2.6, e[2]], v, d - 0.6)) occ = 1; } }                      // a wall in between muffles it; less so if the way over the top is clear
+  return { vol: clamp(base / (1 + d * 0.085 + d * d * 0.0016), 0.015, 1) * (1 - 0.45 * occ), pan, occ, d };
 }
 
 function onEvent(ev) {
@@ -620,7 +621,7 @@ function tryFire(t, pressed, held) {
   const ads = actionDown('ads') && !(S.sprintT > 0.5);
   const o = eyePos(), d = dirFromAngles(S.yaw, S.pitch);
   send({ t: 'fire', w: S.cur, o, d, ad: ads });
-  audio.play('gun:' + S.cur, { vol: 0.8 });
+  audio.play('gun:' + S.cur, { vol: 0.8 * (OB.active() && w.noise < 1 ? 0.5 : 1) }); if (!['revolver', 'launcher'].includes(S.cur)) audio.play('brass', { vol: 0.6, pan: 0.4, delay: 0.34 + Math.random() * 0.2 });
   const kick = w.recoil * (ads ? 0.6 : 1) * (w.bipod && S.body.crouch ? w.bipod : 1) * (0.85 + Math.random() * 0.3);
   S.pitch = Math.min(1.5, S.pitch + kick); S.rcAcc += kick; S.yaw += (Math.random() - 0.5) * kick * 0.6;
   S.vmKick = Math.min(1, S.vmKick + 0.5 + w.recoil * 10); S.flash = w.noFlash ? 0 : t + 0.05;
@@ -706,7 +707,7 @@ function updateLocal(dt, t) {
     if (!wasG && b.grounded && vy0 < -5) { audio.play('land', { vol: clamp(-vy0 / 14, 0.2, 1) }); S.landDip = clamp(-vy0 / 40, 0.05, 0.25); }
     if (wasG && !b.grounded && b.vy > 3) audio.play('jump');
     const sp = Math.hypot(b.vx, b.vz);
-    if (b.grounded && sp > 1) { S.stepDist += sp * dt; if (S.stepDist > (b.crouch ? 2.8 : S.sprintT > 0.5 ? 2.6 : 2.2)) { S.stepDist = 0; audio.play('step', { vol: b.crouch ? 0.3 : 1 }); } S.bob += sp * dt * 1.7; }
+    if (b.grounded && sp > 1) { S.stepDist += sp * dt; if (S.stepDist > (b.crouch ? 2.8 : S.sprintT > 0.5 ? 2.6 : 2.2)) { S.stepDist = 0; audio.play(OB.active() && OB.indoors() ? 'stepin' : 'step', { vol: b.crouch ? 0.3 : 1 }); } S.bob += sp * dt * 1.7; }
     const leanT = ctl ? (actionDown('leanR') ? 1 : 0) - (actionDown('leanL') ? 1 : 0) : 0;
     S.lean = leanT; S.leanVis = lerp(S.leanVis, S.lean, 1 - Math.exp(-dt * 14));
     const obEye = OB.active() ? OB.eyeHeight() : null;

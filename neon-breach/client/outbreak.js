@@ -137,9 +137,9 @@ export function onEvent(ev) {
       else if (Math.random() < 0.35) audio.play('zdie', sp(ev.x, ev.y, ev.z, 0.7));
       return true;
     }
-    case 'horde': OB.hordeAt = t; audio.play(ev.big ? 'hordebig' : 'horde', sp(ev.x, 1, ev.z, 1.5)); if (s.team === 0) C.toast(ev.big ? 'THE HORDE IS COMING!' : 'INFECTED INCOMING', '#ff8a5a'); return true;
-    case 'brute': OB.bruteOn = true; audio.play('brute'); C.banner('BRUTE!', '#ff7a5a', 1800); return true;
-    case 'rage': { const e = ent(ev.i); audio.play('weeperrage', e ? sp(e.rx, e.ry, e.rz, 1.5) : {}); C.toast('YOU STARTLED THE WEEPER', '#ffb3c7'); return true; }
+    case 'horde': OB.hordeAt = t; audio.play(ev.big ? 'hordebig' : 'horde', { ...sp(ev.x, 1, ev.z, 1.5), occ: 0.25 }); if (ev.big) audio.play('stinghorde', { vol: 0.8 }); if (s.team === 0) C.toast(ev.big ? 'THE HORDE IS COMING!' : 'INFECTED INCOMING', '#ff8a5a'); return true;
+    case 'brute': OB.bruteOn = true; audio.play('brute'); audio.play('sting', { delay: 0.2 }); C.banner('BRUTE!', '#ff7a5a', 1800); return true;
+    case 'rage': { const e = ent(ev.i); audio.play('weeperrage', e ? sp(e.rx, e.ry, e.rz, 1.5) : {}); audio.play('sting', { vol: 0.9 }); C.toast('YOU STARTLED THE WEEPER', '#ffb3c7'); return true; }
     case 'spawnz': { const k = KIND_IDS[ev.k]; if (k && !isCommon(k) && k !== 'weeper' && k !== 'brute' && k !== 'crawler') OB.cueAt[k] = t + 2 + Math.random() * 3; return true; }
     case 'pin': {
       const v = s.players.get(ev.v), who = ev.v === myId ? 'YOU ARE' : (v ? v.name.toUpperCase() + ' IS' : 'SOMEONE IS');
@@ -179,7 +179,7 @@ export function onEvent(ev) {
     case 'door': audio.play('door'); return true;
     case 'closet': return true;
     case 'sdoor': { const d = (C.game.map.safe || []).find(q => q.id === ev.id); audio.play('door', d ? sp(d.x, 1.2, d.z, 1.2) : {}); if (!ev.by && ev.open && s.team === 0) C.toast('THEY BROKE THE DOOR OPEN', '#ff6a5a'); return true; }
-    case 'slock': { const d = (C.game.map.safe || []).find(q => q.id === ev.id); audio.play('click', d ? sp(d.x, 1.2, d.z, 1) : {}); if (ev.by === myId) C.toast(ev.on ? 'DOOR LOCKED' : 'DOOR UNLOCKED', ev.on ? '#ff9a7a' : '#8f8'); return true; }
+    case 'slock': { const d = (C.game.map.safe || []).find(q => q.id === ev.id); audio.play('lock', d ? sp(d.x, 1.2, d.z, 1) : {}); if (ev.by === myId) C.toast(ev.on ? 'DOOR LOCKED' : 'DOOR UNLOCKED', ev.on ? '#ff9a7a' : '#8f8'); return true; }
     case 'bang': { const d = (C.game.map.safe || []).find(q => q.id === ev.id); audio.play('thud', d ? sp(d.x, 1.2, d.z, 1.3) : {}); return true; }
     case 'doorno': C.toast(ev.why, '#ffb36a'); return true;
     case 'rescued': if (ev.id === myId) C.toast('RESCUED!', '#8f8'); else C.toast(`${((s.players.get(ev.id) || {}).name || 'A SURVIVOR').toUpperCase()} WAS RESCUED`, '#8f8'); return true;
@@ -558,27 +558,46 @@ export function updateHUD(t) {
 }
 
 // ------------------------------------------------------------------ audio cues (each special has a tell, the horde groans, the Weeper sobs)
+/** Is there a roof over the listener? (Checked now and then; it decides the echo, the footsteps and what is heard far off.) */
+export const indoors = () => !!OB.roof;
 function ambientAudio(t) {
   if (!active()) return;
-  const s = S(), b = s.body;
-  if (t > OB.groanAt) {
-    OB.groanAt = t + 1.2 + Math.random() * 2.5;
-    let best = null, bd = 30;
-    for (const e of OB.ents.values()) if (isCommon(e.k)) { const d = Math.hypot(e.rx - b.x, e.rz - b.z); if (d < bd && Math.random() < 0.4) { bd = d; best = e; } }
-    if (best) audio.play(best.st === 1 ? 'snarl' : 'groan', C.spatial(best.rx, best.ry + 1.5, best.rz, best.st === 1 ? 0.9 : 0.6));
+  const s = S(), b = s.body, map = C.game.map;
+  if (t > (OB.roofAt || 0)) {
+    OB.roofAt = t + 0.3; const up = raycast(map.boxes, [b.x, b.y + 1.5, b.z], [0, 1, 0], 14); OB.roof = !!up;
+    let open = 0; for (const [x, z] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) { const h = raycast(map.boxes, [b.x, b.y + 1.5, b.z], [x, 0, z], 16); open += h ? h.t : 16; }
+    audio.setSpace(!up ? 'street' : map.id === 'underpass' || open > 26 ? 'tunnel' : 'room'); audio.setAmbience(map.id);
+  }
+  // voices out of the crowd
+  const near = []; let hx = 0, hz = 0, run = 0; for (const e of OB.ents.values()) { const d = Math.hypot(e.rx - b.x, e.rz - b.z); if (d < 34 && isCommon(e.k)) { near.push([d, e]); if (e.st === 1 || e.st === 2) { const k = 1 / (1 + d * 0.12); run += k; hx += (e.rx - b.x) / (d + 0.5) * k; hz += (e.rz - b.z) / (d + 0.5) * k; } } }
+  if (t > OB.groanAt && near.length) {
+    OB.groanAt = t + (run > 4 ? 0.28 + Math.random() * 0.5 : 1.3 + Math.random() * 2.6); near.sort((p, q) => p[0] - q[0]); const [, e] = near[Math.floor(Math.random() * Math.random() * Math.min(near.length, 12))];
+    audio.play(e.st === 1 || e.st === 2 ? 'snarl' : 'groan', { ...C.spatial(e.rx, e.ry + 1.5, e.rz, e.st === 1 ? 0.95 : 0.7), rate: 0.88 + e.seed * 0.26 });
   }
   for (const e of OB.ents.values()) {
-    if (e.k === 'common' || e.k === 'brute' || e.k === 'cop') continue;
+    if (e.k === 'common' || e.k === 'cop') continue;
     const d = Math.hypot(e.rx - b.x, e.rz - b.z);
     const next = OB.cueAt[e.id] || 0;
-    if (t < next || d > (e.st === 10 ? 6 : 34)) continue;                                      // a Crawler playing dead only gives itself away up close
-    OB.cueAt[e.id] = t + (e.k === 'weeper' ? 2.6 : 3 + Math.random() * 4);
+    if (t < next || d > (e.st === 10 ? 6 : e.k === 'brute' ? 45 : 34)) continue;                                      // a Crawler playing dead only gives itself away up close
+    OB.cueAt[e.id] = t + (e.k === 'weeper' ? 3.6 : e.k === 'brute' ? 5 + Math.random() * 3 : 3 + Math.random() * 4);
     if (e.st === 10) { OB.cueAt[e.id] = t + 4 + Math.random() * 4; audio.play('rasp', C.spatial(e.rx, e.ry + 0.3, e.rz, 0.5)); continue; }
+    if (e.k === 'brute') { if (d > 5 || Math.random() < 0.5) audio.play('brute', { ...C.spatial(e.rx, e.ry + 1.8, e.rz, 1.2) }); continue; }
     audio.play(e.k === 'clown' ? 'squeak' : e.k === 'coach' ? 'whistle' : e.k === 'weeper' ? (e.st === 7 ? 'weeperrage' : 'sob') : e.k, C.spatial(e.rx, e.ry + 1.5, e.rz, e.k === 'weeper' ? 1.4 : 1));
   }
+  // the others' boots
+  for (const p of s.players.values()) { if (p.id === C.game.myId || !p.al || !(p.speed > 2)) continue; const n = Math.floor(p.walk / 0.72); if (n !== p.stepN) { p.stepN = n; const d = Math.hypot(p.rx - b.x, p.rz - b.z); if (d < 15) audio.play(OB.roof ? 'stepin' : 'step', C.spatial(p.rx, p.ry, p.rz, 0.8)); } }
+  // beds: the crowd and its feet, the nearest fire, your own heart
+  const cy = Math.cos(s.yaw), sy = Math.sin(s.yaw), pan = run ? (hx * cy - hz * sy) / run : 0; let fire = 0, fp = 0;
+  for (const l of map.lights) if (l.kind === 'fire') { const dx = l.x - b.x, dz = l.z - b.z, d = Math.hypot(dx, dz), k = clamp(1 - d / 13, 0, 1); if (k > fire) { fire = k; fp = (dx * cy - dz * sy) / (d + 0.5); } }
+  for (const a of OB.ar) if (a[1] === 'fire') { const dx = a[2] - b.x, dz = a[4] - b.z, d = Math.hypot(dx, dz), k = 1.6 * clamp(1 - d / 18, 0, 1); if (k > fire) { fire = k; fp = (dx * cy - dz * sy) / (d + 0.5); } }
+  const o = myO(), hp = s.hp + (o.tp || 0), hurt = s.team === 0 && s.alive && (o.st === ST.DOWN || hp < 30);
+  audio.setBeds({ horde: clamp((run - 1.5) / 13, 0, 1), hordePan: pan, feet: clamp((run - 1) / 11, 0, 1), fire: fire * fire, firePan: fp, heart: hurt ? 0.55 + 0.45 * (1 - clamp(hp / 30, 0, 1)) : 0 });
+  // now and then something a long way off
+  if (t > (OB.farAt || 0)) { if (OB.farAt && OB.tension < 0.3) audio.play(OB.roof || map.id === 'underpass' ? 'farin' : 'far', { vol: 0.22 + Math.random() * 0.2, pan: Math.random() * 1.6 - 0.8 }); OB.farAt = t + 11 + Math.random() * 22; }
+  if (map.id === 'underpass' && t > (OB.dripAt || 0)) { OB.dripAt = t + 1.5 + Math.random() * 6; audio.play('drip', { vol: 0.12 + Math.random() * 0.2, pan: Math.random() * 1.8 - 0.9 }); }
   // music intensity: horde nearby, the Brute, the finale
   const chasing = [...OB.ents.values()].filter(e => e.st === 1 || e.st === 2).length, brute = [...OB.ents.values()].some(e => e.k === 'brute') || [...s.players.values()].some(p => p.o && KIND_IDS[p.o.cl] === 'brute' && p.al);
-  const want = brute ? 1 : clamp(chasing / 45, 0, 0.85) + (t - OB.hordeAt < 12 ? 0.25 : 0);
-  OB.tension = lerp(OB.tension, want, 0.02);
+  const want = brute ? 1 : clamp(clamp(chasing / 45, 0, 0.85) + (t - OB.hordeAt < 12 ? 0.25 : 0), 0, 1);
+  OB.tension = lerp(OB.tension, want, want > OB.tension ? 0.025 : 0.008);
   audio.setTension(OB.tension, brute);
 }

@@ -1,1 +1,343 @@
-{}
+{
+"acid": "acid.mp3",
+"alarm": "alarm.mp3",
+"amb_blackout": {
+"f": "amb_blackout.mp3",
+"loop": [
+0.3,
+24.3
+]
+},
+"amb_harbor": {
+"f": "amb_harbor.mp3",
+"loop": [
+0.3,
+24.3
+]
+},
+"amb_underpass": {
+"f": "amb_underpass.mp3",
+"loop": [
+0.3,
+20.3
+]
+},
+"bile": "bile.mp3",
+"bloater": [
+"bloater1.mp3",
+"bloater2.mp3"
+],
+"bolt": "bolt.mp3",
+"boltback": "boltback.mp3",
+"boltfwd": "boltfwd.mp3",
+"boltup": "boltup.mp3",
+"boom": [
+"boom1.mp3",
+"boom2.mp3",
+"boom3.mp3"
+],
+"brass": [
+"brass1.mp3",
+"brass2.mp3",
+"brass3.mp3",
+"brass4.mp3",
+"brass5.mp3",
+"brass6.mp3"
+],
+"brute": "brute.mp3",
+"claw": [
+"claw1.mp3",
+"claw2.mp3",
+"claw3.mp3",
+"claw4.mp3"
+],
+"crawler": "crawler.mp3",
+"cyl": "cyl.mp3",
+"cylclose": "cylclose.mp3",
+"die": "die.mp3",
+"dieo": "dieo.mp3",
+"door": "door.mp3",
+"downed": "downed.mp3",
+"drip": [
+"drip1.mp3",
+"drip2.mp3",
+"drip3.mp3"
+],
+"eject": "eject.mp3",
+"empty": "empty.mp3",
+"far": [
+"far1.mp3",
+"far2.mp3",
+"far3.mp3",
+"far4.mp3",
+"far5.mp3",
+"far6.mp3",
+"far7.mp3",
+"far8.mp3",
+"far9.mp3",
+"far10.mp3"
+],
+"farin": [
+"farin1.mp3",
+"farin2.mp3",
+"farin3.mp3",
+"farin4.mp3",
+"farin5.mp3",
+"farin6.mp3",
+"farin7.mp3",
+"farin8.mp3",
+"farin9.mp3"
+],
+"feetloop": {
+"f": "feetloop.mp3",
+"loop": [
+0.3,
+6.3
+]
+},
+"fireloop": {
+"f": "fireloop.mp3",
+"loop": [
+0.3,
+9.3
+]
+},
+"groan": [
+"groan1.mp3",
+"groan2.mp3",
+"groan3.mp3",
+"groan4.mp3",
+"groan5.mp3",
+"groan6.mp3"
+],
+"gun:aug": [
+"gun_aug1.mp3",
+"gun_aug2.mp3",
+"gun_aug3.mp3"
+],
+"gun:deagle": [
+"gun_deagle1.mp3",
+"gun_deagle2.mp3",
+"gun_deagle3.mp3"
+],
+"gun:golden": [
+"gun_golden1.mp3",
+"gun_golden2.mp3",
+"gun_golden3.mp3"
+],
+"gun:launcher": "gun_launcher.mp3",
+"gun:m4": [
+"gun_m41.mp3",
+"gun_m42.mp3",
+"gun_m43.mp3"
+],
+"gun:mossberg": [
+"gun_mossberg1.mp3",
+"gun_mossberg2.mp3",
+"gun_mossberg3.mp3"
+],
+"gun:mp5": [
+"gun_mp51.mp3",
+"gun_mp52.mp3",
+"gun_mp53.mp3"
+],
+"gun:p90": [
+"gun_p901.mp3",
+"gun_p902.mp3",
+"gun_p903.mp3"
+],
+"gun:pistol": [
+"gun_pistol1.mp3",
+"gun_pistol2.mp3",
+"gun_pistol3.mp3"
+],
+"gun:revolver": [
+"gun_revolver1.mp3",
+"gun_revolver2.mp3",
+"gun_revolver3.mp3"
+],
+"gun:rifle": [
+"gun_rifle1.mp3",
+"gun_rifle2.mp3",
+"gun_rifle3.mp3"
+],
+"gun:shotgun": [
+"gun_shotgun1.mp3",
+"gun_shotgun2.mp3",
+"gun_shotgun3.mp3"
+],
+"gun:smg": [
+"gun_smg1.mp3",
+"gun_smg2.mp3",
+"gun_smg3.mp3"
+],
+"gun:sniper": [
+"gun_sniper1.mp3",
+"gun_sniper2.mp3",
+"gun_sniper3.mp3"
+],
+"gun:spas": [
+"gun_spas1.mp3",
+"gun_spas2.mp3",
+"gun_spas3.mp3"
+],
+"heal": "heal.mp3",
+"heartloop": {
+"f": "heartloop.mp3",
+"loop": [
+0.3,
+1.25
+]
+},
+"horde": [
+"horde1.mp3",
+"horde2.mp3"
+],
+"hordebig": [
+"hordebig1.mp3",
+"hordebig2.mp3"
+],
+"hordeloop": {
+"f": "hordeloop.mp3",
+"loop": [
+0.3,
+9.3
+]
+},
+"hurt": [
+"hurt1.mp3",
+"hurt2.mp3",
+"hurt3.mp3"
+],
+"jump": "jump.mp3",
+"land": "land.mp3",
+"loader": "loader.mp3",
+"lock": "lock.mp3",
+"lost": "lost.mp3",
+"lurker": [
+"lurker1.mp3",
+"lurker2.mp3"
+],
+"magin": "magin.mp3",
+"magout": "magout.mp3",
+"melee": [
+"melee1.mp3",
+"melee2.mp3",
+"melee3.mp3"
+],
+"meleehit": [
+"meleehit1.mp3",
+"meleehit2.mp3",
+"meleehit3.mp3",
+"meleehit4.mp3"
+],
+"molotov": "molotov.mp3",
+"mus_brute": {
+"f": "mus_brute.mp3",
+"loop": [
+0.3,
+22.1182
+]
+},
+"mus_dread": {
+"f": "mus_dread.mp3",
+"loop": [
+0.3,
+80.3
+]
+},
+"mus_horde": {
+"f": "mus_horde.mp3",
+"loop": [
+0.3,
+29.3909
+]
+},
+"mus_unease": {
+"f": "mus_unease.mp3",
+"loop": [
+0.3,
+48.3
+]
+},
+"pickup": "pickup.mp3",
+"pills": "pills.mp3",
+"pop": "pop.mp3",
+"pump": "pump.mp3",
+"punch": [
+"punch1.mp3",
+"punch2.mp3"
+],
+"rack": "rack.mp3",
+"radio": "radio.mp3",
+"rammer": "rammer.mp3",
+"rasp": [
+"rasp1.mp3",
+"rasp2.mp3"
+],
+"rocketin": "rocketin.mp3",
+"rocketlock": "rocketlock.mp3",
+"sdie": [
+"sdie1.mp3",
+"sdie2.mp3"
+],
+"shell": "shell.mp3",
+"snarl": [
+"snarl1.mp3",
+"snarl2.mp3",
+"snarl3.mp3",
+"snarl4.mp3",
+"snarl5.mp3",
+"snarl6.mp3"
+],
+"sob": [
+"sob1.mp3",
+"sob2.mp3",
+"sob3.mp3"
+],
+"spitter": "spitter.mp3",
+"squeak": "squeak.mp3",
+"step": [
+"step1.mp3",
+"step2.mp3",
+"step3.mp3",
+"step4.mp3",
+"step5.mp3"
+],
+"stepin": [
+"stepin1.mp3",
+"stepin2.mp3",
+"stepin3.mp3",
+"stepin4.mp3",
+"stepin5.mp3"
+],
+"sting": [
+"sting1.mp3",
+"sting2.mp3"
+],
+"stinghorde": "stinghorde.mp3",
+"tether": "tether.mp3",
+"throw": [
+"throw1.mp3",
+"throw2.mp3"
+],
+"thud": [
+"thud1.mp3",
+"thud2.mp3",
+"thud3.mp3",
+"thud4.mp3"
+],
+"tink": [
+"tink1.mp3",
+"tink2.mp3"
+],
+"weapon": "weapon.mp3",
+"weeperrage": "weeperrage.mp3",
+"win": "win.mp3",
+"zdie": [
+"zdie1.mp3",
+"zdie2.mp3",
+"zdie3.mp3",
+"zdie4.mp3"
+]
+}
