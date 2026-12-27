@@ -2,6 +2,7 @@
 // items, acid and fire, dynamic map pieces, the survivor / infected HUD, controls for both sides and the audio cues.
 import { bodiesOf } from './gorescape.js';
 import { drawHeli, heliAt, heliBeam } from './heli.js';
+import { drawUsables, drawBeacons, beaconLights, flips, resetUsables } from './usables.js';
 import { HELI, INF, ITEMS, SURV, ST, KIND_IDS, SPECIALS, isCommon, unpackEnts, HUD_CUT } from '/shared/outbreak.js';
 import { WEAPONS, MODES } from '/shared/weapons.js';
 import { P, raycast, dirFromAngles } from '/shared/physics.js';
@@ -60,7 +61,7 @@ function syncDyn(key) {
 }
 
 export function onMatch(m) {
-  OB.ents.clear(); OB.corpses = []; OB.oj.clear(); OB.heli = null; OB.falls.clear(); OB.ar = []; OB.dynKey = '__'; OB.chapterMsg = null; OB.ghost = false; OB.cls = null; OB.tension = 0; OB.bruteOn = false;
+  OB.ents.clear(); OB.corpses = []; OB.oj.clear(); OB.heli = null; OB.falls.clear(); resetUsables(); OB.ar = []; OB.dynKey = '__'; OB.chapterMsg = null; OB.ghost = false; OB.cls = null; OB.tension = 0; OB.bruteOn = false;
   OB.stam = SURV.stamina; OB.winded = OB.sprinting = false; OB.doorK.clear(); OB.dealt = []; sendKit();
   OB.info = m.ob || {}; document.body.classList.toggle('outbreak', !!(MODES[m.mode] && MODES[m.mode].outbreak));
   if (MODES[m.mode] && MODES[m.mode].outbreak) { audio.setMusic('dread'); C.banner(`CHAPTER ${OB.info.chapter || ''} · ${(OB.info.name || '').toUpperCase()}`, '#e8e2d0', 3200); }
@@ -199,6 +200,15 @@ export function onEvent(ev) {
     case 'bang': { const d = (C.game.map.safe || []).find(q => q.id === ev.id); audio.play('thud', d ? sp(d.x, 1.2, d.z, 1.3) : {}); return true; }
     case 'doorno': C.toast(ev.why, '#ffb36a'); return true;
     case 'rescued': if (ev.id === myId) C.toast('RESCUED!', '#8f8'); else C.toast(`${who1(s.players.get(ev.id))} WAS RESCUED`, '#8f8'); return true;
+    case 'oil': audio.play('molotov', sp(ev.x, ev.y, ev.z, 1.2)); C.spark([ev.x, ev.y, ev.z], 26, [1, 0.5, 0.15], 9); return true;
+    case 'extb': {
+      audio.play('exthiss', sp(ev.x, ev.y, ev.z, 1.5)); C.spark([ev.x, ev.y, ev.z], 10, [0.8, 0.1, 0.08], 6);
+      for (let i = 0; i < 34; i++) { const a = Math.random() * 6.283, v = 2 + Math.random() * 13; C.gore.mist(ev.cx + Math.cos(a) * 0.3, 0.7 + Math.random() * 0.8, ev.cz + Math.sin(a) * 0.3, t, [Math.cos(a) * v, Math.random() * 2.2, Math.sin(a) * v]); }
+      return true;
+    }
+    case 'tflip': { flips.set(ev.id, { t, up: ev.up }); const p = C.game.map.props.find(q => q.id === ev.id); audio.play('tableflip', p ? sp(p.door.x, 0.6, p.door.z, 1.1) : {}); if (p) C.spark([p.door.x, 0.2, p.door.z], 8, [0.5, 0.44, 0.36], 3); return true; }
+    case 'thit': { const p = C.game.map.props.find(q => q.id === ev.id); audio.play('tablehit', p ? sp(p.door.x, 0.6, p.door.z, 1) : {}); if (p) C.spark([p.door.x, 0.8, p.door.z], 3, [0.5, 0.36, 0.2], 3); return true; }
+    case 'tbreak': { const p = C.game.map.props.find(q => q.id === ev.id); audio.play('tablebreak', p ? sp(p.door.x, 0.6, p.door.z, 1.3) : {}); if (p) { C.spark([p.door.x, 0.7, p.door.z], 34, [0.5, 0.36, 0.2], 6); if (s.team === 0 && Math.hypot(p.door.x - s.body.x, p.door.z - s.body.z) < 25) C.toast('THEY SMASHED THROUGH THE TABLE', '#ff9a6a'); } return true; }
     case 'fire': audio.play('molotov', sp(ev.x, ev.y, ev.z, 1)); return true;
     case 'splash': audio.play('bile', sp(ev.x, ev.y, ev.z, 0.8)); return true;
     case 'throwi': { if (ev.id !== myId) { const p = s.players.get(ev.id); if (p) audio.play('throw', sp(p.rx, p.ry, p.rz, 0.6)); } else audio.play('throw', { vol: 0.8 }); return true; }
@@ -275,6 +285,7 @@ export function extraLights(cam, t) {
   if (s.team === 0 && s.alive && OB.light) { const f = dirFromAngles(s.yaw, s.pitch), L = (weapon(s.cur).light || 1) * LAMP; out.push({ x: cam.x + Math.cos(s.yaw) * 0.25, y: cam.y - 0.12, z: cam.z - Math.sin(s.yaw) * 0.25, r: 28 * (L > LAMP ? 1.35 : 1), c: [1.35 * L, 1.28 * L, 1.1 * L], dir: f, cone: L > LAMP ? 0.8 : 0.87 }); }
   const mates = [...s.players.values()].filter(p => p.id !== C.game.myId && p.al && p.team === 0).sort((a, b) => Math.hypot(a.rx - cam.x, a.rz - cam.z) - Math.hypot(b.rx - cam.x, b.rz - cam.z)).slice(0, 2);
   for (const p of mates) { if (p.o && p.o.nl) continue; const f = dirFromAngles(p.ra, p.rp || 0); out.push({ x: p.rx + f[0] * 0.4, y: p.ry + 1.45, z: p.rz + f[2] * 0.4, r: 24, c: [1.3 * LAMP, 1.25 * LAMP, 1.1 * LAMP], dir: f, cone: 0.86 }); }
+  if (out.length < 5) out.push(...beaconLights(C.game.map, cam, t, 5 - out.length > 1 ? 2 : 1));
   for (const a of OB.ar) if (a[1] === 'acid' && out.length < 5 && Math.hypot(a[2] - cam.x, a[4] - cam.z) < 26) { const k = Math.min(1, a[6]) * (0.85 + 0.15 * Math.sin(t * 6 + a[0])); out.push({ x: a[2], y: a[3] + 0.5, z: a[4], r: 6, c: [0.30 * k, 0.52 * k, 0.05 * k] }); }
   for (const a of OB.ar) if (a[1] === 'fire' && out.length < 5) out.push({ x: a[2], y: a[3] + 0.8, z: a[4], r: 10, c: [1.8 + Math.sin(t * 23) * 0.3, 0.8, 0.25] });
   return out;
@@ -326,7 +337,8 @@ export function drawWorld(R, t, cam) {
   }
   for (const a of OB.ar) if (a[1] === 'pipe') drawObItem(R, 'pipe', a[2], a[3] + 0.05, a[4], 0, t);
   // closed dynamic pieces, the alarm panel, the radio
-  if (map && map.dyn) for (const d of map.dyn) { if (d.kind === 'safedoor') { const q = map.safe.find(x => x.id === d.id), z = map[q.zone], b = d.box, ax = b.x1 - b.x0 > b.z1 - b.z0; drawDyn(R, { ...d, open: OB.doorK.get(d.id) ?? 0, locked: ((OB.st || {}).lk || '').split(',').includes(d.id), into: Math.sign(ax ? (z.z0 + z.z1) / 2 - q.z : (z.x0 + z.x1) / 2 - q.x) || 1 }, t); } else if (map.boxes.includes(d.box)) drawDyn(R, d, t); }
+  if (map && map.props) drawUsables(R, map, OB.st, cam, t);
+  if (map && map.dyn) for (const d of map.dyn) { if (d.kind === 'oil' || d.kind === 'table' || d.kind === 'tableup') continue; if (d.kind === 'safedoor') { const q = map.safe.find(x => x.id === d.id), z = map[q.zone], b = d.box, ax = b.x1 - b.x0 > b.z1 - b.z0; drawDyn(R, { ...d, open: OB.doorK.get(d.id) ?? 0, locked: ((OB.st || {}).lk || '').split(',').includes(d.id), into: Math.sign(ax ? (z.z0 + z.z1) / 2 - q.z : (z.x0 + z.x1) / 2 - q.x) || 1 }, t); } else if (map.boxes.includes(d.box)) drawDyn(R, d, t); }
   const st = OB.st || {};
   if (map && map.crescendos) map.crescendos.forEach((c, i) => { if (Math.hypot(c.x - cam.x, c.z - cam.z) < 50) drawPanel(R, c, 'panel', i < (st.cn || 0) ? 2 : i > (st.cn || 0) ? 0 : st.cr > 0 ? st.cr : 0, t); });
   if (map && map.finale) drawPanel(R, map.finale.radio, 'radio', st.fn > 0 ? 1 : 0, t);
@@ -370,6 +382,7 @@ export function drawTransparent(R, t, cam) {
     if (T < 44.9) { const r = 0.006 + T * 0.0016, c = weapon(s.cur).laser, q = [o[0] + f[0] * (T - 0.02), o[1] + f[1] * (T - 0.02), o[2] + f[2] * (T - 0.02)]; R.sphere(...q, r, r, r, c, 1, 1); R.sphere(...q, r * 2.6, r * 2.6, r * 2.6, c, 1, 0.22); }
   }
   if (OB.heli) { const q = heliBeam(OB.heli, t, s.body); for (let i = 1; i <= 14; i++) { const k = i / 14; R.tube(q.o[0], q.o[1], q.o[2], q.at[0], q.at[1], q.at[2], 0.16 * k, q.r * k, [0.72, 0.80, 0.95], 0, 1, 0.021 * (1.25 - 0.8 * k)); } R.haze(...q.o, 2.6, [0.8, 0.88, 1.0], 0.6); }
+  drawBeacons(R, C.game.map, cam, t, C.gore.smoke);
   for (const f of OB.falls.values()) R.haze(f.x + 0.35, C.game.map.pickups[f.id].y + 0.2, f.z, 1.7, [1.0, 0.12, 0.06], 0.4);
   // soft contact shadows, so the horde stands on the ground instead of floating over it
   const BR = { common: 0.5, lurker: 0.62, tether: 0.5, bloater: 0.85, spitter: 0.48, brute: 1.15, weeper: 0.55, rammer: 0.75, vanguard: 0.95, crawler: 0 };
@@ -377,6 +390,7 @@ export function drawTransparent(R, t, cam) {
   for (const a of OB.ar) {
     const [, k, x, y, z, r, left] = a;
     if (k === 'acid') acidPool(R, a, t, cam);
+    if (k === 'mist') { const q = OB.mistAt ||= new Map(); if (t > (q.get(a[0]) || 0)) { q.set(a[0], t + 0.1); if (left > 1) for (let i = 0; i < 3; i++) { const an = Math.random() * 6.283, rr = Math.sqrt(Math.random()) * r * 0.85; C.gore.mist(x + Math.cos(an) * rr, 0.3 + Math.random() * 0.7, z + Math.sin(an) * rr, t); } } }
     if (k === 'fire') for (let i = 0; i < 16; i++) { const ang = i * 2.4, rr = r * Math.sqrt((i + 0.5) / 16) * 0.95, q = ((i * 37) % 10) / 10; R.flame(x + Math.cos(ang) * rr, y - 0.03, z + Math.sin(ang) * rr, 1 + q * 0.5, 1.05 + q * 0.7, q + i * 0.13, Math.min(1, left / 1.5)); }
     if (k === 'bile') R.sphere(x, y + 0.04, z, 1.6, 0.04, 1.6, [0.55, 0.62, 0.15], 0.3, 0.5);
     if (k === 'pipe') R.sphere(x, y + 0.12, z, 0.25 + Math.sin(t * (6 + (6 - left) * 3)) * 0.05, 0.25, 0.25, [1, 0.2, 0.1], 1, Math.sin(t * (6 + (6 - left) * 3)) > 0 ? 0.5 : 0.1);
@@ -528,13 +542,18 @@ function usePrompt() {
       return lk ? `HOLD ${key('use')}TO UNLOCK${inside ? '' : ' (3 SECONDS FROM OUTSIDE)'}` : `${key('use')}${shut ? 'OPEN' : 'CLOSE'}${inside ? ' · HOLD TO LOCK' : ''}`;
     } }
   for (const c of map.closets || []) if (map.boxes.includes((map.dyn.find(d => d.id === c.door) || {}).box) && Math.hypot(c.out.x - b.x, c.out.z - b.z) < 2.6) return `${key('use')}OPEN THE DOOR`;
-  const fx = -Math.sin(s.yaw), fz = -Math.cos(s.yaw);
+  const fx = -Math.sin(s.yaw), fz = -Math.cos(s.yaw); let table = '';
+  for (const p of map.props || []) if (p.kind === 'table') {
+    const h = map.dyn.find(d => d.id === p.id).box, w = map.dyn.find(d => d.id === p.id + 'b').box, up = map.boxes.includes(w), q = up ? w : h; if (!up && !map.boxes.includes(h)) continue;
+    const d = Math.hypot(clamp(b.x, q.x0, q.x1) - b.x, clamp(b.z, q.z0, q.z1) - b.z); if (d < 1.7 && (d < 0.6 || ((q.x0 + q.x1) / 2 - b.x) * fx + ((q.z0 + q.z1) / 2 - b.z) * fz > 0)) table = `${key('use')}${up ? 'DRAG THE TABLE BACK' : 'BLOCK THE DOORWAY WITH THE TABLE'}`;
+  }
   let best = null, bs = Infinity;
   map.pickups.forEach((pk, i) => {
     if (s.pk[i] !== '1') return;
     const dx = pk.x - b.x, dz = pk.z - b.z, d = Math.hypot(dx, dz); if (d > 1.9 || Math.abs(pk.y - b.y) > 1.6) return;
     const sc = d - (d > 0.1 ? (dx * fx + dz * fz) / d : 1) * 0.8; if (sc < bs) { bs = sc; best = s.pkKinds[i]; }
   });
+  if (table && !(best && bs < 0.6)) return table;
   if (best) { const n = WEAPONS[best] ? WEAPONS[best].name : (ITEMS[best] || {}).name || best.toUpperCase(); return `${key('use')}${best === 'ammo' ? 'REFILL AMMO' : 'PICK UP ' + n}`; }
   if (o.it && o.it.includes('k') && s.hp < 99) return '';
   return '';

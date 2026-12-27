@@ -107,3 +107,23 @@ Metres everywhere, y up, characters and vehicles face +z, gun muzzles point to -
 | 69 | Medkit, pills, ammo pile | 0.3 - 0.6 | ground, centre | 2k | Pickups still use the old generated shapes |
 | 70 | Pipe bomb, molotov, bile jar | 0.25 | centre of grip | 2k | Held in the hand, next to detailed guns |
 | 71 | Harbour crane, distant | 20 high | ground, centre | 4k | Harbor has no landmark on its horizon |
+
+## Supply scenes and usable props (`art/scenes.py`)
+
+| Asset | Size W x H x L (m) | Pivot | Triangles | Status |
+|---|---|---|---|---|
+| police | 2.1 x 1.8 x 4.1 | ground, centre | 32.3k | Done |
+| ambulance | 2.6 x 2.9 x 6.1 | ground, centre | 10.8k | Done |
+| stretcher | 0.7 x 1.1 x 1.9 | ground, centre | 3.3k | Done |
+| medbag | 0.9 x 0.4 x 0.4 | ground, centre | 0.7k | Done |
+| medcab | 0.9 x 0.9 x 0.5 | back, on the wall | 0.7k | Done |
+| biocase | 0.8 x 0.6 x 0.5 | ground, centre | 1.4k | Done |
+| jerry | 1.0 x 0.5 x 0.6 | ground, centre | 2.0k | Done |
+| ammobox | 1.1 x 0.7 x 0.6 | ground, centre | 1.3k | Done |
+| locker | 2.3 x 2.0 x 1.1 | ground, centre | 1.5k | Done |
+| bench | 1.9 x 1.8 x 0.7 | ground, centre | 1.7k | Done |
+| tools | 1.3 x 0.4 x 0.5 | ground, centre | 1.1k | Done |
+| oil | 0.7 x 1.0 x 0.7 | ground, centre | 6.2k | Done |
+| ext | 0.2 x 0.7 x 0.2 | back, on the wall | 1.1k | Done |
+| table | 3.2 x 0.9 x 0.9 | ground, centre | 0.7k | Done |
+| goods | 3.0 x 0.2 x 0.7 | ground, centre | 1.1k | Done |

@@ -18,7 +18,7 @@ for (const id of MAP_IDS) {
   // every combination of barricades, and every alarm gate really holds the team up
   let variants = [[]]; for (const pair of m.routes) variants = variants.flatMap(v => [v, ...pair.map(x => [...v, x])]);
   for (const v of variants) {
-    const closed = new Set([...v, ...m.dyn.filter(d => d.kind === 'closet').map(d => d.id)]);
+    const closed = new Set([...v, ...m.dyn.filter(d => ['closet', 'oil', 'table'].includes(d.kind)).map(d => d.id)]);
     const p = findPath(nav, start.i, goal.i, closed);
     if (!p) bad(m, `no route to the goal with ${v.join(',') || 'nothing'} closed`); else console.log(`  route with ${v.join(',') || '-'} closed: ${p.length} nodes`);
     m.crescendos.forEach((c, i) => {

@@ -114,6 +114,12 @@ export const SURVIVOR_NAMES = ['Rook', 'Dace', 'Marla', 'Juno', 'Tobin', 'Vee', 
 export const ST = { OK: 0, DOWN: 1, PINNED: 2, DEAD: 3, GHOST: 4, CLOSET: 5 };
 
 /** Ids for the infected kinds in snapshots (compact). */
+/** What a team can turn against the horde (server/usables.js). hurt: the most a survivor beside a drum takes; heat: seconds in a fire before one goes up. */
+export const USABLES = {
+  oil: { hp: 18, radius: 5.5, dmg: 420, hurt: 42, fireR: 2.8, burn: 9, heat: 1.4, chain: [0.12, 0.32] },
+  ext: { hp: 1, radius: 4.6, stun: 2.4, time: 7, slow: 0.5 },
+  table: { hp: 40 },                   // seconds one common needs to break through; ten need a tenth of that
+};
 export const KIND_IDS = ['common', 'lurker', 'tether', 'bloater', 'spitter', 'brute', 'weeper', 'rammer', 'crawler', 'clown', 'cop', 'coach', 'vanguard'];
 export const VARIANTS = ['clown', 'cop', 'coach'];
 /** A plain common or one of its specialists. */

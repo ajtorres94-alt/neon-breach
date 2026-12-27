@@ -582,7 +582,7 @@ export function createRenderer(canvas, opts = {}) {
 
   // ---- Blender characters: same lighting, their own skinned program (client/models.js)
   let commonRev = 0; const modelRev = new Map();
-  const models = createModels({ gl, ready() { state.onModels && state.onModels(); }, setScenery(car, props, index, big, bigIndex) { setCar(car); setProps(props, index); setProps(big, bigIndex); const m = state.mapRef; if (m) { state.mapRef = null; setMap(m); boundMesh = null; state.curTex = ''; } }, program: (...a) => program(gl, ...a), FS, SH_FS, state, dirty() { boundMesh = null; state.curTex = ''; },
+  const models = createModels({ gl, ready() { state.onModels && state.onModels(); }, setScenery(car, props, index, big, bigIndex, scene, sceneIndex) { setCar(car); setProps(props, index); setProps(big, bigIndex); setProps(scene, sceneIndex); const m = state.mapRef; if (m) { state.mapRef = null; setMap(m); boundMesh = null; state.curTex = ''; } }, program: (...a) => program(gl, ...a), FS, SH_FS, state, dirty() { boundMesh = null; state.curTex = ''; },
     common(MU) {
       if (modelRev.get(MU) === commonRev) return; modelRev.set(MU, commonRev); common(MU, state.dim); gl.uniform1f(MU.uMicro, 0); gl.uniform1f(MU.uOutlineOn, 0); gl.uniform1f(MU.uEmit, 0); gl.uniform1f(MU.uRim, 0.22);
       gl.uniform4fv(MU['uLP[0]'], LP); gl.uniform3fv(MU['uLC[0]'], LC); gl.uniform4fv(MU['uLD[0]'], LD);

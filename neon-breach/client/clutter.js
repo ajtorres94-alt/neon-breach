@@ -54,6 +54,8 @@ export function scatterClutter(map, H) {
   // ---- keep-out points (pickups, spawns, flags)
   const avoid = [];
   for (const p of map.pickups || []) avoid.push([p.x, p.z, 1.2]);
+  for (const p of map.props || []) avoid.push([p.x, p.z, p.kind === 'table' ? 1.9 : 0.6]);
+  for (const d of map.decor || []) if (d.k === 'scene' && !['police', 'ambulance'].includes(d.model)) avoid.push([d.x, d.z, 0.8]);
   for (const k of ['t0', 't1', 'ffa']) for (const s of (map.spawns && map.spawns[k]) || []) avoid.push([s.x, s.z, 1.8]);
   for (const f of map.flags || []) avoid.push([f.x, f.z, 2.4]);
   if (map.golden) avoid.push([map.golden.x, map.golden.z, 1.5]);

@@ -72,6 +72,14 @@ export function setProps(buf, index) {
 const SHINY = new Set(['barrel', 'lamp', 'trashbag', 'toolbox', 'bucket']);
 const propMesh = (name, c, tint) => cached('prop' + name + c + (c ? '' : tint.map(v => v.toFixed(2))), () => { const v = PROPS[name][c], n = v.length / 10, out = new Float32Array(n * G.STRIDE); for (let i = 0; i < n; i++) { const a = i * 10, k = i * G.STRIDE; for (let j = 0; j < 6; j++) out[k + j] = v[a + j]; for (let j = 0; j < 3; j++) out[k + 6 + j] = c ? v[a + 6 + j] : v[a + 6 + j] * (1 - v[a + 9] + v[a + 9] * tint[j]); } return out; });
 
+/** Draw one of the props as a moving object. mats: [renderer texture, shine] per class. */
+const LIVE = [['plain', 0.6], ['plain', 0.25], ['plain', 0.8], ['plain', 0]];
+export function drawProp(R, name, pos, yaw, pitch = 0, shine = 0) {
+  if (!PROPS || !PROPS[name]) return false; const M = Float32Array.from(R.rotate(yaw, pitch, 0));
+  LIVE.forEach(([tex, spec], c) => { if (!PROPS[name][c].length) return; const m = R.loftMesh('live:' + name + c, () => propMesh(name, c, [1, 1, 1])); if (m && m.count) { R.texture(tex, 1); R.drawBaked(m, pos[0], pos[1], pos[2], M, shine ? 0.08 : spec, c === 3 ? 1 : 0); } });
+  R.texture('plain'); return true;
+}
+
 export function buildMapMesh(map) {
   const groups = {};
   const out = (mat) => (groups[mat] ||= new FBuf());
@@ -323,6 +331,10 @@ export function buildMapMesh(map) {
         const R = p.yaw != null ? G.rotYXZ(new Float32Array(9), yaw + p.yaw, 0, 0) : Ry;
         put(p.mat, p.mesh, [x + px, p.pos[1] * k, z + pz], R, [p.scale[0] * k, p.scale[1] * k, p.scale[2] * k], p.tint, 1);
       }
+    },
+    scene(d) {                                                                                         // police cars, ambulances, cabinets, bags and cans (art/scenes.py)
+      const P = PROPS && PROPS[d.model]; if (!P) return; const R = yawR(d.yaw);
+      ['carpaint', 'plain', 'carglass', 'glow'].forEach((m, c) => { if (P[c].length) put(m, propMesh(d.model, c, [1, 1, 1]), [d.x, d.y || 0, d.z], R, [1, 1, 1], [1, 1, 1], 1); });
     },
     car(d) {
       const col = PAINT[d.paint || d.mat] || PAINT.rust, yaw = d.alongZ === false ? Math.PI / 2 : 0, R = yawR(yaw);

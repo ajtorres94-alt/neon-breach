@@ -4,7 +4,8 @@ import { P, raycast, rayAABB, hitBox, floorAt, norm3, dirFromAngles } from '../s
 import { nearestNode, findPath } from '../shared/nav.js';
 import { getMap } from '../shared/maps.js';
 import { WEAPONS } from '../shared/weapons.js';
-import { SURV, INF, ITEMS, SPECIALS, DIRECTOR, HELI, DIFFICULTY, ST, KIND_IDS, BODY, isCommon } from '../shared/outbreak.js';
+import { USABLES, SURV, INF, ITEMS, SPECIALS, DIRECTOR, HELI, DIFFICULTY, ST, KIND_IDS, BODY, isCommon } from '../shared/outbreak.js';
+import { Usables } from './usables.js';
 import { Director } from './director.js';
 import { buildField, wayCosts, downhill, climbFrom } from './fields.js';
 import { obWeapon } from '../shared/gunsmith.js';
@@ -35,6 +36,7 @@ export class Outbreak {
     this.layout = layout || this.makeLayout();
     this.closed = new Set(); this.walls = new Set(); this.doors = new Map();      // closed: every shut piece; walls: the ones that block the way for good (a safe-room door can be opened, so paths go through it)
     for (const d of base.dyn) if (this.layout.closed.includes(d.id)) this.setDyn(d.id, true);
+    this.use = new Usables(this);
     this.field = null; this.wayFields = []; this.wayN = 0; this.wayAt = 0; this.fieldAt = 0; this.lureField = null; this.teamFlow = null;
     this.state = 'play';                 // play | done | wipe
     this.endAt = 0; this.endTimer = 0;
@@ -49,7 +51,7 @@ export class Outbreak {
     const base = this.base, closed = [];
     // where the street splits in two, at most one split per run has a side barricaded: the others are open both ways, for the team and for the horde
     if (base.routes.length && Math.random() < 0.6) { const pair = base.routes[(Math.random() * base.routes.length) | 0]; closed.push(pair[(Math.random() * pair.length) | 0]); }
-    for (const d of base.dyn) if (d.kind === 'gate' || d.kind === 'closet' || d.kind === 'safedoor') closed.push(d.id);
+    for (const d of base.dyn) if (d.kind === 'gate' || d.kind === 'closet' || d.kind === 'safedoor' || d.kind === 'oil' || d.kind === 'table') closed.push(d.id);
     const teamHp = this.carry.size ? [...this.carry.values()].reduce((a, c) => a + (c.hp || 100), 0) / this.carry.size : 100;
     const items = this.director.chooseItems(teamHp);
     return { closed, items, boss: null };
@@ -61,7 +63,7 @@ export class Outbreak {
     const has = this.map.boxes.includes(d.box);
     if (close && !has) { this.map.boxes.push(d.box); this.closed.add(id); }
     if (!close && has) { this.map.boxes.splice(this.map.boxes.indexOf(d.box), 1); this.closed.delete(id); }
-    this.walls = new Set([...this.closed].filter(x => !this.doors.has(x) && !this.base.safe.some(q => q.id === x)));
+    this.walls = new Set([...this.closed].filter(x => !this.doors.has(x) && !this.base.safe.some(q => q.id === x) && !/^t\d+b$/.test(x)));              // a table in a doorway can be broken down or jumped, so paths go through it too
     this.fieldAt = 0; this.wayFields = []; this.cells = new Map();
   }
   /** The boxes around a point (4 m cells): moving 200 infected only looks at what is near each of them. */
@@ -155,7 +157,7 @@ export class Outbreak {
    *  Nodes off the route (table tops, car roofs: standable, but linked to nothing) are skipped, so anyone standing on one still maps to the ground beside it. */
   node(x, y, z) {
     const nav = this.map.nav, ix = Math.floor((x + nav.hx) / nav.cell), iz = Math.floor((z + nav.hz) / nav.cell), c = [];
-    for (let dx = -2; dx <= 2; dx++) for (let dz = -2; dz <= 2; dz++) { const l = nav.grid.get((ix + dx) + ',' + (iz + dz)); if (l) for (const n of l) if (this.base.flow[n.i] < Infinity) c.push([(n.x - x) ** 2 + (n.z - z) ** 2 + 12 * (n.y - y) ** 2, n]); }
+    for (let dx = -2; dx <= 2; dx++) for (let dz = -2; dz <= 2; dz++) { const l = nav.grid.get((ix + dx) + ',' + (iz + dz)); if (l) for (const n of l) if (this.base.flow[n.i] < Infinity && !(n.dyn && this.walls.has(n.dyn))) c.push([(n.x - x) ** 2 + (n.z - z) ** 2 + 12 * (n.y - y) ** 2, n]); }
     c.sort((a, b) => a[0] - b[0]);
     for (let k = 0; k < c.length && k < 8; k++) {
       const n = c[k][1], dx = n.x - x, dz = n.z - z, L = Math.hypot(dx, dz);
@@ -340,6 +342,7 @@ export class Outbreak {
       const v = sh.v, dmg = w.dmg * k * INF.vanguard.shield.take; ends.push([...at(sh.t), 2]); if (v.ent) this.damageEnt(v, dmg, p, wid, false); else this.damagePlayer(v, dmg, p, wid, false);
       if (this.now > (v.clangAt || 0)) { v.clangAt = this.now + 0.09; this.room.emit({ e: 'block', i: v.id, x: at(sh.t)[0], y: at(sh.t)[1], z: at(sh.t)[2] }); } return;
     }
+    const u = this.use.hit(o, d, past); if (u) { ends.push(at(u.t)); this.use.damage(u.p, w.dmg * k, p); return; }                 // an oil drum or a fire extinguisher
     ends.push(at(past));
   }
   hitDims(p) { if (p.team === 1 && p.cls && INF[p.cls]) { const I = INF[p.cls].hit || INF[p.cls]; return [I.r + 0.08, I.h]; } return null; }
@@ -392,6 +395,7 @@ export class Outbreak {
 
   /** Move an entity by (dx, dz) per second, sliding along walls and following the floor. */
   moveEnt(e, dx, dz, dt, r) {
+    if (e.mistUntil > this.now) { dx *= USABLES.ext.slow; dz *= USABLES.ext.slow; }
     const b = this.around(e.x, e.z), y0 = e.y + 0.56, hh = Math.max(0.4, INF[e.k].h - 0.6);
     let nx = e.x + dx * dt;
     if (!hitBox(b, nx, y0, e.z, r, hh)) e.x = nx;
@@ -511,6 +515,7 @@ export class Outbreak {
       if (e.st === 'chase' || e.st === 'rage') {
         if (Math.hypot(e.x - ox, e.z - oz) < 0.25 * dt) { e.stuckT = (e.stuckT || 0) + dt; } else e.stuckT = 0;
         const door = this.doorAt(e); if (door) { e.stuckT = 0; this.poundDoor(door, dt, e); if (t > e.atkAt) { e.atkAt = t + 0.9; this.room.emit({ e: 'claw', i: e.id }); } }
+        if (e.stuckT > 0.15) { const tb = this.use.blocking(e); if (tb) { e.stuckT = 0.16; this.use.pound(tb, dt * (e.k === 'brute' ? 20 : e.k === 'vanguard' || e.k === 'rammer' ? 6 : e.k === 'common' ? 1 : 2)); if (t > e.atkAt) { e.atkAt = t + 0.9; this.room.emit({ e: 'claw', i: e.id }); } } }
         if (e.stuckT > 1.2 && e.next >= 0) { const n = this.map.nav.nodes[e.next]; if (n && Math.hypot(n.x - e.x, n.z - e.z) < 3) { e.x = n.x; e.z = n.z; e.y = n.y; e.node = e.next; e.next = -1; } e.stuckT = 0; }
       }
       if (e.burnUntil > t && t >= (e.burnAt || 0)) { e.burnAt = t + 0.5; this.damageEnt(e, e.k === 'common' ? 9 : 14, this.room.players.get(e.burnBy) || null, 'fire'); if (e.dead) continue; }      // incendiary rounds
@@ -970,6 +975,7 @@ export class Outbreak {
     // safe-room door: tap opens or closes, holding locks or unlocks
     const door = this.doorNear(p);
     if (door) { const inside = this.insideOf(door, p); if (!door.locked && !inside) { if (this.shut(door)) this.openDoor(door, p); else this.closeDoor(door, p); return; } p.doorHold = { d: door, at: t, dur: inside ? 0.6 : 3 }; return; }
+    const tb = this.use.tableNear(p); if (tb) { this.use.turn(tb, p); return; }
     if (pk) this.takePickup(p, pk);
   }
   takePickup(p, s) {
@@ -1103,7 +1109,7 @@ export class Outbreak {
     let best = null, bd = I.reach + 0.5;
     for (const s of this.survivorsUp()) { const dx = s.x - p.x, dz = s.z - p.z, d = Math.hypot(dx, dz); if (d < bd && (d < 0.5 || (dx * fx + dz * fz) / d > 0.4) && Math.abs(s.y - p.y) < 1.8) { bd = d; best = s; } }
     this.room.emit({ e: 'claw', i: p.id });
-    if (!best) { const d = this.doorNear(p); if (d && this.shut(d)) this.poundDoor(d, p.cls === 'brute' ? 4 : 1.2, p); return; }
+    if (!best) { const d = this.doorNear(p); if (d && this.shut(d)) this.poundDoor(d, p.cls === 'brute' ? 4 : 1.2, p); else { const tb = this.use.blocking(p); if (tb) this.use.pound(tb, p.cls === 'brute' ? 30 : 6); } return; }
     if (p.cls === 'brute') this.punch(p, best); else this.damagePlayer(best, p.body ? BODY.dmg * (p.dm || 1) : I.dmg, p, p.cls, false);
   }
   /** Secondary: the class ability, aimed with dir. */
@@ -1217,6 +1223,7 @@ export class Outbreak {
     this.room.emit({ e: 'boom', x: r2(a.x), y: r2(a.y + 0.3), z: r2(a.z), r: radius });
     for (const e of [...this.ents]) { const d = Math.hypot(e.x - a.x, e.z - a.z); if (d < radius) this.damageEnt(e, dmg * (1 - d / radius * 0.6), owner, 'boom'); }
     for (const p of this.infectedPlayers()) if (p.alive && !p.ghost && Math.hypot(p.x - a.x, p.z - a.z) < radius) this.damagePlayer(p, dmg * 0.6, owner, 'boom');
+    this.use.caught(a, radius, ownerId);
   }
 
   // ---------------------------------------------------------------- the police helicopter
@@ -1255,7 +1262,7 @@ export class Outbreak {
     this.director.tick(dt, t); this.tickHeli(t);
     this.tickEnts(dt);
     this.tickInfectedPlayers(dt, t);
-    this.tickProjs(dt, t);
+    this.tickProjs(dt, t); this.use.tick(dt, t);
     this.tickUses(t);
     this.tickDoors(dt, t);
     // survivors: bleeding out, temp health decay, bots, closets
@@ -1355,7 +1362,7 @@ export class Outbreak {
     s.ar = this.areas.map(a => [a.id, a.kind === 'lure' ? (a.boom ? 'pipe' : 'bile') : a.kind, r2(a.x), r2(a.y), r2(a.z), a.r, Math.max(0, Math.round((a.until - t) * 10) / 10)]);
     const d = this.director;
     s.ob = {
-      dyn: [...this.closed].join(','), lk: [...this.doors.values()].filter(d => d.locked).map(d => d.id).join(','), cu: this.closeUp ? 1 : 0, ph: d.phase, st: d.started ? 1 : 0, cr: this.cresc ? (this.cresc.opened ? 2 : this.cresc.started ? 1 : 0) : -1, cn: this.crN, cro: this.cresc && this.cresc.started && !this.cresc.opened ? Math.ceil(this.cresc.openAt - t) : 0,
+      dyn: [...this.closed].join(','), px: this.use.ext.filter(p => p.used).map(p => p.id).join(','), lk: [...this.doors.values()].filter(d => d.locked).map(d => d.id).join(','), cu: this.closeUp ? 1 : 0, ph: d.phase, st: d.started ? 1 : 0, cr: this.cresc ? (this.cresc.opened ? 2 : this.cresc.started ? 1 : 0) : -1, cn: this.crN, cro: this.cresc && this.cresc.started && !this.cresc.opened ? Math.ceil(this.cresc.openAt - t) : 0,
       fn: this.fin ? (this.fin.rescue ? 3 : this.fin.started ? 1 : 0) : -1, fs: d.finale ? d.finale.stage : -1, fl: Math.max(0, Math.ceil((this.fin && this.fin.leaveAt ? this.fin.leaveAt : 0) - t)),
       pr: this.teamFlow ? Math.round(this.teamFlow.max / (this.base.routeLen || 1) * 100) : 0, half: this.half, vs: this.room.vsScore || [0, 0], sq: this.room.vsSurvSquad || 0,
       ai: this.room.pickups.filter(p => p.spot === 'air' && p.active).map(p => [p.id, r2(p.x), r2(p.y), r2(p.z), p.kind]),

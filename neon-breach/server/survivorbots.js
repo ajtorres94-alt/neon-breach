@@ -97,7 +97,7 @@ export function survivorBotThink(ob, p, dt, t) {
   if (t >= b.scanAt) {
     b.scanAt = t + 0.15 + Math.random() * 0.05;
     b.threats = scan(ob, p, t);
-    const nt = pickTarget(ob, p, b.threats);
+    let nt = pickTarget(ob, p, b.threats); if (!p.down && b.threats.length > 3 && !(nt && nt.a.pinV)) nt = ob.use.keg(p) || nt;                    // a drum in the middle of a crowd
     if (nt && (!b.threat || nt.a !== b.threat.a)) b.reactAt = t + 0.22 + Math.random() * 0.2;
     b.threat = nt;
   }

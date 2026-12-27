@@ -369,6 +369,10 @@ const growl = (t, v, p, f, dur, rough = 1) => {
 Object.assign(SOUNDS, {
   vanguard: (t, v, p) => { growl(t, v * 1.4, p, 70, 1.2, 1.5); for (let i = 0; i < 2; i++) tone('sfx', t + 0.5 + i * 0.28, 120, 60, 0.12, 0.4 * v, 'sine', p, { a: 0.002 }); },
   block:  (t, v, p) => { noise('sfx', t, 0.05, 0.5 * v, 'bandpass', 1500, 600, p, { q: 1.2, a: 0.0006 }); tone('sfx', t, 190, 90, 0.07, 0.35 * v, 'sine', p, { a: 0.001 }); },
+  exthiss: (t, v, p) => { noise('sfx', t, 1.8, 0.7 * v, 'highpass', 2200, 1500, p, { a: 0.01 }); tone('sfx', t, 420, 160, 0.12, 0.4 * v, 'triangle', p, { a: 0.001 }); },
+  tableflip: (t, v, p) => { noise('sfx', t, 0.12, 0.7 * v, 'lowpass', 900, 200, p, { a: 0.001 }); tone('sfx', t, 110, 50, 0.2, 0.6 * v, 'sine', p, { a: 0.002 }); },
+  tablehit: (t, v, p) => { noise('sfx', t, 0.07, 0.6 * v, 'lowpass', 1200, 300, p, { a: 0.001 }); tone('sfx', t, 150, 70, 0.1, 0.5 * v, 'sine', p, { a: 0.001 }); },
+  tablebreak: (t, v, p) => { noise('sfx', t, 0.4, 0.9 * v, 'bandpass', 1400, 300, p, { q: 0.7, a: 0.001 }); tone('sfx', t, 100, 40, 0.3, 0.7 * v, 'sine', p, { a: 0.002 }); },
   bash:   (t, v, p) => { growl(t, v, p, 90, 0.4, 1.6); tone('sfx', t, 90, 36, 0.3, 0.8 * v, 'sine', p, { a: 0.002 }); noise('sfx', t, 0.2, 0.5 * v, 'lowpass', 900, 160, p, { a: 0.002 }); },
   groan:  (t, v, p) => growl(t, v * 0.8, p, 90 + Math.random() * 40, 0.9 + Math.random() * 0.6),
   snarl:  (t, v, p) => { growl(t, v, p, 140 + Math.random() * 60, 0.45, 1.6); noise('sfx', t + 0.05, 0.3, 0.12 * v, 'highpass', 2500, 1500, p, { a: 0.01 }); },

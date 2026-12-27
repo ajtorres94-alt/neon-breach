@@ -39,7 +39,8 @@ interp = lambda z, pts: np.interp(z, [p[0] for p in pts], [p[1] for p in pts])
 def smooth_interp(z, pts):
     k = np.linspace(-0.12, 0.12, 9); return np.mean([interp(z + d, pts) for d in k], 0)
 
-def build():
+def shape():
+    """The whole car as separate objects in `parts`, before dents, dirt and export (art/scenes.py makes a police car out of it)."""
     clear(); rnd = np.random.default_rng(5)
     # ---- lower body: a subdivided box pushed into shape by the car's own curves
     zs = np.linspace(-2.1, 2.1, 64); ys = np.linspace(0, 1, 16); xs = np.linspace(-1, 1, 25); body = obj('body', grid_box(xs, ys, zs), PAINT); p = co(body); x, y, z = p.T
@@ -108,6 +109,8 @@ def build():
         rbox('strip', (0.02, 0.035, 1.72), (sx * 0.935, 0.62, -0.1), TRIM, blk, 0.008); a = Matrix.Rotation(0.0, 4, 'X'); rbox('wiper', (0.5, 0.012, 0.014), (-0.22 + sx * 0.3, 1.0, 0.96), TRIM, (0.02, 0.02, 0.02), 0.004, Matrix.Rotation(0.1, 4, 'Z'), 1)
     rbox('plate', (0.36, 0.11, 0.012), (0, 0.63, -2.105), TRIM, (0.6, 0.6, 0.55), 0.004, seg=1); obj('pipe', cyl(0.028, 0.2, (0.5, 0.27, -2.02), 'Z', 14), TRIM, (0.2, 0.18, 0.16)); rbox('floor', (1.5, 0.05, 3.7), (0, 0.27, 0), TRIM, (0.02, 0.02, 0.02), 0.01, seg=1); rbox('tray', (1.55, 0.05, 2.1), (0, 0.93, -0.2), TRIM, (0.03, 0.03, 0.03), 0.01, seg=1)
 
+def build():
+    shape()
     # ---- dents, dirt, rust and shading per vertex
     out = []
     from mathutils.bvhtree import BVHTree

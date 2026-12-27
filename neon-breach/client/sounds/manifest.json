@@ -76,6 +76,7 @@
 ],
 "eject": "eject.mp3",
 "empty": "empty.mp3",
+"exthiss": "exthiss.mp3",
 "far": [
 "far1.mp3",
 "far2.mp3",
@@ -367,6 +368,14 @@
 "sting2.mp3"
 ],
 "stinghorde": "stinghorde.mp3",
+"tablebreak": "tablebreak.mp3",
+"tableflip": "tableflip.mp3",
+"tablehit": [
+"tablehit1.mp3",
+"tablehit2.mp3",
+"tablehit3.mp3",
+"tablehit4.mp3"
+],
 "tether": "tether.mp3",
 "throw": [
 "throw1.mp3",

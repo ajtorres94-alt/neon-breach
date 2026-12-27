@@ -40,6 +40,8 @@ export function createGore(getBoxes) {
     spit(x, y, z, t) { for (let i = 0; i < 3; i++) gob([x, y, z], [rnd(-1, 1), rnd(1.4, 2.8), rnd(-1, 1)], [0.26, 0.38, 0.05], rnd(0.012, 0.028), t); },
     /** Marker smoke, a puff at a time. */
     smoke(x, y, z, t, col) { cloud([x, y, z], [rnd(-0.2, 0.2), rnd(0.9, 1.6), rnd(-0.2, 0.2)], col, 0.12, rnd(0.7, 1.3), rnd(2.0, 3.4), 0.62, t); },
+    /** Extinguisher powder: thick, white, and it hangs about. */
+    mist(x, y, z, t, v) { const g = rnd(0.50, 0.66); cloud([x, y, z], v || [rnd(-0.4, 0.4), rnd(0.05, 0.3), rnd(-0.4, 0.4)], [g, g * 1.01, g * 1.03], 0.6, rnd(1.5, 2.5), rnd(1.8, 3.2), 0.72, t); },
     /** Fire, smoke and dirt. sc = size. */
     explosion(x, y, z, sc, t) {
       for (let i = 0; i < 9; i++) { const d = dir(0.25); fires.push({ p: [x + d[0] * 0.3 * sc, y + d[1] * 0.2, z + d[2] * 0.3 * sc], v: d.map(v => v * rnd(3, 8) * sc), r: rnd(0.8, 1.7) * sc, t: t + rnd(0, 0.05), life: rnd(0.28, 0.6), s: Math.random() }); }

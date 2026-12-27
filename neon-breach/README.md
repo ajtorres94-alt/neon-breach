@@ -30,6 +30,8 @@ Deploy anywhere that runs Node ≥ 18 (Railway, Fly, Render…): the start comma
   - **Horde variants** that lift the ordinary infected around them: the **clown** pulls a crowd along with him, the **policeman** has 30% more health and makes those near him hit 10% harder, the **coach** runs 15% faster and so does everyone near him. Kill them first.
   - Bosses: the **Brute** (6000 health, punches survivors across the room, throws slabs of concrete) and the **Weeper** (sits sobbing in the dark; startle her and she incapacitates one survivor instantly).
 - **Helicopter** (Blackout and Harbor; Underpass has a roof): every one or two minutes it flies over with a searchlight and drops one thing a little ahead of the team, on a parachute with a red flare. Times and odds are `HELI` in `shared/outbreak.js`.
+- **Supplies lie where they make sense** (`furnish`, `police`, `locker`, `ambulance`, `triage`, `bench` in `shared/campaign.js`; models in `art/scenes.py`): guns and ammunition by police cars that ran into a wall (gun lockers underground and in buildings), medkits and pills at abandoned ambulances, stretchers and first-aid cabinets, molotovs by fuel cans, pipe bombs by tools, bile by a biohazard case.
+- **Things to use** (`server/usables.js`, numbers in `USABLES`): red **oil drums** blow up when shot or burnt, set off their neighbours, leave burning oil and hurt survivors too; **fire extinguishers** burst when shot, which staggers and slows the infected near them, frees anyone pinned and puts out fires; **shop tables** can be thrown over into the doorway beside them (Use), which holds the horde until they break it. Survivors can jump over.
 - **The dead**: every chapter has 60-70 bodies lying in it, blood dragged over the ground and handprints on walls and cars, in the same places every time (`client/gorescape.js`). A few use the Crawler's body, so a real one can lie among them.
 - **Numbers**: about 20 infected around you in quiet stretches, 100 or more at once in a horde (up to 160-200 on Hard and Expert, never above 200). Only a few can claw one survivor at a time.
 - **Height**: infected climb to windows, fire escapes, container tops and roofs and drop on the team from there; player infected can climb the same spots.
@@ -86,6 +88,7 @@ client/gore.js         bursts, vomit, explosions, splats
 client/audio.js        recorded sounds, wall muffling, echo by place, ambience, the layered score (client/sounds, mixed by art/sounds.py)
 client/kits.js         where each gunsmith part sits on each gun
 client/post.js         ambient shadows, bloom, anti-aliasing, upscaling
+client/usables.js      draws oil drums, extinguishers and tables; police car lights and smoke
 client/heli.js         the helicopter's flight, searchlight and drawing
 client/gorescape.js    where the bodies, blood streaks and handprints of each map go
 client/citysky.js      the burning city over Blackout: skyline, fires, smoke, police lights and helicopter, all in one shader (`theme.city`)
@@ -106,6 +109,7 @@ Close-up triangle counts, against roughly 5,000 for a Left 4 Dead 2 common infec
 
 - `art/infected.py` + `art/specs.py`: body and face morphs -> claw hands -> cloth-simulated clothes -> a high-detail sculpt with wounds, veins, dirt and blood -> three levels of detail (switching at 11 m and 24 m), weighted to 17 bones, with 2048 px colour, normal and mask maps baked from the sculpt. `common_*` cloth, hair and skin are tinted per zombie in the game.
 - `art/warp.py`: exaggerates bodies before the clothes go on (the Tether's neck, the Bloater's belly, the Spitter's throat sac, the Rammer's arm) and grows the Vanguard's shields. `hit` in `INF` keeps the hit shapes in step with them.
+- `art/scenes.py`: police car (from `art/car.py`), ambulance, stretcher, lockers, benches, cases and cans, oil drum, extinguisher, shop table.
 - `docs/art_bible.md` sets the look (light, colour, camera, post-processing, impacts) and `docs/asset_checklist.md` lists every asset with size, pivot and triangles, plus what is still wanted. `client/impacts.js` draws bullet holes, dust, sparks, splinters, gun smoke and spent cases by surface.
 - `art/guns.py`: all 15 guns (about 24k triangles held, 5k and 1.3k further away), with the slide or bolt, forend and magazine as separate parts. `client/gunmodels.js` loads one file per gun when it is first needed; reloads carry the gun's real magazine, and aiming lines up the modelled sights.
 - `art/hands.py`: the MakeHuman hand with its finger joints solved (least squares) so the fingers rest on whatever is held, under a sculpted half-finger glove. Poses: pistol grip, handguard, and the supporting hand on a pistol. Rebuilding needs `scipy`.
