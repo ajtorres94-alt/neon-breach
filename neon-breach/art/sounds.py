@@ -92,6 +92,10 @@ def infected():
     put('spitter', [vox([('hiss-2', .8, .8, 0), ('spray-1', .7, .4, .1), ('zombie-4', 1.5, .5, 0)], 2, .3, 9500)], .75)
     put('rammer', [mix((vox([('roar-5', .62, 1, 0), ('roar-1', .55, .8, .08)], 3, .4), 1, 0), *[(cut(load(f'ground_slam-{j % 5 + 1}'), .3), .5, .5 + j * .16) for j in range(5)])], .95)
     put('crawler', [vox([('roar-3', .85, 1, 0), ('snore-1', 1.3, .5, 0), ('squish-1', .8, .5, .1)], 2.6, .25)], .85); put('rasp', [vox([('snore-3', .62, 1, 0), ('breath-3', .55, .5, 0)], 1.4, .2, 3600), vox([('snore-2', .55, 1, 0)], 1.4, .2, 3600)], .5)
+    # the Vanguard: a chest like a barrel, and bone knocking on bone
+    knock = lambda k: mix((pitch(load(f'impactPlank_medium_00{k}'), .55), 1, 0), (pitch(load(f'impactWood_heavy_00{k}'), .5), .9, .004), (sub(95, 50, .16, .03), .6, 0))
+    put('vanguard', [mix((vox([('roar-2', .55, 1, 0), ('roar-4', .5, .8, .12)], 2.4, .4, 3600), 1, 0), (knock(1), .7, .75), (knock(3), .8, 1.02)), mix((knock(2), .8, 0), (knock(0), .9, .24), (vox([('roar-5', .6, 1, 0)], 2.4, .4, 3400), .9, .35))], .92)
+    put('bash', [mix((vox([('roar-1', .7, 1, 0)], 2.6, .3, 4200), .7, 0), (cut(pitch(load('whoosh-1'), .7), .4), .6, 0), (knock(k), 1, .10), (pitch(load(f'impactPunch_heavy_00{k}'), .6), 1, .10), (sub(88, 32, .4, .05), .9, .10)) for k in (1, 3)], .97)
     # her crying: short breaths caught on a falling voice
     def sob(seed):
         r = np.random.default_rng(seed); L = []; t = 0
@@ -134,6 +138,7 @@ def foley():
     put('hit', [flesh(k, 1.45, .5, .25, .3, .17) for k in range(4)], .8); put('headshot', [flesh(k, 1.25, .8, 1.1, .35, .28) for k in range(4)], .85)
     put('punch', [sat(mix((pitch(load('impactPunch_heavy_002'), .6), 1, 0), (pitch(load(f'ground_slam-{k}'), .7), 1, 0), (sub(90, 30, .5, .06), 1, 0)), 2.6) for k in (1, 3)], .97)
     put('claw', [mix((cut(hp(load(f'whoosh-{k % 5 + 1}'), 400), .2), .5, 0), (cut(load(f'impactPunch_medium_00{k}'), .25), .9, .05), (cut(load(f'squish-{k + 1}'), .3), .45, .06), (cut(load('paper-2'), .2), .3, .05)) for k in range(4)], .75)
+    put('block', [cut(mix((pitch(load(f'impactPlank_medium_00{k}'), 1.05 + .08 * k), 1, 0), (cut(hp(load(f'impactMining_00{k}'), 900), .1), .6, 0), (cut(pitch(load(f'impactWood_heavy_00{k}'), .8), .12), .6, .004)), .24, .1) for k in range(5)], .7)
     put('pop', [mix((sat(mix((pitch(load('lowFrequency_explosion_000'), .95), 1, 0), (pitch(load('explosionCrunch_001'), .7), .45, 0), (sub(100, 34, .4, .04), .9, 0)), 2.4), 1, 0), (pitch(load('squish-1'), .6), .9, .02), (pitch(load('squish-4'), .75), .8, .09), (pitch(load('splash-2'), .75), .7, .05), (load('slime_000'), .5, .15), *[(cut(pitch(load(f'squish-{j % 5 + 1}'), 1.1 + .1 * j), .3), .35, .4 + j * .14) for j in range(6)])], .97)
     put('bile', [mix((pitch(load('splash-4'), .8), 1, 0), (load('slime_001'), .6, .05), (load('squish-2'), .6, .1))], .75); put('acid', [cut(mix((load('frying_sizzle-2'), 1, 0), (hp(load('hiss-3'), 2000), .4, 0)), 2.4, 1.2)], .6)
     put('molotov', [mix((load('impactGlass_heavy_001'), 1, 0), (load('glass_003'), .5, .03), (rise(cut(load('campfire-2'), 3, 1.4), .1), .9, .06), (sub(80, 40, .5, .1), .5, .05), (cut(load('thrusterFire_002'), .9, .6), .5, .05))], .9)
@@ -155,6 +160,17 @@ def ambience():
             while at < N: i = (at + np.arange(len(x))) % N; np.add.at(y, i, x * g); at += len(x) - f_
         return y
     loop('amb_blackout', bed([('wind-4', .62, 1400, 1), ('wind-1', .45, 700, .8), ('traffic-3', .5, 260, .25)], 24, 1), .7, '56k'); loop('amb_underpass', bed([('wind-2', .35, 420, 1), ('fridge-2', .6, 500, .35), ('generator-1', .5, 220, .4)], 20, 2) + .0, .7, '56k'); loop('amb_harbor', bed([('ocean_wave-2', .7, 1600, .9), ('ocean_wave-4', .6, 1100, .8), ('wind-4', .55, 900, .6)], 24, 3), .7, '56k')
+    # sirens a few streets off: three cars, each with its own habit (a long wail, a yelp, a two-tone), swelling and turning corners; and the helicopter
+    def siren():
+        t = 52; N = sec(t); y = np.zeros(N); r = np.random.default_rng(71); x_ = np.arange(N) / SR
+        def car(at, dur, kind, base, g):
+            n = sec(dur); q = np.arange(n) / SR; k = {'wail': .5 - .5 * np.cos(2 * np.pi * q / 4.7), 'yelp': 1 - ((q * 3.1) % 1), 'hilo': (np.floor(q / .62) % 2).astype(float)}[kind]; f = base * (1 + (.95 if kind != 'hilo' else .33) * k) * (1.035 - .07 * sst_(q / dur)); ph = np.cumsum(f) / SR * 2 * np.pi
+            s = sum(np.sin(ph * h) * a for h, a in ((1, 1), (2, .5), (3, .42), (4, .2), (5, .16))); e = np.sin(np.pi * np.clip(q / dur, 0, 1)) ** 1.3 * (.62 + .38 * np.interp(q, np.linspace(0, dur, 14), r.uniform(0, 1, 14))); i = (sec(at) + np.arange(n)) % N; np.add.at(y, i, s * e * g)
+        sst_ = lambda v: v * v * (3 - 2 * v)
+        car(0, 24, 'wail', 640, 1.); car(15, 15, 'yelp', 690, .55); car(24, 22, 'wail', 610, .8); car(33, 13, 'hilo', 720, .5); car(41, 21, 'wail', 655, .9); car(4, 14, 'yelp', 650, .35)
+        z = lp(bp(y, 420, 2300), 1500); return circ_verb(z * .35, room(3.2, 1500, ((.18, .7), (.37, .5), (.61, .35)), 72), 1.15)
+    loop('sirenloop', siren(), .7, '72k')
+    h = load('helicopter-1'); h = lp(hp(h, 32), 5200); n_ = min(len(h), sec(9)); h = h[:n_]; f_ = sec(.6); e = h[-f_:] * np.linspace(1, 0, f_) ** .5; h = h[:-f_].copy(); h[:f_] = h[:f_] * np.linspace(0, 1, f_) ** .5 + e; loop('heliloop', sat(h + .35 * norm(lp(h, 160)), 1.4), .85, '80k')
     FAR = room(4.5, 900, ((.21, .5), (.44, .3)), 31); far = lambda s, r, f=900, t=3: cut(wet(cut(lp(pitch(load(s), r), f), t), FAR, 1.1), t + 3.5, 2)
     put('far', [far('clang-2', .5), far('dog-3', .8, 1100), far('scream-1', .8, 900), far('gunshot-2', .6, 600), far('impactMetal_heavy_001', .4), far('creak3', .45, 1200), far('wolf_howl-1', .85, 1000, 5), far('roar-2', .6, 700), far('car_crash-1', .7, 700, 4), far('crow-1', .8, 1200)], .75)
     put('farin', [far('clang-3', .45, 1300), far('chain-2', .6, 1800), far('impactMetal_heavy_004', .35, 1000), far('roar-5', .55, 800), far('creak1', .4, 1500), far('ground_slam-2', .5, 700), far('zombie-1', .6, 900), far('drip-2', .9, 5000), far('drip-4', .8, 5000)], .7)

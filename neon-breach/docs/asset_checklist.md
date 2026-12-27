@@ -6,24 +6,25 @@ Metres everywhere, y up, characters and vehicles face +z, gun muzzles point to -
 
 | # | Asset | Size W x H x L (m) | Pivot | Triangles | Status |
 |---|---|---|---|---|---|
-| 1 | bloater | about 1.8 high; `art/specs.py` scales each | ground, between the feet | 16.5k | Done |
+| 1 | bloater | about 1.8 high; `art/specs.py` scales each | ground, between the feet | 21.5k | Done |
 | 2 | brute | about 1.8 high; `art/specs.py` scales each | ground, between the feet | 16.0k | Done |
 | 3 | common_a | about 1.8 high; `art/specs.py` scales each | ground, between the feet | 11.5k | Done |
 | 4 | common_b | about 1.8 high; `art/specs.py` scales each | ground, between the feet | 12.2k | Done |
 | 5 | common_c | about 1.8 high; `art/specs.py` scales each | ground, between the feet | 11.5k | Done |
 | 6 | common_d | about 1.8 high; `art/specs.py` scales each | ground, between the feet | 10.5k | Done |
-| 7 | crawler | about 1.8 high; `art/specs.py` scales each | ground, between the feet | 15.0k | Done |
-| 8 | lurker | about 1.8 high; `art/specs.py` scales each | ground, between the feet | 13.9k | Done |
+| 7 | crawler | about 1.8 high; `art/specs.py` scales each | ground, between the feet | 18.8k | Done |
+| 8 | lurker | about 1.8 high; `art/specs.py` scales each | ground, between the feet | 15.6k | Done |
 | 9 | op_halo | about 1.8 high; `art/specs.py` scales each | ground, between the feet | 22.4k | Done |
 | 10 | op_moss | about 1.8 high; `art/specs.py` scales each | ground, between the feet | 21.8k | Done |
 | 11 | op_orchid | about 1.8 high; `art/specs.py` scales each | ground, between the feet | 22.2k | Done |
 | 12 | op_saffron | about 1.8 high; `art/specs.py` scales each | ground, between the feet | 22.9k | Done |
 | 13 | op_slate | about 1.8 high; `art/specs.py` scales each | ground, between the feet | 20.9k | Done |
 | 14 | op_viper | about 1.8 high; `art/specs.py` scales each | ground, between the feet | 18.9k | Done |
-| 15 | rammer | about 1.8 high; `art/specs.py` scales each | ground, between the feet | 14.6k | Done |
-| 16 | spitter | about 1.8 high; `art/specs.py` scales each | ground, between the feet | 16.9k | Done |
-| 17 | tether | about 1.8 high; `art/specs.py` scales each | ground, between the feet | 14.6k | Done |
+| 15 | rammer | about 1.8 high; `art/specs.py` scales each | ground, between the feet | 18.4k | Done |
+| 16 | spitter | about 1.8 high; `art/specs.py` scales each | ground, between the feet | 19.0k | Done |
+| 17 | tether | about 1.8 high; `art/specs.py` scales each | ground, between the feet | 16.7k | Done |
 | 18 | weeper | about 1.8 high; `art/specs.py` scales each | ground, between the feet | 15.2k | Done |
+| 18b | vanguard | about 2.0 high, shields 0.94 wide each | ground, between the feet | 19.8k | Done |
 | 18a | clown | about 1.8 high; horde variant | ground, between the feet | 14.6k | Done |
 | 18b | cop | about 1.8 high; horde variant | ground, between the feet | 14.0k | Done |
 | 18c | coach | about 1.8 high; horde variant | ground, between the feet | 14.1k | Done |

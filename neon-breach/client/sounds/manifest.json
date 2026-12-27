@@ -22,10 +22,21 @@
 20.3
 ]
 },
+"bash": [
+"bash1.mp3",
+"bash2.mp3"
+],
 "bile": "bile.mp3",
 "bloater": [
 "bloater1.mp3",
 "bloater2.mp3"
+],
+"block": [
+"block1.mp3",
+"block2.mp3",
+"block3.mp3",
+"block4.mp3",
+"block5.mp3"
 ],
 "bolt": "bolt.mp3",
 "boltback": "boltback.mp3",
@@ -195,6 +206,13 @@
 1.25
 ]
 },
+"heliloop": {
+"f": "heliloop.mp3",
+"loop": [
+0.3,
+8.7
+]
+},
 "hit": [
 "hit1.mp3",
 "hit2.mp3",
@@ -308,6 +326,13 @@
 "sdie2.mp3"
 ],
 "shell": "shell.mp3",
+"sirenloop": {
+"f": "sirenloop.mp3",
+"loop": [
+0.3,
+52.3
+]
+},
 "snarl": [
 "snarl1.mp3",
 "snarl2.mp3",
@@ -356,6 +381,10 @@
 "tink": [
 "tink1.mp3",
 "tink2.mp3"
+],
+"vanguard": [
+"vanguard1.mp3",
+"vanguard2.mp3"
 ],
 "weapon": "weapon.mp3",
 "weeperrage": "weeperrage.mp3",

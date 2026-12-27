@@ -315,7 +315,7 @@ function onEvent(ev) {
         S.spotted.set(ev.id, t + 2);
       }
       if (S.mz && !(mine && OB.active() && wdef(ev.w) && wdef(ev.w).noFlash)) S.mz.push({ x: muzzle[0], y: muzzle[1], z: muzzle[2], t });
-      if (OB.active()) { let n = 0; for (const end of ev.ends) if (end[3]) { spark(end, 3, [0.32, 0.02, 0.02], 2.5); if (n++ < 3) IMPACT.flesh(end, t); } }
+      if (OB.active()) { let n = 0; for (const end of ev.ends) if (end[3] === 1) { spark(end, 3, [0.32, 0.02, 0.02], 2.5); if (n++ < 3) IMPACT.flesh(end, t); } }
       if (mine && !settings.access.reduceShake) S.fovKick = Math.min(1, (S.fovKick || 0) + 0.25 + (WEAPONS[ev.w] ? WEAPONS[ev.w].recoil * 7 : 0));
       if (mine && settings.gfx.particles) { const f = dirFromAngles(S.yaw, S.pitch), r = [Math.cos(S.yaw), 0, -Math.sin(S.yaw)], k = lerp(0.2, 0.05, S.adsT); IMPACT.muzzle(muzzle, [o[0] + f[0] * 0.42 + r[0] * k, o[1] + f[1] * 0.42 - lerp(0.12, 0.05, S.adsT), o[2] + f[2] * 0.42 + r[2] * k], f, r, t, ev.w !== 'launcher' && ev.w !== 'revolver'); }
       let pellet = 0;

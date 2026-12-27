@@ -32,13 +32,13 @@ export const INF = {
   lurker:  { name: 'Lurker',   hp: 250,  speed: 7.6, dmg: 5, hitEvery: 0.5, r: 0.36, h: 1.2, reach: 1.3, kind: 'special',
              ability: 'pounce', cd: 1.6, pinDps: 10, leap: 17, range: 18, color: '#7fb7ff',
              desc: 'Crouch-stalks the team, then leaps on one survivor and pins them. Shove or shoot it off.' },
-  tether:  { name: 'Tether',   hp: 250,  speed: 6.4, dmg: 4, hitEvery: 0.6, r: 0.36, h: 1.9, reach: 1.3, kind: 'special',
+  tether:  { name: 'Tether',   hp: 250,  speed: 6.4, dmg: 4, hitEvery: 0.6, r: 0.36, h: 1.9, hit: { r: 0.36, h: 2.36 }, reach: 1.3, kind: 'special',
              ability: 'tongue', cd: 14, pinDps: 5, range: 24, pull: 3.2, color: '#a9f07a',
              desc: 'Hooks a survivor from range with a long tongue and drags them away. Shoot the tongue-thrower to cut it.' },
-  bloater: { name: 'Bloater',  hp: 50,   speed: 4.6, dmg: 3, hitEvery: 0.8, r: 0.5, h: 1.8, reach: 1.3, kind: 'special',
+  bloater: { name: 'Bloater',  hp: 50,   speed: 4.6, dmg: 3, hitEvery: 0.8, r: 0.5, h: 1.8, hit: { r: 0.62, h: 1.88 }, reach: 1.3, kind: 'special',
              ability: 'bile', cd: 25, range: 5.5, splash: 4, color: '#d6c35a',
              desc: 'Slow and fragile. Spews bile that blinds survivors and calls the horde on them. Bursts when shot.' },
-  spitter: { name: 'Spitter',  hp: 120,  speed: 6.4, dmg: 3, hitEvery: 0.6, r: 0.34, h: 1.85, reach: 1.3, kind: 'special',
+  spitter: { name: 'Spitter',  hp: 120,  speed: 6.4, dmg: 3, hitEvery: 0.6, r: 0.34, h: 1.85, hit: { r: 0.36, h: 2.04 }, reach: 1.3, kind: 'special',
              ability: 'spit', cd: 18, range: 26, pool: 7, poolR: 2.6, color: '#8cff4a',
              desc: 'Lobs a glob of acid that leaves a burning pool. Breaks up a team holding a corner.' },
   rammer:  { name: 'Rammer',   hp: 600,  speed: 6.0, dmg: 8, hitEvery: 0.9, r: 0.42, h: 1.95, reach: 1.5, kind: 'special',
@@ -47,13 +47,18 @@ export const INF = {
   crawler: { name: 'Crawler',  hp: 200,  speed: 3.6, dmg: 5, hitEvery: 0.8, r: 0.4, h: 0.55, reach: 1.3, kind: 'special',
              ability: 'grab', cd: 7, pinDps: 6, range: 2.3, grab: 1.9, color: '#c9b48a',
              desc: 'Lies among the dead without moving. Grabs a survivor who walks past and holds them on the spot. Check the bodies.' },
+  vanguard: { name: 'Vanguard', hp: 700, speed: 3.7, dmg: 9, hitEvery: 1.2, r: 0.55, h: 2.1, reach: 1.7, kind: 'special',
+             ability: 'bash', cd: 6, range: 3, bash: 14, noShove: true, color: '#d8c08a',
+             shield: { out: 0.78, w: 1.12, y: 1.12, h: 0.95, take: 0.1, turn: 1.7 },   // the oval his forearms make: how far in front of him, half its width, its middle, half its height; what a bullet into it still does; how fast he turns to face you (radians a second)
+             pack: [20, 30], packR: 26,                                              // how many of the horde fall in behind him, and from how far
+             desc: 'Holds two shields of bone in front of him and walks. Bullets stop in them, and 20 to 30 of the horde come on behind. Get round him, go for the head over the top, or burn them all.' },
   brute:   { name: 'Brute',    hp: 6000, speed: 6.6, dmg: 24, hitEvery: 1.4, r: 0.75, h: 2.5, reach: 2.2, kind: 'boss',
              ability: 'rock', cd: 7, range: 32, rockDmg: 24, color: '#ff7a5a', playable: true,
              desc: 'A walking wall of muscle. Punches survivors across the room and hurls slabs of concrete.' },
   weeper:  { name: 'Weeper',   hp: 1000, speed: 9.5, dmg: 100, hitEvery: 0.8, r: 0.38, h: 1.5, reach: 1.4, kind: 'boss',
              color: '#ffb3c7', desc: 'Sits sobbing in the dark. Startle her and she will tear one survivor down. Leave her alone.' },
 };
-export const SPECIALS = ['lurker', 'tether', 'bloater', 'spitter', 'rammer', 'crawler'];
+export const SPECIALS = ['lurker', 'tether', 'bloater', 'spitter', 'rammer', 'crawler', 'vanguard'];
 
 /** Items a survivor carries: one primary, a pistol, one throwable, one medkit, one pills. */
 export const ITEMS = {
@@ -99,6 +104,9 @@ export const DIFFICULTY = {
   expert: { name: 'Expert', dmg: 2.4, hp: 1.3, mob: 0.65, spec: 0.65, ff: 0.2 },
 };
 
+/** The police helicopter: seconds until its first pass and between passes, how high and fast it flies, how far out it comes from, and what it may drop (kind, weight). */
+export const HELI = { first: [40, 75], every: [80, 130], height: 17, speed: 15, reach: 105, fall: 1.9, drops: [['medkit', 24], ['pills', 20], ['pipe', 15], ['molotov', 14], ['bile', 9], ['rifle', 5], ['m4', 5], ['aug', 4], ['spas', 5], ['sniper', 3]] };
+
 /** Survivor names for bots (players keep their codenames). */
 export const SURVIVOR_NAMES = ['Rook', 'Dace', 'Marla', 'Juno', 'Tobin', 'Vee', 'Hollis', 'Price'];
 
@@ -106,7 +114,7 @@ export const SURVIVOR_NAMES = ['Rook', 'Dace', 'Marla', 'Juno', 'Tobin', 'Vee', 
 export const ST = { OK: 0, DOWN: 1, PINNED: 2, DEAD: 3, GHOST: 4, CLOSET: 5 };
 
 /** Ids for the infected kinds in snapshots (compact). */
-export const KIND_IDS = ['common', 'lurker', 'tether', 'bloater', 'spitter', 'brute', 'weeper', 'rammer', 'crawler', 'clown', 'cop', 'coach'];
+export const KIND_IDS = ['common', 'lurker', 'tether', 'bloater', 'spitter', 'brute', 'weeper', 'rammer', 'crawler', 'clown', 'cop', 'coach', 'vanguard'];
 export const VARIANTS = ['clown', 'cop', 'coach'];
 /** A plain common or one of its specialists. */
 export const isCommon = (k) => k === 'common' || !!(INF[k] && INF[k].base);

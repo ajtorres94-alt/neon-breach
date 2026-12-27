@@ -5,6 +5,7 @@
 //  - smooth primitives (sphere/cylinder/capsule/rounded box) for characters, weapons and props (geom.js)
 
 import { CITY_FS } from './citysky.js';
+import { stainsOf } from './gorescape.js';
 import { buildTextures } from './textures.js';
 import { createPost } from './post.js';
 import { createModels } from './models.js';
@@ -321,6 +322,19 @@ void main(){ vec2 u = vUV.xy; float k = vUV.z, s = vUV.w * 37.0, r = length(u), 
   else if (k < 4.5) { float g = max(0.0, 1.0 - r); a = g * g * (0.86 + 0.14 * n(u * 2.0 + vec2(uT * 0.12, s))) * smoothstep(0.25, 1.2, vD); add = 1.0; }
   else { a = smoothstep(1.0, 0.0, abs(u.x)) * smoothstep(-1.0, 0.7, u.y) * smoothstep(1.0, 0.85, u.y); add = 1.0; }
   a *= vC.a; gl_FragColor = vec4(c * a, a * (1.0 - add)); }`;
+// Blood on the map: it multiplies whatever is underneath, so it takes the light of the place. Kinds as in client/gorescape.js.
+const STAIN_FS = `precision highp float; varying vec4 vUV; varying vec4 vC; varying float vD;
+float h(vec2 p){ p = fract(p * vec2(123.34, 456.21)); p += dot(p, p + 45.32); return fract(p.x * p.y); }
+float n(vec2 p){ vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f); return mix(mix(h(i), h(i + vec2(1, 0)), f.x), mix(h(i + vec2(0, 1)), h(i + vec2(1, 1)), f.x), f.y); }
+float cap(vec2 p, vec2 a, vec2 b, float r0, float r1){ vec2 q = b - a; float t = clamp(dot(p - a, q) / dot(q, q), 0.0, 1.0); return length(p - a - q * t) - mix(r0, r1, t); }
+void main(){ vec2 u = vUV.xy; float k = vUV.z, s = vUV.w * 53.0, r = length(u), a = 0.0, thick = 0.5, fw = max(0.012, vD * 0.0016);
+  if (k < 0.5) { float an = atan(u.y, u.x), e = 0.56 + 0.30 * n(vec2(cos(an), sin(an)) * 1.5 + s) + 0.12 * n(vec2(cos(an), sin(an)) * 4.5 - s) - r; a = smoothstep(-fw, fw * 1.5 + 0.015, e); thick = 0.62 + 0.38 * smoothstep(0.0, 0.22, e) + 0.30 * smoothstep(0.05, 0.0, abs(e - 0.02)); a = max(a, 0.85 * smoothstep(0.80, 0.84, n(u * 9.0 + s)) * smoothstep(-0.28, -0.02, e)); }
+  else if (k < 1.5) { float y = u.y * 0.5 + 0.5, wob = (n(vec2(y * 2.6 + s, s)) - 0.5) * 0.5, x = u.x + wob * y, br = n(vec2(x * 11.0 + s, y * 1.7 + s)) * 0.62 + n(vec2(x * 27.0 - s, y * 3.4)) * 0.38, side = smoothstep(0.98, 0.70, abs(x) + 0.22 * n(vec2(y * 9.0, s))); a = side * smoothstep(0.10 + 0.62 * y, 0.34 + 0.70 * y, br + 0.34 - 0.10 * y) * smoothstep(0.0, 0.03, y) * smoothstep(1.0, 0.86, y + 0.12 * br); thick = 0.85 - 0.5 * y + 0.25 * br; }
+  else if (k < 2.5) { vec2 p = u + (vec2(n(u * 5.0 + s), n(u * 5.0 - s)) - 0.5) * 0.045; float d = cap(p, vec2(-0.09, -0.46), vec2(0.10, -0.12), 0.27, 0.32); float fg = 1.0;
+    fg = min(fg, cap(p, vec2(-0.27, 0.06), vec2(-0.43, 0.50), 0.078, 0.066)); fg = min(fg, cap(p, vec2(-0.08, 0.14), vec2(-0.13, 0.74), 0.084, 0.070)); fg = min(fg, cap(p, vec2(0.12, 0.14), vec2(0.16, 0.76), 0.084, 0.070)); fg = min(fg, cap(p, vec2(0.30, 0.06), vec2(0.44, 0.56), 0.078, 0.064)); fg = min(fg, cap(p, vec2(-0.26, -0.40), vec2(-0.70, -0.02), 0.094, 0.076));
+    float e = min(d, fg), press = n(u * 6.0 + s) * 0.55 + n(u * 17.0 - s) * 0.45, knuckle = smoothstep(0.05, 0.0, abs(p.y - 0.12 - 0.10 * abs(p.x))) * step(d, 0.03); a = smoothstep(fw * 1.6, -fw * 1.2, e) * smoothstep(0.16, 0.42, press + 0.25 * smoothstep(-0.02, -0.12, e)) * (1.0 - 0.75 * knuckle); thick = 0.45 + 0.5 * press; if (p.y < -0.42 && abs(p.x + 0.08) < 0.2) a *= smoothstep(-0.80, -0.50, p.y); }
+  else { float an = atan(u.y, u.x), ry = n(vec2(an * 3.1 + s, s)) * 0.55 + n(vec2(an * 9.0 - s, s * 2.0)) * 0.35, e = 0.24 + ry * 0.62 - r; a = max(smoothstep(-0.02, 0.05, e), smoothstep(0.77, 0.81, n(u * 7.5 + s * 3.0)) * smoothstep(1.0, 0.45, r)); thick = 0.6 + 0.4 * n(u * 4.0 + s); a *= smoothstep(1.0, 0.92, r); }
+  a *= vC.a * smoothstep(46.0, 26.0, vD); vec3 tint = mix(vec3(0.72, 0.105, 0.075), vec3(0.265, 0.022, 0.018), clamp(thick, 0.0, 1.0)); gl_FragColor = vec4(mix(vec3(1.0), tint, a), 1.0); }`;
 const STRIDE_B = G.STRIDE * 4;
 const SHADOW_SIZE = 2048;
 const shade = (c, k) => c.map(v => Math.max(0, Math.min(1.4, v * k)));
@@ -468,6 +482,7 @@ export function createRenderer(canvas, opts = {}) {
       const buf = gl.createBuffer(); gl.bindBuffer(gl.ARRAY_BUFFER, buf); gl.bufferData(gl.ARRAY_BUFFER, data, gl.STATIC_DRAW);
       wantHi(mat === 'ceil' ? 'concrete' : mat); state.groups.push({ mat, tex: mat === 'ceil' ? 'concrete' : mat, noShadow: mat === 'ceil', buf, parts, count: arr.length / G.STRIDE, emit: mat === 'glow' ? 1 : 0 });
     }
+    setStains(map);
     state.theme = map.theme;
     state.maxY = Math.max(maxY, 9) + 3; state.shAt = null; if (shadowOk) moveShadow(0, 0);
   }
@@ -479,6 +494,19 @@ export function createRenderer(canvas, opts = {}) {
     let at = 0; const parts = [...cells.values()].sort((a, b) => a.k - b.k); for (const c of parts) { c.at = c.w = at; at += c.n; Object.assign(c, { x0: 1e9, x1: -1e9, y0: 1e9, y1: -1e9, z0: 1e9, z1: -1e9, lane: map.lane.swap ? c.k & 63 : c.k >> 6 }); }
     const data = new Float32Array(arr.length); for (let i = 0; i < n; i++) { const c = cells.get(id[i]), o = i * T; data.set(arr.subarray(o, o + T), c.w++ * T); for (let v = 0; v < 3; v++) { const q = o + v * G.STRIDE; c.x0 = Math.min(c.x0, arr[q]); c.x1 = Math.max(c.x1, arr[q]); c.y0 = Math.min(c.y0, arr[q + 1]); c.y1 = Math.max(c.y1, arr[q + 1]); c.z0 = Math.min(c.z0, arr[q + 2]); c.z1 = Math.max(c.z1, arr[q + 2]); } }
     return { data, parts };
+  }
+  /** The blood on the map: one buffer, cut into the same blocks as everything else. */
+  let stains = null, stainP = null;
+  function setStains(map) {
+    if (stains) gl.deleteBuffer(stains.buf); stains = null; const L = stainsOf(map); if (!L.length) return; const hx = map.hx, hz = map.hz, cells = new Map();
+    for (const q of L) { const i = Math.floor((q[1][0] + hx) / 14), j = Math.floor((q[1][2] + hz) / 14), k = i * 64 + j; let c = cells.get(k); if (!c) cells.set(k, c = { q: [], lane: map.lane.swap ? j : i, x0: 1e9, x1: -1e9, y0: 1e9, y1: -1e9, z0: 1e9, z1: -1e9 }); c.q.push(q); }
+    const d = new Float32Array(L.length * 66), parts = [...cells.values()]; let o = 0; for (const c of parts) { c.at = o / 33; c.n = c.q.length * 2; for (const [k, p, r, u, a, s] of c.q) for (const [x, y] of [[-1, -1], [1, -1], [1, 1], [-1, -1], [1, 1], [-1, 1]]) { const v = [0, 1, 2].map(i => p[i] + r[i] * x + u[i] * y); c.x0 = Math.min(c.x0, v[0]); c.x1 = Math.max(c.x1, v[0]); c.y0 = Math.min(c.y0, v[1]); c.y1 = Math.max(c.y1, v[1]); c.z0 = Math.min(c.z0, v[2]); c.z1 = Math.max(c.z1, v[2]); d.set([...v, x, y, k, s, 1, 1, 1, a], o); o += 11; } delete c.q; }
+    const buf = gl.createBuffer(); gl.bindBuffer(gl.ARRAY_BUFFER, buf); gl.bufferData(gl.ARRAY_BUFFER, d, gl.STATIC_DRAW); stains = { buf, parts, count: L.length * 6 };
+  }
+  function drawStains(see) {
+    if (!stains) return; stainP ||= program(gl, CARD_VS, STAIN_FS, ['aPos', 'aUV', 'aCol']); gl.useProgram(stainP.p); gl.uniformMatrix4fv(stainP.u.uVP, false, state.vp); gl.enable(gl.BLEND); gl.blendFunc(gl.DST_COLOR, gl.ZERO); gl.depthMask(false); gl.disable(gl.CULL_FACE); gl.enable(gl.POLYGON_OFFSET_FILL); gl.polygonOffset(-1.5, -3);
+    gl.bindBuffer(gl.ARRAY_BUFFER, stains.buf); gl.disableVertexAttribArray(3); [[0, 3, 0], [1, 4, 12], [2, 4, 28]].forEach(([i, n, at]) => { gl.enableVertexAttribArray(i); gl.vertexAttribPointer(i, n, gl.FLOAT, false, 44, at); }); drawParts(stains, see || (() => true));
+    gl.disable(gl.POLYGON_OFFSET_FILL); gl.enable(gl.CULL_FACE); gl.depthMask(true); gl.disable(gl.BLEND); gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA); gl.useProgram(main.p); boundMesh = null;
   }
   /** Draw the blocks of a group that pass `see`; neighbours in the buffer go out in one call. */
   function drawParts(g, see) {
@@ -655,7 +683,7 @@ void main(){ vec4 c = texture2D(uM, v), m = vec4(0.0); for (int i = 0; i < 12; i
     }
     gl.uniform1f(U.uDetOn, 0); gl.uniform1f(U.uMicro, 0); gl.uniform1f(U.uSpec, 0); gl.uniform1f(U.uEmit, 0); resetUC();
     setTex('plain'); boundMesh = null;
-    drawSky(cam, aspect, dim);
+    drawStains(see); drawSky(cam, aspect, dim);
   }
 
   // ---- dynamic drawing

@@ -205,6 +205,7 @@ function finish(L, o) {
   const pickups = [];
   for (const w of L.weapons) pickups.push({ x: w.x, z: w.z, y: fy(w.x, w.z), kind: w.tier === 2 ? 'rifle' : 'smg', tier: w.tier, fixed: w.fixed, spot: 'weapon' });
   for (const it of L.items) pickups.push({ x: it.x, z: it.z, y: fy(it.x, it.z), kind: it.kinds[0], kinds: it.kinds, spot: 'item' });
+  if (o.open) { const s = o.spawns[0], [x, z] = L.pt(...s); for (let i = 0; i < 5; i++) pickups.push({ x, z, y: fy(x, z), kind: 'pills', kinds: ['pills'], spot: 'air' }); }      // empty until the helicopter drops something (the server moves them)
   pickups.forEach((p, i) => { p.id = i; });
   const zone = (z) => z && { x0: z[0], x1: z[1], z0: z[2], z1: z[3] };
   const m = {

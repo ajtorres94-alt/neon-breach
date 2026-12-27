@@ -6,7 +6,7 @@ import { GUNS } from '../client/guns.js';
 import { CAMPAIGN, CAMPAIGN_IDS, SET_PIECES } from '../shared/campaign.js';
 let bad = 0; const no = (m) => { if (bad++ < 25) console.log('✗ ' + m); };
 const dir = new URL('../client/models/', import.meta.url), idx = JSON.parse(fs.readFileSync(new URL('models.json', dir)));
-const KIND = { common_a: 'common', common_b: 'common', common_c: 'common', common_d: 'common', lurker: 'lurker', tether: 'tether', bloater: 'bloater', spitter: 'spitter', brute: 'brute', weeper: 'weeper', rammer: 'rammer', crawler: 'crawler' };
+const KIND = { common_a: 'common', common_b: 'common', common_c: 'common', common_d: 'common', lurker: 'lurker', tether: 'tether', bloater: 'bloater', spitter: 'spitter', brute: 'brute', weeper: 'weeper', rammer: 'rammer', crawler: 'crawler', vanguard: 'vanguard' };
 /** Triangles close up, never below Left 4 Dead 2: about 5,000 for its common infected and 13,836 for its average player model. */
 const floorOf = (n) => n.startsWith('common') ? 5000 : 13836;
 let poses = 0, bytes = 0;

@@ -1,6 +1,7 @@
 """What each infected is made of. Morph weights over 1 exaggerate. height = metres in the rest pose. All of them are adults."""
 import numpy as np
 from human import macro
+import warp as Wp
 
 def both(name, w): return {name.replace('@', s): w for s in 'lr'}
 U = 'expression/units/caucasian/'
@@ -12,7 +13,11 @@ def acid(p, c, emit, J, mouth, hs, sst, fbm, lerp):
     """Glowing slime from the jaw down the throat and chest."""
     d = p - mouth; below = np.clip(-d[:, 1], 0, None); run = fbm(p * np.array([1, 0.15, 1]), 70, 3, 201)
     m = 1 - np.sqrt((d[:, 0] / (0.05 * hs)) ** 2 + (np.clip(d[:, 1], 0, None) / (0.025 * hs)) ** 2 + (below / (0.3 * hs)) ** 2 + (np.clip(d[:, 2] - 0.02, 0, None) / 0.05) ** 2)
-    k = sst(0.0, 0.3, m + 0.7 * (run - 0.5)); return lerp(c, np.array([0.42, 0.85, 0.16]), 0.9 * k), np.maximum(emit, 0.75 * k)
+    k = sst(0.0, 0.3, m + 0.7 * (run - 0.5)); c = lerp(c, np.array([0.42, 0.85, 0.16]), 0.9 * k); emit = np.maximum(emit, 0.75 * k)
+    # the sac in her throat: thin skin, lit from inside, with dark veins across it
+    q = np.stack([p[:, 0] / .15, (p[:, 1] - (J['neck'][1] * .62 + J['head'][1] * .38)) / .165], 1); w = 1 - sst(.62, 1.0, np.linalg.norm(q, axis=1)); w = w * sst(-.05, .03, J['neck'][2] + .02 - p[:, 2]) * (1 - .8 * sst(-.105, -.08, d[:, 1] / hs))
+    vein = 1 - sst(.002, .016, np.abs(fbm(p, 20, 2, 205) - .5)); lit = w * (1 - .8 * vein) * (.55 + .7 * fbm(p, 14, 2, 206))
+    return lerp(lerp(c, np.array([.52, .70, .20]), .85 * w), np.array([.07, .09, .03]), .75 * w * vein), np.maximum(emit, .95 * lit)
 def ash(p, c, emit, J, mouth, hs, sst, fbm, lerp):
     """Soot-black hands, forearms and a smeared band over the eyes."""
     hand = np.minimum(np.linalg.norm(p - J['haL'], axis=1), np.linalg.norm(p - J['haR'], axis=1)); y = (p[:, 1] - J['eyeL'][1]) / hs
@@ -94,8 +99,64 @@ OPEN = {
     'crawler': spots(lambda at, V, ch, pv, m, top, hs: [(at('caL', 'ftL', .40, (0, 0, -.02)), V(.055, .16, .075), 'bone'), (at('caR', 'ftR', .55, (0, 0, -.02)), V(.055, .13, .075), 'bone'), (at('thR', 'caR', .55, (0, 0, -.06)), V(.070, .15, .08), 'meat'), (pv + V(.02, .12, -.11), V(.115, .085, .10), 'gut'),
         (ch + V(-.02, -.04, .13), V(.13, .20, .10), 'meat'), (ch + V(.11, -.10, .02), V(.070, .12, .12), 'ribs'), (at('laL', 'haL', .45, (0, 0, -.02)), V(.045, .10, .05), 'bone'), (top(-.035, -.022, .02), V(.050, .040, .055) * hs, 'skull'), CHEEK(m, V, hs)]),
     # the Weeper drowned: bloodless, blue-veined, hands gone black; a hole in her side and one cheek
+    # the Vanguard: what is behind the shields is as rotten as the rest of them
+    'vanguard': spots(lambda at, V, ch, pv, m, top, hs: [(ch + V(.13, -.12, -.12), V(.11, .15, .15), 'ribs'), (ch + V(-.05, .06, .20), V(.16, .18, .14), 'meat'), (pv + V(-.10, .14, -.14), V(.09, .075, .11), 'gut'), (at('thR', 'caR', .55, (.02, 0, -.09)), V(.075, .15, .085), 'meat'), (top(-.034, -.024, -.03), V(.048, .042, .058) * hs, 'skull'), CHEEK(m, V, hs)]),
     'weeper': spots(lambda at, V, ch, pv, m, top, hs: [(ch + V(-.095, -.11, -.05), V(.070, .115, .11), 'ribs'), (at('uaR', 'laR', .60, (0, 0, -.02)), V(.040, .095, .045), 'meat'), (at('laL', 'haL', .35, (0, 0, -.02)), V(.036, .085, .04), 'bone'), CHEEK(m, V, hs, -1), (ch + V(.06, .05, -.09), V(.045, .055, .05), 'meat')]),
 }
+
+# ---- shapes no slider reaches
+def w_lurker(v, J, joints):          # all arms and hands, no waist, a spine like a ridge
+    for q in 'LR': v = Wp.longer(v, J, q, .05, .09)
+    J = joints(v)
+    for q in 'LR': v = Wp.arm(v, J, q, .86, .84, 1.42, 1.22)
+    v = Wp.swell(v, J, J['pelvis'] + [0, .17, -.02], (.17, .10, .16), -.055); v = Wp.swell(v, J, J['chest'] + [0, .02, .10], (.10, .20, .10), .055); return Wp.neck(v, joints(v), .05, .06, .82)
+def w_tether(v, J, joints):          # a neck like a hose
+    v = Wp.neck(v, J, .30, .07, .80); J = joints(v)
+    for q in 'LR': v = Wp.longer(v, J, q, .05, .10)
+    J = joints(v)
+    for q in 'LR': v = Wp.arm(v, J, q, .82, .80, 1.18, 1.35)
+    v = Wp.swell(v, J, J['neck'] + [.05, .05, .05], (.07, .06, .07), .055); v = Wp.swell(v, J, J['neck'] + [-.03, .17, .03], (.05, .05, .06), .045); return Wp.swell(v, J, J['pelvis'] + [0, .15, 0], (.18, .10, .16), -.05)
+def w_bloater(v, J, joints):         # a belly he has to lean back from
+    p = J['pelvis']; v = Wp.swell(v, J, p + [0, .10, -.10], (.52, .36, .55), .34, (1.0, .55, 1.35)); v = Wp.swell(v, J, p + [0, -.02, -.34], (.38, .16, .32), .10, (1, 1.2, .9)); v = Wp.swell(v, J, J['neck'] + [0, .03, -.06], (.17, .08, .14), .075); return Wp.head(v, joints(v), .90)
+def w_spitter(v, J, joints):         # a goitre full of acid under a jaw that no longer shuts
+    v = Wp.neck(v, J, .15, .10, .88); J = joints(v); v = Wp.swell(v, J, (J['neck'] + J['head']) / 2 + [0, -.035, -.055], (.085, .075, .075), .085, (1.1, .9, 1.2))
+    for q in 'LR': v = Wp.arm(v, J, q, .80, .78, 1.15, 1.45)
+    v = Wp.swell(v, J, J['pelvis'] + [0, .11, -.09], (.15, .13, .13), .085); return Wp.swell(v, J, J['chest'] + [0, .02, .10], (.13, .16, .10), .05)
+def w_rammer(v, J, joints):          # one arm like a battering ram, the other withered
+    v = Wp.longer(v, J, 'R', .02, .07); J = joints(v); v = Wp.arm(v, J, 'R', 1.62, 1.95, 1.95); v = Wp.arm(v, J, 'L', .74, .68, .82); v = Wp.swell(v, J, J['uaR'] + [.01, .06, .02], (.17, .15, .17), .15, arms=True); v = Wp.swell(v, J, J['chest'] + [.10, .10, .12], (.20, .16, .16), .10); return Wp.head(v, joints(v), .88)
+def w_crawler(v, J, joints):         # hauls itself along: long arms, big hands, legs gone to sticks
+    for q in 'LR': v = Wp.longer(v, J, q, .05, .09)
+    J = joints(v)
+    for q in 'LR': v = Wp.arm(v, J, q, 1.12, 1.16, 1.45, 1.15); v = Wp.leg(v, J, q, .62)
+    v = Wp.swell(v, J, J['pelvis'] + [0, .15, 0], (.18, .12, .16), -.05); return Wp.swell(v, J, J['chest'] + [0, .06, .10], (.17, .12, .10), .06)
+def w_weeper(v, J, joints):          # fingers as long as her forearms
+    for q in 'LR': v = Wp.longer(v, J, q, .03, .07)
+    J = joints(v)
+    for q in 'LR': v = Wp.arm(v, J, q, .78, .72, 1.12, 1.95)
+    return Wp.neck(v, joints(v), .06, .05, .78)
+def w_brute(v, J, joints):           # a hill of shoulder with a small head sunk in it, and fists like kerbstones
+    for q in 'LR': v = Wp.arm(v, J, q, 1.18, 1.34, 1.50); v = Wp.swell(v, J, J['ua' + q] + [0, .07, .02], (.22, .18, .22), .13, arms=True)
+    v = Wp.swell(v, J, J['chest'] + [0, .20, .22], (.34, .24, .24), .20); return Wp.head(v, joints(v), .84)
+def w_vanguard(v, J, joints):        # forearms grown into two oval shields
+    for q in 'LR': v = Wp.longer(v, J, q, .05, .26)
+    J = joints(v)
+    for q in 'LR': v = Wp.arm(v, J, q, 1.45, 1.0, 1.25)
+    v = Wp.swell(v, J, J['chest'] + [0, .12, .16], (.26, .18, .18), .13)
+    for q in 'LR': v = Wp.swell(v, J, J['ua' + q] + [0, .04, 0], (.15, .14, .15), .09, arms=True)
+    v = Wp.head(v, J, .9); return Wp.shields(v, joints(v))
+def carapace(p, c, spec, disp, tint, J, noise, fbm, ridge, sst, lerp):
+    """The Vanguard's shields: horn laid down in rings over the back of the forearm, chipped, cracked through to the red and shot full of old holes; raw and veined on the inside."""
+    N = len(p); tile = lambda *q: np.tile(np.array(q, float), (N, 1)); C = lambda *q: np.array(q, float)
+    for S in 'LR':
+        t, U, O, _ = Wp.shield_uv(p, J, S); near = (p[:, 0] * np.sign(J['la' + S][0]) > abs(J['ua' + S][0])) & (t > -.75) & (t < 1.6) & (np.abs(U) < .74) & (np.abs(O) < .35); q = np.sqrt((U / Wp.SHIELD) ** 2 + ((t - .42) / .98) ** 2); on = near * np.maximum(sst(.075, .13, np.abs(U)), (O > .03) * sst(-.05, .05, t)) * (1 - sst(1.02, 1.10, t) * (np.abs(U) < .12)); 
+        out = sst(-.01, .03, O - .02 + .03 * q); wob = q + .10 * fbm(p, 6, 3, 501) + .03 * fbm(p, 22, 3, 502); ring = .5 + .5 * np.sin(wob * 74); big = .5 + .5 * np.sin(wob * 19 + 1); g = fbm(p, 9, 4, 503); f = fbm(p, 70, 3, 504)
+        horn = lerp(tile(.115, .098, .076), tile(.315, .285, .225), sst(.30, .75, .55 * g + .30 * ring + .25 * big)) * (.68 + .55 * f)[:, None]; rim = sst(.84, 1.02, q); horn = lerp(horn, tile(.42, .385, .30) * (.6 + .6 * f)[:, None], .7 * rim); horn = lerp(horn, C(.10, .13, .05), .55 * sst(.52, .68, fbm(p, 5, 4, 505)))
+        crack = np.maximum(ridge(p + .035 * fbm(p, 8, 3, 506)[:, None], 7.5, 507, .024), .8 * ridge(p + .02 * fbm(p, 14, 3, 508)[:, None], 17, 509, .018) * sst(.45, .6, fbm(p, 6, 3, 510))); horn = lerp(horn, C(.075, .012, .010), .93 * crack)
+        pit = sst(.835, .865, noise(p, 27, 511)); lip = sst(.775, .83, noise(p, 27, 511)) * (1 - pit); horn = lerp(horn, C(.55, .49, .36), .55 * lip); horn = lerp(horn, C(.035, .008, .008), pit); chip = sst(.60, .66, fbm(p, 13, 4, 512)) * sst(.62, .95, q); horn = lerp(horn, C(.22, .06, .045), .75 * chip)
+        flesh = lerp(tile(.17, .035, .035), C(.42, .22, .17), sst(.35, .7, fbm(p, 12, 4, 513))); flesh = lerp(flesh, C(.10, .02, .05), .8 * ridge(p + .02 * fbm(p, 11, 2, 514)[:, None], 13, 515, .035)); m = lerp(flesh, horn, out)
+        d = out * (.0050 * ring + .010 * big + .012 * (g - .5) + .004 * (f - .5) - .015 * crack - .013 * pit + .005 * lip - .014 * chip) + (1 - out) * .010 * (fbm(p, 15, 3, 516) - .5)
+        c = lerp(c, m, on); disp = disp * (1 - on) + d * on; spec = spec * (1 - on) + ((.13 + .55 * np.maximum(crack, pit)) * out + .55 * (1 - out)) * on; tint = tint * (1 - on)
+    return c, spec, disp, tint
 
 SPECS = {
     # ---- the horde: neutral cloth and hair, tinted per zombie in the game
@@ -109,20 +170,22 @@ SPECS = {
     'cop': dict(seed=95, height=1.80, morphs={**macro('male', 0.3, 0.35), **snarl(1.0), **both('eyes/@-eye-bag-incr', 0.8)}, skin=(0.56, 0.54, 0.49), hair='short', shirt=dict(sleeve=0.4, hem=0.1, placket=True, trim=(.03, .04, .09)), wounds=3, slashes=2, gore=0.5, costume=dict(hat='police', hatcol=(0.035, 0.05, 0.12), badge=True)),
     'coach': dict(seed=99, height=1.80, morphs={**macro('male', 0.45, 0.6, age='old'), **snarl(1.2), **both('arms/@-upperarm-muscle-incr', 0.5)}, skin=(0.62, 0.52, 0.46), hair='short', shirt=dict(sleeve=0.4, hem=0.08, trim=(.75, .73, .68)), pants=dict(hem=0.36), wounds=3, slashes=2, gore=0.5, costume=dict(hat='cap', hatcol=(0.5, 0.05, 0.04), whistle=True)),
     # ---- specials
-    'lurker': dict(poly=2.1, seed=31, height=1.76, morphs={**macro('male', 0.65, -0.95), **snarl(1.15), **gaunt(1.3), **long_fingers(1.4), 'measure-none': 0}, skin=(0.6, 0.57, 0.55), hair=None, shirt=None, pants=dict(hem=0.16), boots=False, rot=rotten(hue=(.92, .90, .80), green=.5, livid=.8, black=-.022, limbs=.15, sz=.6), open=OPEN['lurker'], wounds=9, veins=1.0, rag=0.1,
+    'lurker': dict(poly=2.1, seed=31, height=1.76, morphs={**macro('male', 0.65, -0.95), **snarl(1.15), **gaunt(1.3), **long_fingers(1.4), 'measure-none': 0}, skin=(0.6, 0.57, 0.55), hair=None, shirt=None, pants=dict(hem=0.16), boots=False, warp=w_lurker, rot=rotten(hue=(.92, .90, .80), green=.5, livid=.8, black=-.022, limbs=.15, sz=.6), open=OPEN['lurker'], wounds=9, veins=1.0, rag=0.1,
                    curl=(0.3, 0.45, 0.4), eyeglow=(1.0, 0.86, 0.35), gore=0.5, budget=dict(body=6000)),
     'tether': dict(poly=2.1, seed=37, height=2.06, morphs={**macro('male', -0.5, -0.9, height=0.8), **snarl(1.2), **gaunt(1.4), 'arms/measure-lowerarm-length-incr': 1.3, 'arms/measure-upperarm-length-incr': 0.9, 'neck/neck-scale-vert-incr': 1.6, **long_fingers(0.8)}, skin=(0.5, 0.55, 0.42), hair=None,
-                   shirt=dict(sleeve=0.3, hem=0.04), rot=rotten(hue=(.80, 1.0, .56), green=.75, blisters=.62, sz=.62), open=OPEN['tether'], wounds=8, slashes=6, rag=.12, budget=dict(body=4600), lumps=[('body', 9, 0.025, 0.05, back), ('shirt', 12, 0.03, 0.065, back)], lump_col=(0.56, 0.58, 0.3), eyeglow=(0.95, 0.85, 0.3), gore=0.5),
+                   shirt=dict(sleeve=0.3, hem=0.04), warp=w_tether, rot=rotten(hue=(.80, 1.0, .56), green=.75, blisters=.62, sz=.62), open=OPEN['tether'], wounds=8, slashes=6, rag=.12, budget=dict(body=4600), lumps=[('body', 9, 0.025, 0.05, back), ('shirt', 12, 0.03, 0.065, back)], lump_col=(0.56, 0.58, 0.3), eyeglow=(0.95, 0.85, 0.3), gore=0.5),
     'bloater': dict(poly=2.1, seed=43, height=1.86, bulk=1.24, morphs={**macro('male', -0.6, 1.35), **snarl(0.8), 'stomach/stomach-pregnant-incr': 1.5, 'neck/neck-double-incr': 1.6, 'torso/torso-scale-depth-incr': 1.3, 'torso/torso-scale-horiz-incr': 1.3, 'hip/hip-scale-horiz-incr': 0.8, 'head/head-fat-incr': 1.2, **both('cheek/@-cheek-volume-incr', 1.2)},
-                    skin=(0.64, 0.58, 0.4), hair=None, shirt=dict(sleeve=0.3, hem=0.2, ease=0.008, grow=0.03), rot=rotten(hue=(.98, .96, .50), green=.7, livid=.75, blisters=.60, blister_col=(.62, .52, .16), sz=.75), open=OPEN['bloater'], wounds=8, slashes=7, rag=.12, lumps=[('body', 14, 0.025, 0.06, belly), ('shirt', 12, 0.03, 0.065, belly)], lump_col=(0.72, 0.6, 0.24), lump_glow=0.12, eyeglow=(0.95, 0.8, 0.3), gore=0.4, budget=dict(body=5600, shirt=1800)),
-    'spitter': dict(poly=2.1, seed=47, height=1.87, morphs={**macro('female', -0.4, -0.95), **snarl(1.35), **gaunt(1.5), 'neck/neck-scale-vert-incr': 1.5, 'chin/chin-jaw-drop-incr': 1.4, **long_fingers(0.9)}, skin=(0.5, 0.55, 0.43), hair='long', part=0.066, shirt=dict(sleeve=0.25, hem=0.12), rot=rotten(hue=(.74, 1.0, .48), green=.85, black=.01, blisters=.60, blister_col=(.42, .55, .12), sz=.58), open=OPEN['spitter'], wounds=6, slashes=6, budget=dict(body=4600),
+                    skin=(0.64, 0.58, 0.4), hair=None, shirt=dict(sleeve=0.3, hem=0.2, ease=0.008, grow=0.03), warp=w_bloater, rot=rotten(hue=(.98, .96, .50), green=.7, livid=.75, blisters=.60, blister_col=(.62, .52, .16), sz=.75), open=OPEN['bloater'], wounds=8, slashes=7, rag=.12, lumps=[('body', 14, 0.025, 0.06, belly), ('shirt', 12, 0.03, 0.065, belly)], lump_col=(0.72, 0.6, 0.24), lump_glow=0.12, eyeglow=(0.95, 0.8, 0.3), gore=0.4, budget=dict(body=6600, shirt=1800)),
+    'spitter': dict(poly=2.1, seed=47, height=1.87, morphs={**macro('female', -0.4, -0.95), **snarl(1.35), **gaunt(1.5), 'neck/neck-scale-vert-incr': 1.5, 'chin/chin-jaw-drop-incr': 2.3, **long_fingers(0.9)}, skin=(0.5, 0.55, 0.43), hair='long', part=0.066, shirt=dict(sleeve=0.25, hem=0.12), warp=w_spitter, rot=rotten(hue=(.74, 1.0, .48), green=.85, black=.01, blisters=.60, blister_col=(.42, .55, .12), sz=.58), open=OPEN['spitter'], wounds=6, slashes=6, budget=dict(body=4600),
                     glow=(0.5, 1.0, 0.2), eyeglow=(0.6, 1.0, 0.25), iris=(0.6, 1.0, 0.25), paint_skin=acid, bite=False, gore=0.2, rag=0.09),
     'rammer': dict(seed=71, height=1.98, bulk=1.2, poly=2.1, morphs={**macro('male', 1.0, 0.3), **snarl(1.2), **both('arms/@-upperarm-shoulder-muscle-incr', 1.5), **both('arms/@-upperarm-muscle-incr', 1.1), 'torso/torso-vshape-incr': 1.2, 'torso/torso-muscle-dorsi-incr': 1.4, 'neck/neck-scale-horiz-incr': 1.5, 'neck/neck-scale-depth-incr': 1.4, 'neck/neck-scale-vert-decr': 0.8,
-                   'chin/chin-width-incr': 1.0, 'chin/chin-prognathism-incr': 0.9, 'head/head-scale-vert-decr': 0.3}, skin=(0.6, 0.45, 0.38), hair=None, shirt=dict(sleeve=0.1, hem=0.05), rot=rotten(hue=(.98, .88, .66), green=.6, livid=.85, sz=.75), open=OPEN['rammer'], wounds=14, veins=1.5, slashes=8, rag=0.14, budget=dict(body=5400), gore=0.7, eyeglow=(1.0, 0.55, 0.2), curl=(0.7, 0.9, 0.6),
+                   'chin/chin-width-incr': 1.0, 'chin/chin-prognathism-incr': 0.9, 'head/head-scale-vert-decr': 0.3}, skin=(0.6, 0.45, 0.38), hair=None, shirt=dict(sleeve=0.1, hem=0.05), warp=w_rammer, rot=rotten(hue=(.98, .88, .66), green=.6, livid=.85, sz=.75), open=OPEN['rammer'], wounds=14, veins=1.5, slashes=8, rag=0.14, budget=dict(body=5400), gore=0.7, eyeglow=(1.0, 0.55, 0.2), curl=(0.7, 0.9, 0.6),
                    lump_h=0.2, lumps=[('body', 6, 0.022, 0.04, brow), ('body', 16, 0.03, 0.075, shoulders), ('shirt', 10, 0.03, 0.06, shoulders)], lump_col=(0.5, 0.42, 0.33)),
-    'crawler': dict(seed=77, height=1.76, poly=2.1, morphs={**macro('male', -0.3, -0.75), **snarl(0.9), **gaunt(1.4), **long_fingers(1.0)}, skin=(0.52, 0.52, 0.47), hair='short', shirt=dict(sleeve=0.6, hem=0.1), pants=dict(hem=0.12), boots=False, rot=rotten(hue=(.84, .92, .66), green=.7, black=.03, sz=.6), open=OPEN['crawler'], wounds=18, budget=dict(body=5400), slashes=9, rag=0.13, gore=1.0, curl=(0.35, 0.5, 0.4)),
-    'brute': dict(poly=2.1, seed=53, height=2.5, bulk=1.42, morphs={**macro('male', 1.0, 0.15), **snarl(1.2), **hulk}, skin=(0.6, 0.48, 0.42), hair=None, shirt=None, pants=dict(hem=0.2), boots=False, rot=rotten(sz=1), open=OPEN['brute'], wounds=14, veins=1.6, rag=0.16, slashes=9, lump_h=0.3, lumps=[('body', 13, 0.022, 0.055, shoulders), ('body', 9, 0.02, 0.05, belly)], lump_col=(0.36, 0.35, 0.2), eyeglow=(1.0, 0.2, 0.12), curl=(0.7, 0.9, 0.6), gore=0.6, budget=dict(body=6200)),
-    'weeper': dict(poly=2.1, seed=59, height=1.66, morphs={**macro('female', -0.6, -1.0), **snarl(0.5), **gaunt(1.3), **long_fingers(2.2)}, skin=(0.8, 0.79, 0.82), hair='long', shirt=dict(sleeve=0.5, hem=0.03), dress=True, pants=False, boots=False, rot=rotten(hue=(.86, .95, 1.0), green=.55, dim=.86, livid=.5, black=-.045, veins=.85, vein_col=(.10, .10, .17), blisters=.80, limbs=.17, sz=.56), open=OPEN['weeper'], wounds=2, bite=False, veins=1.2, slashes=1,
+    'crawler': dict(seed=77, height=1.76, poly=2.1, morphs={**macro('male', -0.3, -0.75), **snarl(0.9), **gaunt(1.4), **long_fingers(1.0)}, skin=(0.52, 0.52, 0.47), hair='short', shirt=dict(sleeve=0.6, hem=0.1), pants=dict(hem=0.12), boots=False, warp=w_crawler, rot=rotten(hue=(.84, .92, .66), green=.7, black=.03, sz=.6), open=OPEN['crawler'], wounds=18, budget=dict(body=5400), slashes=9, rag=0.13, gore=1.0, curl=(0.35, 0.5, 0.4)),
+    'vanguard': dict(poly=2.1, seed=67, height=2.02, bulk=1.24, morphs={**macro('male', 1.0, 0.45), **snarl(1.1), **both('arms/@-upperarm-shoulder-muscle-incr', 1.5), **both('arms/@-upperarm-muscle-incr', 1.3), 'torso/torso-vshape-incr': 1.0, 'torso/torso-muscle-dorsi-incr': 1.4, 'neck/neck-scale-horiz-incr': 1.5, 'neck/neck-scale-depth-incr': 1.4, 'neck/neck-scale-vert-decr': 1.0, 'chin/chin-width-incr': 1.0},
+                     skin=(0.52, 0.49, 0.42), hair=None, shirt=None, pants=dict(hem=0.14), boots=False, warp=w_vanguard, shell=carapace, rot=rotten(hue=(.90, .94, .70), green=.65, livid=.7, sz=.78), open=OPEN['vanguard'], wounds=9, veins=1.3, rag=0.14, slashes=7, lump_h=0.35, lumps=[('body', 12, 0.022, 0.05, shoulders)], lump_col=(0.42, 0.38, 0.27), curl=(0.5, 0.7, 0.5), gore=0.6, budget=dict(body=8000)),
+    'brute': dict(poly=2.1, seed=53, height=2.5, bulk=1.42, morphs={**macro('male', 1.0, 0.15), **snarl(1.2), **hulk}, skin=(0.6, 0.48, 0.42), hair=None, shirt=None, pants=dict(hem=0.2), boots=False, warp=w_brute, rot=rotten(sz=1), open=OPEN['brute'], wounds=14, veins=1.6, rag=0.16, slashes=9, lump_h=0.3, lumps=[('body', 13, 0.022, 0.055, shoulders), ('body', 9, 0.02, 0.05, belly)], lump_col=(0.36, 0.35, 0.2), eyeglow=(1.0, 0.2, 0.12), curl=(0.7, 0.9, 0.6), gore=0.6, budget=dict(body=6200)),
+    'weeper': dict(poly=2.1, seed=59, height=1.66, morphs={**macro('female', -0.6, -1.0), **snarl(0.5), **gaunt(1.3), **long_fingers(2.2)}, skin=(0.8, 0.79, 0.82), hair='long', shirt=dict(sleeve=0.5, hem=0.03), dress=True, pants=False, boots=False, warp=w_weeper, rot=rotten(hue=(.86, .95, 1.0), green=.55, dim=.86, livid=.5, black=-.045, veins=.85, vein_col=(.10, .10, .17), blisters=.80, limbs=.17, sz=.56), open=OPEN['weeper'], wounds=2, bite=False, veins=1.2, slashes=1,
                    part=0.036, curl=(0.25, 0.4, 0.35), eyeglow=(1.0, 0.5, 0.35), gore=0.25),
 }
 for s in SPECS.values(): s['morphs'].pop('measure-none', None)

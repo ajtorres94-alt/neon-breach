@@ -21,6 +21,7 @@ const LOOK = {
   bloater: { h: 1.8, hunch: 0.05, armR: 0.075, legR: 0.11, torsoW: 0.9, torsoD: 0.85, head: 0.13, shirt: [0.62, 0.58, 0.44], pants: [0.2, 0.22, 0.26], skin: [0.66, 0.6, 0.38], fat: true },
   spitter: { h: 1.85, hunch: 0.3, armR: 0.04, legR: 0.055, torsoW: 0.3, torsoD: 0.18, head: 0.1, shirt: [0.18, 0.2, 0.14], pants: [0.14, 0.14, 0.12], skin: [0.52, 0.58, 0.44], glow: [0.6, 1, 0.25] },
   brute:   { h: 2.5, hunch: 0.35, armR: 0.17, legR: 0.13, torsoW: 1.15, torsoD: 0.7, head: 0.13, shirt: null, pants: [0.18, 0.16, 0.14], skin: [0.6, 0.5, 0.45], brute: true },
+  vanguard: { h: 2.1, hunch: 0.2, armR: 0.16, legR: 0.1, torsoW: 0.7, torsoD: 0.45, head: 0.12, shirt: null, pants: [0.21, 0.2, 0.17], skin: [0.52, 0.49, 0.42] },
   weeper:  { h: 1.62, hunch: 0.2, armR: 0.035, legR: 0.05, torsoW: 0.3, torsoD: 0.17, head: 0.1, shirt: [0.78, 0.76, 0.72], pants: [0.78, 0.76, 0.72], skin: [0.85, 0.84, 0.86], dress: true },
 };
 
@@ -120,6 +121,8 @@ export function drawInfectedOld(R, e, t, o = {}) {
   return headP;
 }
 
+/** One of the bodies that were here before you (client/gorescape.js): it has settled, doesn't sink, and its blood is part of the map. */
+export function drawBody(R, b, t) { return drawInfectedBody(R, { k: b.k, rx: b.rx, ry: b.ry, rz: b.rz, ra: b.yaw, st: 0, walk: 0, speed: 0, seed: b.seed, pc: b.pc }, t, { batch: true, corpse: { t0: t - 5, hs: b.hs, still: true } }); }
 /** A body on the ground (kind code k, seed, yaw) that sinks away after a while. */
 export function drawCorpse(R, c, t) {
   return drawInfectedBody(R, { k: c.k, rx: c.x, ry: c.y, rz: c.z, ra: c.yaw, st: 0, walk: 0, speed: 0, seed: c.seed, pc: c.pc ||= {} }, t, { batch: true, corpse: { t0: c.t0, hs: c.hs, fire: c.fire } });
@@ -231,7 +234,8 @@ export function drawPanel(R, p, kind, on, t) {
 
 /** First-person infected claws (Versus). swing: 0..1 */
 export function drawClaws(R, cls, t, swing, sp, lead = 1) {
-  const L = LOOK[cls] || LOOK.common, skin = (L.skin || [0.55, 0.58, 0.5]).map(v => v * 0.62), big = cls === 'brute' ? 1.75 : cls === 'rammer' || cls === 'bloater' ? 1.3 : 1, dark = skin.map(v => v * 0.55), nail = cls === 'weeper' ? [0.9, 0.9, 0.85] : [0.16, 0.12, 0.09], sleeve = cls === 'lurker' ? L.hood : cls === 'tether' || cls === 'spitter' || cls === 'bloater' ? L.shirt : null;
+  if (cls === 'vanguard') for (const q of [-1, 1]) { const b = Math.sin(t * 7 + q) * 0.01 * sp, z = -0.62 - swing * 0.28; R.texture('skin', 1); R.sphere(q * 0.36, -0.34 + b, z, 0.30, 0.40, 0.05, [0.33, 0.29, 0.2], 0, 1, 0.25); for (let i = 0; i < 5; i++) R.sphere(q * (0.18 + (i * 7 % 5) * 0.09), -0.12 - (i * 3 % 5) * 0.09 + b, z + 0.045, 0.03, 0.025, 0.012, [0.14, 0.04, 0.03], 0, 1, 0.5); R.texture('plain'); }      // the backs of his own shields
+  const L = LOOK[cls] || LOOK.common, skin = (L.skin || [0.55, 0.58, 0.5]).map(v => v * 0.62), big = cls === 'brute' ? 1.75 : cls === 'rammer' || cls === 'bloater' || cls === 'vanguard' ? 1.3 : 1, dark = skin.map(v => v * 0.55), nail = cls === 'weeper' ? [0.9, 0.9, 0.85] : [0.16, 0.12, 0.09], sleeve = cls === 'lurker' ? L.hood : cls === 'tether' || cls === 'spitter' || cls === 'bloater' ? L.shirt : null;
   for (const side of [-1, 1]) {
     // each arm runs from an elbow below the picture to a hand in front; a swipe goes up and across, the arms take turns
     const sw = Math.max(0, Math.min(1, swing * (side === lead ? 1.1 : 0.28))), bob = Math.sin(t * 8 + side) * 0.012 * sp, br = Math.sin(t * 1.6 + side) * 0.006;

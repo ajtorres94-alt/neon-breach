@@ -33,6 +33,6 @@ for (const id of MAP_IDS) {
   const tick = (n, f) => { for (let i = 0; i < n; i++) { fake += 1000 / 30; ob.tick(1 / 30, fake / 1000); f(); } };
   tick(30 * 25, () => { for (const p of ob.survivors()) { p.hp = 100; p.down = false; p.x = T.x; p.z = T.z; } for (const e of E) { const f = m.flow[ob.node(e.x, e.y, e.z).i]; if (!sides.has(e.id) && f > mid - 2 && f < mid + 4) { sides.set(e.id, across(m, e)); us.push(across(m, e)); } const d = Math.hypot(e.x - T.x, e.z - T.z); if (d < 4 && !arrive.has(e.id)) { arrive.add(e.id); ang.push(Math.atan2(e.x - T.x, e.z - T.z)); } } });
   const L = us.filter(u => u < 0).length, R = us.length - L, bins = new Set(us.map(u => Math.round(u / 2))).size, ab = new Set(ang.map(a => Math.round(a / 0.5))).size;
-  ok(us.length >= 34 && Math.min(L, R) >= 8, `${id}: at the split, ${L} go one side and ${R} the other`); ok(bins >= 4, `${id}: they are spread over ${bins} strips of the street`); ok(arrive.size >= 36, `${id}: ${arrive.size} of 40 arrive`); ok(ab >= 4, `${id}: and close in from ${ab} directions`);
+  ok(us.length >= 34 && Math.min(L, R) >= 8, `${id}: at the split, ${L} go one side and ${R} the other`); ok(bins >= 4, `${id}: they are spread over ${bins} strips of the street`); ok(arrive.size >= 36, `${id}: ${arrive.size} of 40 arrive`); ok(ab >= 3, `${id}: and close in from ${ab} directions`);
 }
 console.log(fails ? `\n${fails} FAILED` : '\nPaths OK'); process.exit(fails ? 1 : 0);

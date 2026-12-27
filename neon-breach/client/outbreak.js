@@ -1,9 +1,11 @@
 // Client side of Outbreak: survivor states, the horde and specials (smoothed between snapshots), corpses, thrown
 // items, acid and fire, dynamic map pieces, the survivor / infected HUD, controls for both sides and the audio cues.
-import { INF, ITEMS, SURV, ST, KIND_IDS, SPECIALS, isCommon, unpackEnts, HUD_CUT } from '/shared/outbreak.js';
+import { bodiesOf } from './gorescape.js';
+import { drawHeli, heliAt, heliBeam } from './heli.js';
+import { HELI, INF, ITEMS, SURV, ST, KIND_IDS, SPECIALS, isCommon, unpackEnts, HUD_CUT } from '/shared/outbreak.js';
 import { WEAPONS, MODES } from '/shared/weapons.js';
 import { P, raycast, dirFromAngles } from '/shared/physics.js';
-import { drawInfected, drawCorpse, drawObItem, drawDyn, drawPanel, drawClaws } from './infected.js';
+import { drawInfected, drawCorpse, drawBody, drawObItem, drawDyn, drawPanel, drawClaws } from './infected.js';
 import { actionDown, actionPressed, input } from './input.js';
 import { settings } from './settings.js';
 import * as audio from './audio.js';
@@ -19,7 +21,8 @@ const who1 = (p, other = 'A TEAMMATE') => p && p.name && hudCut() < 3 ? p.name.t
 const KNAME = (k) => (INF[k] || {}).name || k;
 
 let C = null;                                   // context from game.js (renderer, state, helpers)
-export const OB = { light: true, beam: true,
+export const OB = {
+  heli: null, falls: new Map(), light: true, beam: true,
   ents: new Map(), corpses: [], oj: new Map(), ar: [], st: null, dynKey: '',
   me: null, msgUntil: 0, chapterMsg: null, groanAt: 0, cueAt: {}, tension: 0, hordeAt: -99, bruteOn: false, weeperNear: 0,
   ghost: false, cls: null, nospawn: '', leap: null, useHeld: false, healHeld: false, lastAtk: new Map(), tongues: new Map(), vomits: [], bileT: 0, stam: SURV.stamina, stamAt: 0, winded: false, sprinting: false, doorK: new Map(), dealt: [],
@@ -42,7 +45,9 @@ export function kitChanged() { sendKit(); const inv = C && C.S.inv; if (!inv || 
 export function bodyBoxes() { const m = C.game.map; if (S().team !== 0 || !m.clips || !m.clips.length) return m.boxes; if (OB.bbKey !== OB.dynKey || OB.bbMap !== m) { OB.bbKey = OB.dynKey; OB.bbMap = m; OB.bb = m.boxes.concat(m.clips); } return OB.bb; }
 
 // ------------------------------------------------------------------ map copy (closed dynamic boxes are added to the client's collision)
-export function mapCopy(base) { const m = Object.create(base); m.boxes = base.boxes.slice(); return m; }
+export function mapCopy(base) { const m = Object.create(base); m.boxes = base.boxes.slice(); m.pickups = base.pickups.map(p => ({ ...p })); return m; }
+/** Something from the helicopter: its place on the list is reserved, where it lies is only known now. */
+function setAir(id, x, y, z, k) { const p = C.game.map.pickups[id]; if (p) Object.assign(p, { x, y, z, gy: y }); S().pkKinds[id] = k; }
 function syncDyn(key) {
   if (key === OB.dynKey) return; OB.dynKey = key;
   const m = C.game.map; if (!m || !m.dyn) return;
@@ -55,7 +60,7 @@ function syncDyn(key) {
 }
 
 export function onMatch(m) {
-  OB.ents.clear(); OB.corpses = []; OB.oj.clear(); OB.ar = []; OB.dynKey = '__'; OB.chapterMsg = null; OB.ghost = false; OB.cls = null; OB.tension = 0; OB.bruteOn = false;
+  OB.ents.clear(); OB.corpses = []; OB.oj.clear(); OB.heli = null; OB.falls.clear(); OB.ar = []; OB.dynKey = '__'; OB.chapterMsg = null; OB.ghost = false; OB.cls = null; OB.tension = 0; OB.bruteOn = false;
   OB.stam = SURV.stamina; OB.winded = OB.sprinting = false; OB.doorK.clear(); OB.dealt = []; sendKit();
   OB.info = m.ob || {}; document.body.classList.toggle('outbreak', !!(MODES[m.mode] && MODES[m.mode].outbreak));
   if (MODES[m.mode] && MODES[m.mode].outbreak) { audio.setMusic('dread'); C.banner(`CHAPTER ${OB.info.chapter || ''} · ${(OB.info.name || '').toUpperCase()}`, '#e8e2d0', 3200); }
@@ -83,7 +88,7 @@ export function onMessage(m) {
 // ------------------------------------------------------------------ snapshots
 export function onSnapshot(s) {
   const t = performance.now() / 1000;
-  if (s.ob) { OB.st = s.ob; syncDyn(s.ob.dyn || ''); }
+  if (s.ob) { for (const [id, x, y, z, k] of s.ob.ai || []) if (!OB.falls.has(id)) setAir(id, x, y, z, k); OB.st = s.ob; syncDyn(s.ob.dyn || ''); }
   if (s.z) {
     const seen = new Set();
     for (const z of unpackEnts(s.z)) {
@@ -115,6 +120,11 @@ export function update(dt, t) {
     e.rx = lerp(e.rx, e.tx, k); e.ry = lerp(e.ry, e.ty, k); e.rz = lerp(e.rz, e.tz, k); e.ra += angDiff(e.ra, e.ta) * k;
     const sp = Math.hypot(e.rx - ox, e.rz - oz) / Math.max(dt, 1e-3);
     e.speed = lerp(e.speed, sp, 1 - Math.exp(-dt * 6)); e.walk += e.speed * dt * 1.3;
+  }
+  if (OB.heli && (t - OB.heli.t0) * HELI.speed > HELI.reach * 2 + 25) OB.heli = null;
+  for (const [id, f] of OB.falls) {                                                                      // under a small parachute, then a red flare beside it for half a minute
+    const p = C.game.map.pickups[id], k = (t - f.t0) / HELI.fall; if (!p || k > 16 || k > 1.2 && S().pk[id] !== '1') { OB.falls.delete(id); if (p) p.y = f.y; continue; } p.y = f.y + (HELI.height - 1.5) * Math.max(0, 1 - k);
+    if (k >= 1 && !f.hit) { f.hit = true; audio.play('thud', C.spatial(f.x, f.y, f.z, 0.7)); C.spark([f.x, f.y + 0.1, f.z], 10, [0.5, 0.46, 0.4], 3); } if (t > (f.puff || 0)) { f.puff = t + 0.12; C.gore.smoke(f.x + 0.35, p.y + 0.15, f.z, t, [0.34, 0.045, 0.035]); }
   }
   for (const o of OB.oj.values()) { o.rx = lerp(o.rx, o.tx, k * 1.5); o.ry = lerp(o.ry, o.ty, k * 1.5); o.rz = lerp(o.rz, o.tz, k * 1.5); }
   for (let i = OB.corpses.length - 1; i >= 0; i--) if (t - OB.corpses[i].t0 > 11) OB.corpses.splice(i, 1);
@@ -171,6 +181,10 @@ export function onEvent(ev) {
     case 'punch': audio.play('punch', sp(ev.x, ev.y, ev.z, 1.4)); C.spark([ev.x, ev.y, ev.z], 10, [0.8, 0.75, 0.7], 5); OB.lastAtk.set(ev.i, t); return true;
     case 'claw': OB.lastAtk.set(ev.i, t); { const e = ent(ev.i); if (e && Math.random() < 0.6) audio.play('claw', sp(e.rx, e.ry, e.rz, 0.6)); } return true;
     case 'pounce': { const e = ent(ev.i); audio.play('lurker', e ? sp(e.rx, e.ry, e.rz, 1.4) : {}); return true; }
+    case 'block': C.spark([ev.x, ev.y, ev.z], 4, [0.78, 0.7, 0.5], 3.5); audio.play('block', sp(ev.x, ev.y, ev.z, 0.9)); return true;
+    case 'bash': { OB.lastAtk.set(ev.i, t); audio.play('bash', sp(ev.x, ev.y, ev.z, 1.4)); return true; }
+    case 'heli': OB.heli = { ...ev, t0: t }; return true;
+    case 'airdrop': OB.falls.set(ev.id, { ...ev, t0: t }); setAir(ev.id, ev.x, ev.y, ev.z, ev.k); if (s.team === 0) C.toast('THE HELICOPTER DROPPED SOMETHING · LOOK FOR RED SMOKE', '#ff9a7a'); return true;
     case 'charge': { const e = ent(ev.i); audio.play('rammer', e ? sp(e.rx, e.ry, e.rz, 1.6) : {}); return true; }
     case 'slam': C.spark([ev.x, ev.y, ev.z], 18, [0.6, 0.56, 0.5], 6); audio.play('punch', sp(ev.x, ev.y, ev.z, 1.6)); { const d = Math.hypot(ev.x - s.body.x, ev.z - s.body.z); if (d < 9) s.shake = Math.min(1, s.shake + 0.7 * (1 - d / 9)); } return true;
     case 'shove': { const p = s.players.get(ev.id); if (p) p.meleeAt = t; if (ev.id === myId) s.meleeAt = t; audio.play(ev.hit ? 'meleehit' : 'melee', ev.id === myId ? { vol: 0.8 } : (p ? sp(p.rx, p.ry, p.rz, 0.6) : {})); return true; }
@@ -230,7 +244,7 @@ export function canFire() {
 }
 export function forcedWeapon() { const o = myO(); return o.st === ST.DOWN ? 'pistol' : null; }
 export const isDown = () => myO().st === ST.DOWN;
-export const eyeHeight = () => { if (S().team === 1) { const c = OB.cls; return c === 'brute' ? 2.25 : c === 'lurker' ? 0.95 : c === 'bloater' ? 1.55 : c === 'tether' ? 1.85 : c === 'rammer' ? 1.75 : c === 'crawler' ? 0.42 : 1.6; } return isDown() ? 0.55 : null; };
+export const eyeHeight = () => { if (S().team === 1) { const c = OB.cls; return c === 'brute' ? 2.25 : c === 'lurker' ? 0.95 : c === 'bloater' ? 1.55 : c === 'tether' ? 1.85 : c === 'rammer' ? 1.75 : c === 'vanguard' ? 1.88 : c === 'crawler' ? 0.42 : 1.6; } return isDown() ? 0.55 : null; };
 
 /** Outbreak keys: use, heal, pills, throw (survivors); claw, ability, spawn (infected). */
 export function actions(t, ctl, eye) {
@@ -256,7 +270,8 @@ export function actions(t, ctl, eye) {
 // ------------------------------------------------------------------ lights
 const LAMP = 1.1;                      // lamps and flashlights: 10% brighter than before, against darker surroundings
 export function extraLights(cam, t) {
-  const out = [], s = S();
+  const out = [], s = S(); if (OB.heli) { const q = heliBeam(OB.heli, t, s.body); if (Math.hypot(q.at[0] - cam.x, q.at[2] - cam.z) < 34) out.push({ x: q.o[0], y: q.o[1], z: q.o[2], r: 44, c: [3.0, 3.15, 3.5], dir: q.dir, cone: 0.965 }); }
+  for (const f of OB.falls.values()) if (Math.hypot(f.x - cam.x, f.z - cam.z) < 26 && out.length < 2) { const k = 0.8 + 0.2 * Math.sin(t * 17 + f.x); out.push({ x: f.x + 0.35, y: C.game.map.pickups[f.id].y + 0.35, z: f.z, r: 8, c: [1.25 * k, 0.16 * k, 0.09 * k] }); }
   if (s.team === 0 && s.alive && OB.light) { const f = dirFromAngles(s.yaw, s.pitch), L = (weapon(s.cur).light || 1) * LAMP; out.push({ x: cam.x + Math.cos(s.yaw) * 0.25, y: cam.y - 0.12, z: cam.z - Math.sin(s.yaw) * 0.25, r: 28 * (L > LAMP ? 1.35 : 1), c: [1.35 * L, 1.28 * L, 1.1 * L], dir: f, cone: L > LAMP ? 0.8 : 0.87 }); }
   const mates = [...s.players.values()].filter(p => p.id !== C.game.myId && p.al && p.team === 0).sort((a, b) => Math.hypot(a.rx - cam.x, a.rz - cam.z) - Math.hypot(b.rx - cam.x, b.rz - cam.z)).slice(0, 2);
   for (const p of mates) { if (p.o && p.o.nl) continue; const f = dirFromAngles(p.ra, p.rp || 0); out.push({ x: p.rx + f[0] * 0.4, y: p.ry + 1.45, z: p.rz + f[2] * 0.4, r: 24, c: [1.3 * LAMP, 1.25 * LAMP, 1.1 * LAMP], dir: f, cone: 0.86 }); }
@@ -295,6 +310,12 @@ export function drawWorld(R, t, cam) {
   }
   if (window.__obShow) for (const e of window.__obShow) { if (e.corpse) drawCorpse(R, { ...e, t0: t - (e.age || 3) }, t); else e.hd = drawInfected(R, { walk: t * 1.5, speed: e.st === 1 ? 5 : 0, ...e, atk: e.atk != null ? t - e.atk : -9 }, t, { ghost: e.ghost, batch: true, heat }); if (!e.corpse) eyes(R, e.hd, e, cam, Math.hypot(e.rx - cam.x, e.rz - cam.z)); }   // test hook: a lineup
   R.style({ outline: 0, rim: 0.2 });
+  if (settings.gfx.quality !== 'low' || shown < 40) for (const b of bodiesOf(C.game.map)) {                                          // the dead who were here before you
+    const dx = b.rx - cam.x, dz = b.rz - cam.z, d = Math.hypot(dx, dz); if (d > 44 || shown > 235 || d > 3 && (dx * fx + dz * fz) / d < 0.15) continue;
+    if (t > b.visAt) { b.visAt = t + 0.25 + b.seed * 0.2; b.vis = d < 8 || seen(cam, b, d); } if (b.vis) { drawBody(R, b, t); shown++; }
+  }
+  if (OB.heli) drawHeli(R, OB.heli, t);
+  for (const f of OB.falls.values()) { const p = C.game.map.pickups[f.id], up = t - f.t0 < HELI.fall; if (up) { R.sphere(f.x, p.y + 1.5, f.z, 0.62, 0.3, 0.62, [0.5, 0.47, 0.4], 0.05); for (const [a, b] of [[1, 1], [-1, 1], [1, -1], [-1, -1]]) R.tube(f.x + a * 0.4, p.y + 1.45, f.z + b * 0.4, f.x, p.y + 0.35, f.z, 0.006, 0.006, [0.3, 0.3, 0.28], 0); } R.rbox(f.x + 0.35, p.y + 0.05, f.z, 0.05, 0.05, 0.16, 0.6, 0, [0.8, 0.1, 0.06], 0.02, 1); }
   for (const c of OB.corpses) if (Math.hypot(c.x - cam.x, c.z - cam.z) < 50 && ((c.x - cam.x) * fx + (c.z - cam.z) * fz) > -3) drawCorpse(R, c, t);
   OB.shown = shown; OB.calls = R.flushCrowd();
   // thrown things in flight
@@ -348,8 +369,10 @@ export function drawTransparent(R, t, cam) {
     for (const e of OB.ents.values()) { const dx = e.rx - o[0], dz = e.rz - o[2], k = dx * f[0] + dz * f[2]; if (k > 0.5 && k < T && Math.hypot(dx - f[0] * k, dz - f[2] * k) < 0.32) { const y = o[1] + f[1] * k; if (y > e.ry && y < e.ry + 1.8) T = k - 0.25; } }
     if (T < 44.9) { const r = 0.006 + T * 0.0016, c = weapon(s.cur).laser, q = [o[0] + f[0] * (T - 0.02), o[1] + f[1] * (T - 0.02), o[2] + f[2] * (T - 0.02)]; R.sphere(...q, r, r, r, c, 1, 1); R.sphere(...q, r * 2.6, r * 2.6, r * 2.6, c, 1, 0.22); }
   }
+  if (OB.heli) { const q = heliBeam(OB.heli, t, s.body); for (let i = 1; i <= 14; i++) { const k = i / 14; R.tube(q.o[0], q.o[1], q.o[2], q.at[0], q.at[1], q.at[2], 0.16 * k, q.r * k, [0.72, 0.80, 0.95], 0, 1, 0.021 * (1.25 - 0.8 * k)); } R.haze(...q.o, 2.6, [0.8, 0.88, 1.0], 0.6); }
+  for (const f of OB.falls.values()) R.haze(f.x + 0.35, C.game.map.pickups[f.id].y + 0.2, f.z, 1.7, [1.0, 0.12, 0.06], 0.4);
   // soft contact shadows, so the horde stands on the ground instead of floating over it
-  const BR = { common: 0.5, lurker: 0.62, tether: 0.5, bloater: 0.85, spitter: 0.48, brute: 1.15, weeper: 0.55, rammer: 0.75, crawler: 0 };
+  const BR = { common: 0.5, lurker: 0.62, tether: 0.5, bloater: 0.85, spitter: 0.48, brute: 1.15, weeper: 0.55, rammer: 0.75, vanguard: 0.95, crawler: 0 };
   for (const e of window.__obShow ? [...OB.ents.values(), ...window.__obShow.filter(x => !x.corpse)] : OB.ents.values()) if (e.st !== 4 && Math.hypot(e.rx - cam.x, e.rz - cam.z) < 32 && e.vis !== false && e.st !== 13) { const d = Math.hypot(e.rx - cam.x, e.rz - cam.z), n = d < 8 ? 6 : d < 16 ? 3 : 1; for (let i = 0; i < n; i++) R.blob(e.rx, e.ry + i * 0.002, e.rz, (BR[e.k] || 0.5) * (1.15 - i * 1.02 / n - (n < 6 ? 0.2 : 0)), 0.6 / n * (n < 6 ? 0.8 : 1)); }
   for (const a of OB.ar) {
     const [, k, x, y, z, r, left] = a;
@@ -613,7 +636,10 @@ function ambientAudio(t) {
   for (const l of map.lights) if (l.kind === 'fire') { const dx = l.x - b.x, dz = l.z - b.z, d = Math.hypot(dx, dz), k = clamp(1 - d / 13, 0, 1); if (k > fire) { fire = k; fp = (dx * cy - dz * sy) / (d + 0.5); } }
   for (const a of OB.ar) if (a[1] === 'fire') { const dx = a[2] - b.x, dz = a[4] - b.z, d = Math.hypot(dx, dz), k = 1.6 * clamp(1 - d / 18, 0, 1); if (k > fire) { fire = k; fp = (dx * cy - dz * sy) / (d + 0.5); } }
   const o = myO(), hp = s.hp + (o.tp || 0), hurt = s.team === 0 && s.alive && (o.st === ST.DOWN || hp < 30);
-  audio.setBeds({ horde: clamp((run - 1.5) / 13, 0, 1), hordePan: pan, feet: clamp((run - 1) / 11, 0, 1), fire: fire * fire, firePan: fp, heart: hurt ? 0.55 + 0.45 * (1 - clamp(hp / 30, 0, 1)) : 0 });
+  let heli = 0, hp2 = 0; if (OB.heli) { const q = heliAt(OB.heli, t), dx = q[0] - b.x, dz = q[2] - b.z, d = Math.hypot(dx, dz); heli = Math.pow(clamp(1 - d / 112, 0, 1), 1.6) * (OB.roof ? 0.45 : 1); hp2 = (dx * cy - dz * sy) / (d + 12); }
+  // sirens a few streets away, coming and going
+  const wind = 0.5 + 0.5 * Math.sin(t * 0.11 + 1) * Math.sin(t * 0.047), siren = ({ blackout: 0.34, harbor: 0.22, underpass: 0.12 }[map.id] || 0) * (0.35 + 0.65 * wind) * (OB.roof && map.id !== 'underpass' ? 0.5 : 1) * (1 - 0.45 * OB.tension);
+  audio.setBeds({ heli, heliPan: hp2, siren, sirenPan: Math.sin(t * 0.05) * 0.7, horde: clamp((run - 1.5) / 13, 0, 1), hordePan: pan, feet: clamp((run - 1) / 11, 0, 1), fire: fire * fire, firePan: fp, heart: hurt ? 0.55 + 0.45 * (1 - clamp(hp / 30, 0, 1)) : 0 });
   // now and then something a long way off
   if (t > (OB.farAt || 0)) { if (OB.farAt && OB.tension < 0.3) audio.play(OB.roof || map.id === 'underpass' ? 'farin' : 'far', { vol: 0.22 + Math.random() * 0.2, pan: Math.random() * 1.6 - 0.8 }); OB.farAt = t + 11 + Math.random() * 22; }
   if (map.id === 'underpass' && t > (OB.dripAt || 0)) { OB.dripAt = t + 1.5 + Math.random() * 6; audio.play('drip', { vol: 0.12 + Math.random() * 0.2, pan: Math.random() * 1.8 - 0.9 }); }

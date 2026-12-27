@@ -1,0 +1,47 @@
+"""Pushes a finished MakeHuman body further than its sliders go: necks drawn out, bellies and fists blown up, forearms grown into shields.
+Everything works on positions (not vertex groups), so clothes, hair, eyes and the joint markers that travel with the body are carried along."""
+import numpy as np
+
+def sst(a, b, x): t = np.clip((x - a) / (b - a), 0, 1); return t * t * (3 - 2 * t)
+def unit(a): return a / np.linalg.norm(a)
+V = lambda *a: np.array(a, float)
+
+def _arm(v, J, S):
+    """How far along the arm each point is (0 shoulder, 1 elbow, 2 wrist, more = hand), its foot on the axis, and how surely it belongs to this arm."""
+    a, b, c = J['ua' + S], J['la' + S], J['ha' + S]; side = np.sign(a[0]); T = np.full(len(v), -1.0); F = v.copy(); D = np.full(len(v), 9.0)
+    for k, (p, q) in enumerate(((a, b), (b, c))):
+        d = q - p; t = ((v - p) @ d) / (d @ d); hi = 1 if k == 0 else 9; tc = np.clip(t, 0, hi); f = p + tc[:, None] * d; r = np.linalg.norm(v - f, axis=1); hit = r < D; T = np.where(hit, k + tc, T); F = np.where(hit[:, None], f, F); D = np.where(hit, r, D)
+    m = (v[:, 0] * side > abs(a[0]) * 0.86) * (1 - sst(0.17, 0.26, D)) * sst(0.0, 0.22, T); return T, F, m
+def arm(v, J, S, upper=1., fore=1., hand=1., reach=1.):
+    """Thickness of the upper arm and forearm, size of the hand, and how much longer the fingers are."""
+    T, F, m = _arm(v, J, S); k = np.interp(T, [0, .3, .9, 1.15, 1.8, 2.0], [1, upper, upper, fore, fore, (fore + hand) / 2]); o = np.where((T <= 2.0)[:, None], F + (v - F) * k[:, None], v)
+    c = J['ha' + S]; ax = unit(J['ha' + S] - J['la' + S]); r = v - c; al = r @ ax; w = sst(1.92, 2.08, T); h = c + (r - al[:, None] * ax) * hand + (al * hand * reach)[:, None] * ax
+    o = o * (1 - w)[:, None] + h * w[:, None]; return v + (o - v) * m[:, None]
+def longer(v, J, S, upper=0., fore=0.):
+    T, F, m = _arm(v, J, S); a, b, c = J['ua' + S], J['la' + S], J['ha' + S]; return v + m[:, None] * (np.clip(T, 0, 1)[:, None] * unit(b - a) * upper + np.clip(T - 1, 0, 1)[:, None] * unit(c - b) * fore)
+def leg(v, J, S, k):
+    a, b, c = J['th' + S], J['ca' + S], J['ft' + S]; o = v.copy(); side = np.sign(a[0])
+    for p, q in ((a, b), (b, c)): d = q - p; t = ((v - p) @ d) / (d @ d); on = (t > 0) & (t <= 1) & (v[:, 0] * side > 0) & (np.linalg.norm(v - p - np.clip(t, 0, 1)[:, None] * d, axis=1) < .24); f = p + t[:, None] * d; w = sst(.10, .35, t) if p is a else 1 - sst(.80, 1.0, t); o = np.where(on[:, None], f + (v - f) * (1 + (k - 1) * w)[:, None], o)
+    return o
+def neck(v, J, dy, fwd=0., thin=1.):
+    m = sst(J['neck'][1] - .04, J['head'][1] + .01, v[:, 1]) * (1 - sst(.15, .24, np.abs(v[:, 0]))); o = v + m[:, None] * V(0, dy, -fwd)
+    if thin != 1: k = 1 + (thin - 1) * np.exp(-((v[:, 1] - (J['neck'][1] * .45 + J['head'][1] * .55)) / .045) ** 2) * (1 - sst(.10, .16, np.abs(v[:, 0]))); c = (J['neck'] + J['head']) / 2; o[:, 0] *= k; o[:, 2] = o[:, 2] + (v[:, 2] - c[2]) * (k - 1)
+    return o
+def head(v, J, k): m = sst(J['neck'][1] + .01, J['head'][1] + .02, v[:, 1]) * (1 - sst(.16, .24, np.abs(v[:, 0]))); return v + (J['head'] + (v - J['head']) * k - v) * m[:, None]
+def swell(v, J, c, r, amp, push=(1, 1, 1), arms=False):
+    """Blow the skin outwards round a point."""
+    d = (v - c) / np.array(r); g = np.exp(-(d ** 2).sum(1)); n = v - c; n = n / np.maximum(np.linalg.norm(n, axis=1), 1e-6)[:, None]
+    if not arms: g = g * (1 - np.maximum(_arm(v, J, 'L')[2] * sst(.25, .5, _arm(v, J, 'L')[0]), _arm(v, J, 'R')[2] * sst(.25, .5, _arm(v, J, 'R')[0])))
+    return v + (amp * g)[:, None] * n * np.array(push)
+
+SHIELD = 0.47            # half the width of a Vanguard's forearm
+def shield_uv(p, J, S):
+    """Along the forearm (0 elbow, 1 wrist), across it, and out of its face (the back of the arm)."""
+    a, b = J['la' + S], J['ha' + S]; L = np.linalg.norm(b - a); ax = (b - a) / L; n = V(0, 0, 1) - ax * ax[2]; n = unit(n); u = np.cross(ax, n); r = p - a; return (r @ ax) / L, r @ u, r @ n, (a, ax, u, n, L)
+def shields(v, J):
+    for S in 'LR':
+        t, U, N, (a, ax, u, n, L) = shield_uv(v, J, S); T, F, m = _arm(v, J, S); m = m * sst(-.10, .10, t); rad = np.maximum(np.hypot(U, N), 1e-5)
+        ends = 1 - sst(.985, 1.06, t); edge = SHIELD * np.sqrt(np.clip(1 - ((np.clip(t, -.1, 1.05) - .5) * 1.66 / .90) ** 2, .02, 1)); q = np.clip(np.abs(U) / .056, 0, 1.06); k = 1 + (edge / .056 - 1) * ends * m; U2 = U * np.maximum(k, 1)      # the rim is an oval two thirds longer than the arm
+        N2 = N * (1 + .5 * m) + .105 * m * (1 - q ** 2) * ends; t2 = t + m * ends * (t - .5) * .66 * q ** 1.5
+        w = np.clip(m * 1.0, 0, 1)[:, None]; new = a + (t2 * L)[:, None] * ax + U2[:, None] * u + N2[:, None] * n; v = v + (new - v) * w
+    return v

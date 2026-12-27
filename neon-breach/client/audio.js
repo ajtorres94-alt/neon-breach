@@ -253,7 +253,7 @@ function bed(name, level, pan = 0, tau = 0.4, bus = 'sfx') {
   if (level < 0.004) { if (!b.quiet) b.quiet = ctx.currentTime; else if (ctx.currentTime - b.quiet > tau * 6 + 1 && !name.startsWith('mus_')) { b.src.stop(); beds.delete(name); } } else b.quiet = 0;
 }
 /** Levels for this moment: { horde, hordePan, feet, fire, firePan, heart } (0..1). */
-export function setBeds(o) { bed('hordeloop', (o.horde || 0) * 0.85, (o.hordePan || 0) * 0.6, 0.5); bed('feetloop', (o.feet || 0) * 0.7, (o.hordePan || 0) * 0.6, 0.35); bed('fireloop', (o.fire || 0) * 0.55, o.firePan || 0, 0.25); bed('heartloop', (o.heart || 0) * 0.95, 0, 0.5); }
+export function setBeds(o) { bed('hordeloop', (o.horde || 0) * 0.85, (o.hordePan || 0) * 0.6, 0.5); bed('feetloop', (o.feet || 0) * 0.7, (o.hordePan || 0) * 0.6, 0.35); bed('fireloop', (o.fire || 0) * 0.55, o.firePan || 0, 0.25); bed('heartloop', (o.heart || 0) * 0.95, 0, 0.5); bed('heliloop', (o.heli || 0) * 1.0, o.heliPan || 0, 0.12); bed('sirenloop', o.siren || 0, o.sirenPan || 0, 1.2); }
 let ambMap = null;
 /** The air of a place: wind in the streets, machines and drips underground, the sea. Null = silence. */
 export function setAmbience(map) { if (map === ambMap) return; const old = ambMap; ambMap = map; if (old) bed('amb_' + old, 0, 0, 0.8); if (map) bed('amb_' + map, 0.34, 0, 1.5); }
@@ -367,6 +367,9 @@ const growl = (t, v, p, f, dur, rough = 1) => {
   noise('sfx', t, dur, 0.18 * v * rough, 'bandpass', f * 3, f * 1.6, p, { q: 2.5, a: 0.03, send: 0.35 });
 };
 Object.assign(SOUNDS, {
+  vanguard: (t, v, p) => { growl(t, v * 1.4, p, 70, 1.2, 1.5); for (let i = 0; i < 2; i++) tone('sfx', t + 0.5 + i * 0.28, 120, 60, 0.12, 0.4 * v, 'sine', p, { a: 0.002 }); },
+  block:  (t, v, p) => { noise('sfx', t, 0.05, 0.5 * v, 'bandpass', 1500, 600, p, { q: 1.2, a: 0.0006 }); tone('sfx', t, 190, 90, 0.07, 0.35 * v, 'sine', p, { a: 0.001 }); },
+  bash:   (t, v, p) => { growl(t, v, p, 90, 0.4, 1.6); tone('sfx', t, 90, 36, 0.3, 0.8 * v, 'sine', p, { a: 0.002 }); noise('sfx', t, 0.2, 0.5 * v, 'lowpass', 900, 160, p, { a: 0.002 }); },
   groan:  (t, v, p) => growl(t, v * 0.8, p, 90 + Math.random() * 40, 0.9 + Math.random() * 0.6),
   snarl:  (t, v, p) => { growl(t, v, p, 140 + Math.random() * 60, 0.45, 1.6); noise('sfx', t + 0.05, 0.3, 0.12 * v, 'highpass', 2500, 1500, p, { a: 0.01 }); },
   zdie:   (t, v, p) => { growl(t, v * 0.7, p, 120, 0.35, 1.2); tone('sfx', t + 0.05, 160, 60, 0.3, 0.12 * v, 'sine', p); },

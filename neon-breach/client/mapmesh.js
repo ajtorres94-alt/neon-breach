@@ -44,6 +44,17 @@ export function setCar(buf) {
   for (let i = 0, o = 0; i < n; i++, o += 20) cls[d.getUint8(o + 15)].push([d.getFloat32(o, true), d.getFloat32(o + 4, true), d.getFloat32(o + 8, true), d.getInt8(o + 12) / 127, d.getInt8(o + 13) / 127, d.getInt8(o + 14) / 127, d.getUint8(o + 16) / 255, d.getUint8(o + 17) / 255, d.getUint8(o + 18) / 255, d.getUint8(o + 19) / 255]);
   CAR = cls; unit().tcache.forEach((v, k, m) => { if (k.startsWith('car')) m.delete(k); });
 }
+/** A random point on a parked car's paint or glass, with the surface's normal: 'side' (doors, wings, windows) or 'top' (bonnet, boot, roof). Null until the model is here. */
+export function carSpot(d, r, where) {
+  if (!CAR) return null; const yaw = (d.alongZ === false ? Math.PI / 2 : 0) + (hash(d.x, d.z) < 0.5 ? Math.PI : 0), c = Math.cos(yaw), s = Math.sin(yaw);
+  for (let g = 0; g < 160; g++) {
+    const V = CAR[r() < 0.8 ? 0 : 2]; if (!V.length) continue; const i = Math.floor(r() * V.length / 3) * 3, [A, B, C] = [V[i], V[i + 1], V[i + 2]], u = r(), v = r() * (1 - u), e1 = [0, 1, 2].map(k => B[k] - A[k]), e2 = [0, 1, 2].map(k => C[k] - A[k]);
+    const n = [e1[1] * e2[2] - e1[2] * e2[1], e1[2] * e2[0] - e1[0] * e2[2], e1[0] * e2[1] - e1[1] * e2[0]], l = Math.hypot(...n); if (l < 0.0016) continue; const m = n.map(q => q / l), p = [0, 1, 2].map(k => A[k] + e1[k] * u + e2[k] * v); if (m[0] * A[3] + m[1] * A[4] + m[2] * A[5] < 0) for (let k = 0; k < 3; k++) m[k] = -m[k];
+    if (where === 'side' ? Math.abs(m[0]) < 0.72 || p[1] < 0.5 || p[1] > 1.3 : m[1] < 0.88 || p[1] < 0.7) continue;
+    return { p: [d.x + p[0] * c + p[2] * s, p[1], d.z - p[0] * s + p[2] * c], n: [m[0] * c + m[2] * s, m[1], -m[0] * s + m[2] * c] };
+  }
+  return null;
+}
 /** One material of the car as a plain mesh; paint shows wherever the bake left it (alpha), rust and dirt elsewhere. */
 const carMesh = (c, paint) => cached('car' + c + (c ? '' : paint), () => { const out = new Float32Array(CAR[c].length * G.STRIDE); CAR[c].forEach((v, i) => { const k = i * G.STRIDE; for (let j = 0; j < 6; j++) out[k + j] = v[j]; for (let j = 0; j < 3; j++) out[k + 6 + j] = c ? v[6 + j] : v[6 + j] * (1 - v[9] + v[9] * paint[j]); }); return out; });
 

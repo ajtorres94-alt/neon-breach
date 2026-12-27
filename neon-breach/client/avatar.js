@@ -456,7 +456,7 @@ export function drawInfectedBody(R, e, t, o = {}) {
     R.texture('plain');
     if (e.st === 10 && !o.corpse) R.sphere(e.rx, e.ry + 0.012, e.rz, 0.62, 0.006, 0.55, ZBLOOD, 0, 0.75);                   // a Crawler playing dead lies in its own pool, like any corpse
     if (e.st === 8 && !o.corpse) { const [a, b] = m.hands; R.rbox((a[0] + b[0]) / 2, (a[1] + b[1]) / 2 + 0.28, (a[2] + b[2]) / 2, 0.8, 0.62, 0.7, e.ra + 0.4, 0.3, [0.5, 0.48, 0.45], 0.12); }
-    if (o.corpse && !o.corpse.fire && t - o.corpse.t0 < 11) R.sphere(e.rx, e.ry + 0.012, e.rz, 0.3 + Math.min(0.45, (t - o.corpse.t0) * 0.12), 0.006, 0.28 + Math.min(0.4, (t - o.corpse.t0) * 0.1), ZBLOOD, 0, 0.75);
+    if (o.corpse && !o.corpse.fire && !o.corpse.still && t - o.corpse.t0 < 11) R.sphere(e.rx, e.ry + 0.012, e.rz, 0.3 + Math.min(0.45, (t - o.corpse.t0) * 0.12), 0.006, 0.28 + Math.min(0.4, (t - o.corpse.t0) * 0.1), ZBLOOD, 0, 0.75);
     return m;
   }
   const K = ZK[e.k] || ZK.common, idx = Math.floor((e.seed || 0.5) * 9973);
@@ -568,6 +568,6 @@ export function drawInfectedBody(R, e, t, o = {}) {
     if (e.k === 'weeper') for (let f = -1; f <= 1; f++) { const c = [hand[0] + dir[0] / dl * 0.16 + right[0] * f * 0.02, hand[1] + dir[1] / dl * 0.16, hand[2] + dir[2] / dl * 0.16 + right[2] * f * 0.02]; R.tube(hand[0] + dir[0] / dl * 0.07, hand[1] + dir[1] / dl * 0.07, hand[2] + dir[2] / dl * 0.07, c[0], c[1], c[2], 0.007, 0.002, [0.92, 0.92, 0.88], 0.5); }
     if (wind && s > 0) { const r0 = TP(0, shY + 0.8 * sc, 0.15 * sc); R.rbox(r0[0], r0[1], r0[2], 0.8, 0.62, 0.7, yaw + 0.4, 0.3, [0.5, 0.48, 0.45], 0.12, 0, alpha); }
   }
-  if (o.corpse && !o.corpse.fire && t - o.corpse.t0 < 11) R.sphere(e.rx, floorY + 0.012, e.rz, 0.3 + Math.min(0.45, (t - o.corpse.t0) * 0.12), 0.006, 0.28 + Math.min(0.4, (t - o.corpse.t0) * 0.1), ZBLOOD, 0, 0.75);
+  if (o.corpse && !o.corpse.fire && !o.corpse.still && t - o.corpse.t0 < 11) R.sphere(e.rx, floorY + 0.012, e.rz, 0.3 + Math.min(0.45, (t - o.corpse.t0) * 0.12), 0.006, 0.28 + Math.min(0.4, (t - o.corpse.t0) * 0.1), ZBLOOD, 0, 0.75);
   return hp;
 }

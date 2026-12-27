@@ -70,6 +70,7 @@ export class Director {
   chooseItems(teamHp) {
     const out = [];
     for (const p of this.ob.map.pickups) {
+      if (p.spot === 'air') { out.push(false); continue; }                                        // filled by the helicopter (Outbreak.tickHeli)
       if (p.spot === 'weapon') { out.push(true); continue; }
       if (p.kinds.length === 1 && (p.kinds[0] === 'ammo' || p.kinds[0] === 'medkit')) { out.push(true); continue; }   // ammo piles and safe-room kits are always there
       out.push(Math.random() < 0.62);
@@ -113,6 +114,12 @@ export class Director {
   }
   spawnAnywhere(pref, opts) { return this.pickSpawn(pref, opts) || (pref !== 'any' && this.pickSpawn('any', opts)) || this.pickSpawn('any', { ...opts, min: 9, max: 60 }); }
 
+  /** A Vanguard never comes alone: top up the infected round him until his column is full. */
+  escort(v, node) {
+    const ob = this.ob, [lo, hi] = INF.vanguard.pack; v.pack = Math.round(rnd(lo, hi)); const about = ob.ents.filter(e => e.k === 'common' && Math.hypot(e.x - v.x, e.z - v.z) < 14).length, n = Math.min(v.pack - about, DIRECTOR.maxCommons - ob.countCommons());
+    for (let i = 0; i < n; i++) ob.spawnInfected('common', node, { jitter: 1.6, delay: i * 0.09, v: i === 0 ? this.variant(0.25) : null });
+  }
+
   /** Where a Crawler lies down: right on the way the team has to walk, a little ahead and out of sight. */
   ambushSpot() {
     const ob = this.ob, m = ob.base, nav = ob.map.nav, lead = ob.survivorsUp().sort((a, b) => (ob.flowOf(b.x, b.y, b.z) || 0) - (ob.flowOf(a.x, a.y, a.z) || 0))[0]; if (!lead) return null;
@@ -149,7 +156,7 @@ export class Director {
   tick(dt, t) {
     const ob = this.ob, D = DIRECTOR, diff = this.diff;
     if (!this.started) {
-      if (ob.anyoneLeftStart()) { this.started = true; this.startedAt = t; this.setPhase('build', t); this.mobAt = t + rnd(30, 45); this.mobStart = t; for (const c of SPECIALS) this.specAt[c] = t + rnd(12, 30) * diff.spec; }
+      if (ob.anyoneLeftStart()) { this.started = true; this.startedAt = t; this.setPhase('build', t); this.mobAt = t + rnd(30, 45); this.mobStart = t; for (const c of SPECIALS) this.specAt[c] = t + (c === 'vanguard' ? rnd(45, 90) : rnd(12, 30)) * diff.spec; }
       else return;
     }
     // intensity decay: not while infected are engaging that survivor
@@ -183,9 +190,9 @@ export class Director {
         if (ob.specialsAlive() >= maxSp || ob.classTaken(c)) { this.specAt[c] = t + 3; continue; }
         const lie = c === 'crawler' && !this.finale && !this.panic ? this.ambushSpot() : null;
         if (c === 'crawler' && !lie) { this.specAt[c] = t + 5; continue; }                          // no good spot to play dead right now
-        const node = lie || (c === 'bloater' || c === 'rammer') ? lie || this.spawnAnywhere('ahead') : ['tether', 'spitter', 'lurker'].includes(c) && Math.random() < 0.6 ? (this.pickSpawn('any', { high: true, min: 12, max: 60 }) || this.spawnAnywhere('any')) : this.spawnAnywhere(Math.random() < 0.5 ? 'ahead' : 'any');
-        if (node) { const e = ob.spawnInfected(c, node, { lie: !!lie }); if (node.perch) e.holdUntil = t + 25; }
-        this.specAt[c] = t + rnd(D.specialEvery[0], D.specialEvery[1]) * diff.spec;
+        const node = lie || (c === 'bloater' || c === 'rammer' || c === 'vanguard') ? lie || this.spawnAnywhere('ahead') : ['tether', 'spitter', 'lurker'].includes(c) && Math.random() < 0.6 ? (this.pickSpawn('any', { high: true, min: 12, max: 60 }) || this.spawnAnywhere('any')) : this.spawnAnywhere(Math.random() < 0.5 ? 'ahead' : 'any');
+        if (node) { const e = ob.spawnInfected(c, node, { lie: !!lie }); if (node.perch) e.holdUntil = t + 25; if (c === 'vanguard') { this.escort(e, node); this.mobAt = Math.max(this.mobAt, t + 40); for (const o of SPECIALS) if (o !== c) this.specAt[o] = Math.max(this.specAt[o] || 0, t + rnd(12, 26)); } }        // his column is that stretch's horde
+        this.specAt[c] = t + (c === 'vanguard' ? 3 : 1) * rnd(D.specialEvery[0], D.specialEvery[1]) * diff.spec;
       }
     }
     // boss on the escape route (low frequency; not affected by pacing)

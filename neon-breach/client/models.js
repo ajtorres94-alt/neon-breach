@@ -6,7 +6,7 @@
 // .m.webp masks (R = how much the per-zombie tint applies, G = wet/shiny, B = glows).
 
 const BONES = 17, PEL = 0, SPI = 1, CHE = 2, NEC = 3, HEA = 4, ARM = [[5, 6, 7], [8, 9, 10]], LEG = [[11, 12, 13], [14, 15, 16]];
-const KINDS = { common: ['common_a', 'common_b', 'common_c', 'common_d'], lurker: ['lurker'], tether: ['tether'], bloater: ['bloater'], spitter: ['spitter'], brute: ['brute'], weeper: ['weeper'], rammer: ['rammer'], crawler: ['crawler'], clown: ['clown'], cop: ['cop'], coach: ['coach'] };
+const KINDS = { common: ['common_a', 'common_b', 'common_c', 'common_d'], lurker: ['lurker'], tether: ['tether'], bloater: ['bloater'], spitter: ['spitter'], brute: ['brute'], weeper: ['weeper'], rammer: ['rammer'], crawler: ['crawler'], vanguard: ['vanguard'], clown: ['clown'], cop: ['cop'], coach: ['coach'] };
 
 // ---------------------------------------------------------------- small vector / matrix kit (3x3 column-major)
 const sub = (a, b) => [a[0] - b[0], a[1] - b[1], a[2] - b[2]], add = (a, b, k = 1) => [a[0] + b[0] * k, a[1] + b[1] * k, a[2] + b[2] * k];
@@ -35,7 +35,7 @@ const mix = (a, b, k) => a + (b - a) * k, clamp01 = (v) => Math.max(0, Math.min(
 
 // how each kind carries itself; everything else comes from the skeleton's own proportions
 const GAIT = {
-  common: { hunch: 0.3 }, lurker: { hunch: 0.5, prowl: true }, tether: { hunch: 0.2 }, bloater: { hunch: 0.02, wide: 0.2, out: 0.3 }, spitter: { hunch: 0.34 }, brute: { hunch: 0.42, wide: 0.24, out: 0.34 }, weeper: { hunch: 0.22 }, rammer: { hunch: 0.36, wide: 0.19, out: 0.3 }, crawler: { hunch: 0.3, prone: true },
+  common: { hunch: 0.3 }, lurker: { hunch: 0.5, prowl: true }, tether: { hunch: 0.2 }, bloater: { hunch: 0.02, wide: 0.2, out: 0.3 }, spitter: { hunch: 0.34 }, brute: { hunch: 0.42, wide: 0.24, out: 0.34 }, weeper: { hunch: 0.22 }, rammer: { hunch: 0.36, wide: 0.19, out: 0.3 }, crawler: { hunch: 0.3, prone: true }, vanguard: { hunch: 0.2, wide: 0.2, out: 0.3, guard: true },
 };
 
 const pinned = (e) => !!e.pin;
@@ -43,7 +43,7 @@ const pinned = (e) => !!e.pin;
 export function pose(J, e, t, o = {}) {
   const K = GAIT[e.k] || GAIT.common, idx = Math.floor((e.seed || 0.5) * 9973), S = 0.96 + zh(idx) * 0.08, st = e.st, yaw = e.ra;
   const fwd = [-Math.sin(yaw), 0, -Math.cos(yaw)], right = [Math.cos(yaw), 0, -Math.sin(yaw)], up = [0, 1, 0], L = (n, m) => len(sub(J[n], J[m])) * S;
-  const run = st === 1 || st === 7 || st === 9, amp = Math.min(1.15, (e.speed || 0) / 5.5), jog = run && !K.prowl && !K.prone && !o.corpse, cyc = (2.75 + zh(idx + 7) * 0.75) * S * (K.wide ? 1.1 : 1),                       // metres covered by two steps at a run
+  const run = st === 1 || st === 7 || st === 9, amp = Math.min(1.15, (e.speed || 0) / 5.5), jog = run && !K.prowl && !K.prone && !K.guard && !o.corpse, cyc = (2.75 + zh(idx + 7) * 0.75) * S * (K.wide ? 1.1 : 1),                       // metres covered by two steps at a run
     ph = st === 13 ? t * 10 + idx : jog ? (e.walk || 0) / 1.3 * 6.2832 / cyc + idx : (e.walk || 0) * (2.4 + zh(idx + 7) * 0.7), style = zh(idx + 21), limp = jog && zh(idx + 17) < 0.22 ? 1 : 0, stag = jog ? Math.max(0, Math.sin(t * 1.9 + idx) - 0.8) * 2.2 : 0;
   const atk = e.atk == null ? 9 : e.atk, swing = st === 2 ? 0.55 + 0.45 * Math.sin(t * 8 + idx) : atk < 0.45 ? Math.sin(atk / 0.45 * Math.PI) : 0;
   const lurk = K.prowl && st < 3, sit = st === 6, air = st === 4, pin = st === 5, stun = st === 3, wind = st === 8, charge = st === 11, brace = st === 12, clb = st === 13, dead = st === 10, prone = K.prone && !dead && !o.corpse, body = o.corpse || (dead && { t0: t - 3 }), ankH = J.ftL[1] * S;
@@ -116,6 +116,7 @@ export function pose(J, e, t, o = {}) {
     else if (air) hand = want(0.86, 0.12, 0.05);
     else if (pin && K.prowl) { const sl = Math.sin(t * 15 + i * 2); hand = want(0.55 + sl * 0.22, -0.55 + sl * 0.1, 0.05); }
     else if (stun) { hand = want(0.15, 0.42, 0.62); hint = [0, -1, 0]; }
+    else if (K.guard) { hand = want(0.60 + swing * 0.3, 0.12 + bob * 0.02 * amp - swing * 0.08, 0.02); hint = [fwd[0] + right[0] * s * 0.12, -1.05, fwd[2] + right[2] * s * 0.12]; }      // forearms up in front of him, edge to edge: two shields
     else if (lurk) hand = amp < 0.15 ? want(0.42, -0.78, 0.14) : want(0.45 - Math.sin(ph + (i ? Math.PI : 0)) * 0.42 * amp, -0.72 + Math.max(0, bob) * 0.16, 0.16);
     else if (clb) { hand = want(0.34, 0.42 + bob * 0.42, 0.02); hint = add(right.map(v => v * s), [0, -0.6, 0]); }
     else if (jog && (style < 0.38 || (style > 0.66 && (i === (idx & 1))))) {                                                  // sprinters pump bent arms against the legs
@@ -206,7 +207,7 @@ const Z = {
   pants: [[0.15, 0.17, 0.22], [0.25, 0.22, 0.18], [0.12, 0.12, 0.12], [0.3, 0.28, 0.22], [0.2, 0.25, 0.32], [0.35, 0.32, 0.26]],
   hair: [[0.12, 0.1, 0.08], [0.3, 0.2, 0.11], [0.42, 0.39, 0.36], [0.07, 0.06, 0.06], [0.5, 0.38, 0.2]],
 };
-const DRESS = { lurker: { pants: [0.16, 0.16, 0.19] }, tether: { shirt: [0.34, 0.36, 0.3], pants: [0.2, 0.22, 0.2] }, bloater: { shirt: [0.72, 0.68, 0.56], pants: [0.2, 0.23, 0.3] }, spitter: { hair: [0.09, 0.09, 0.07], shirt: [0.27, 0.24, 0.3], pants: [0.14, 0.14, 0.13] }, brute: { pants: [0.2, 0.19, 0.18] }, clown: { shirt: [0.86, 0.72, 0.2], pants: [0.3, 0.12, 0.42] }, cop: { shirt: [0.16, 0.24, 0.42], pants: [0.06, 0.075, 0.13], hair: [0.1, 0.08, 0.06] }, coach: { shirt: [0.62, 0.1, 0.08], pants: [0.42, 0.4, 0.36], hair: [0.42, 0.39, 0.36] }, rammer: { shirt: [0.6, 0.27, 0.07], pants: [0.17, 0.18, 0.2] }, weeper: { shirt: [0.8, 0.78, 0.74], hair: [0.86, 0.85, 0.8] } };
+const DRESS = { lurker: { pants: [0.16, 0.16, 0.19] }, tether: { shirt: [0.34, 0.36, 0.3], pants: [0.2, 0.22, 0.2] }, bloater: { shirt: [0.72, 0.68, 0.56], pants: [0.2, 0.23, 0.3] }, spitter: { hair: [0.09, 0.09, 0.07], shirt: [0.27, 0.24, 0.3], pants: [0.14, 0.14, 0.13] }, brute: { pants: [0.2, 0.19, 0.18] }, clown: { shirt: [0.86, 0.72, 0.2], pants: [0.3, 0.12, 0.42] }, cop: { shirt: [0.16, 0.24, 0.42], pants: [0.06, 0.075, 0.13], hair: [0.1, 0.08, 0.06] }, coach: { shirt: [0.62, 0.1, 0.08], pants: [0.42, 0.4, 0.36], hair: [0.42, 0.39, 0.36] }, vanguard: { pants: [0.21, 0.2, 0.17] }, rammer: { shirt: [0.6, 0.27, 0.07], pants: [0.17, 0.18, 0.2] }, weeper: { shirt: [0.8, 0.78, 0.74], hair: [0.86, 0.85, 0.8] } };
 
 const ONE = [1, 1, 1];
 

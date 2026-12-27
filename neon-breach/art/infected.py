@@ -148,6 +148,7 @@ def build(name, S):
     t0 = time.time(); clear(); rnd = np.random.default_rng(S.get('seed', 1)); G = human.groups()
     v = human.build(S['morphs']); bi = np.unique(np.concatenate([np.array(f) for f in G['body']])); S = S | {'scale': S['height'] / v[bi, 1].max()}; v = v * S['scale']; v[:, [0, 2]] *= -1                # game space: facing -z, right hand at +x
     if S.get('bulk'): hw = np.clip((v[:, 1] / v[bi, 1].max() - 0.84) / 0.05, 0, 1); v[:, [0, 2]] *= (1 + (np.array([S['bulk']]) - 1) * (1 - 0.75 * hw[:, None]))      # wider below the chin
+    if S.get('warp'): v = S['warp'](v, joints(v), joints)
     J = joints(v); v = claw(v, J, S.get('curl', (0.45, 0.65, 0.45))); J = joints(v) | {k: J[k] for k in J if k[0] == 'f' and k[1].isdigit()}
     W = bone_weights(len(v)); arm = W[:, 5:11].sum(1); floor = 0.0
     eye = (J['eyeL'] + J['eyeR']) / 2; mouth = v[np.unique(np.concatenate([np.array(f) for f in G['helper-upper-teeth'] + G['helper-lower-teeth']]))].mean(0); H = J['headTop'][1]
@@ -296,6 +297,7 @@ def build(name, S):
                 meat = lerp(np.tile(C(0.2, 0.02, 0.02), (N, 1)), C(0.4, 0.11, 0.08), sst(0.4, 0.7, noise(p * C(1, 0.3, 1), 160, 72)))
                 c = lerp(c, meat * (0.45 + 0.55 * np.clip(d, 0, 1))[:, None], k); c = lerp(c, C(0.12, 0.03, 0.04), 0.7 * rim); disp += -0.16 * r * k + 0.0025 * rim + 0.002 * k * noise(p, 220, 73); spec += 0.7 * k; tint *= 1 - k
             if S.get('rot'): c, spec, disp, tint = S['rot'](OPEN, p, c, spec, disp, tint, w, J, hs, eye, mouth, along, noise, fbm, ridge, sst, lerp)
+            if S.get('shell'): c, spec, disp, tint = S['shell'](p, c, spec, disp, tint, J, noise, fbm, ridge, sst, lerp)
             if clean: c, spec, disp = gear.clean_skin(p, w, J, eye, mouth, hs, TONE, S['haircol'], S, fbm, noise, sst, lerp); tint *= 0
             if 'paint_skin' in S: c, emit = S['paint_skin'](p, c, emit, J, mouth, hs, sst, fbm, lerp)
         elif key in ('shirt', 'pants', 'dress'):

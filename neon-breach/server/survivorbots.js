@@ -17,13 +17,14 @@ function state(p) {
 
 /** Visible threats around the bot, nearest first. Entities and player-controlled infected alike. */
 function scan(ob, p, t) {
-  const eye = [p.x, p.y + (p.down ? 0.6 : P.eye), p.z], out = [];
+  const eye = [p.x, p.y + (p.down ? 0.6 : P.eye), p.z], out = [], shields = ob.ents.some(e => e.k === 'vanguard' && !e.dead) || ob.infectedPlayers().some(q => q.cls === 'vanguard' && q.alive);
   const consider = (a, k, hy) => {
     const dx = a.x - p.x, dz = a.z - p.z, d = Math.hypot(dx, dz);
     if (d > (k === 'common' ? 16 : 32)) return;
     const ty = a.y + hy, dir = [a.x - eye[0], ty - eye[1], a.z - eye[2]], L = Math.hypot(dir[0], dir[1], dir[2]);
     if (raycast(ob.map.boxes, eye, [dir[0] / L, dir[1] / L, dir[2] / L], L - 0.3)) return;
-    out.push({ a, k, d, hy });
+    const sh = shields && ob.hitShield(eye, [dir[0] / L, dir[1] / L, dir[2] / L], L + 0.9);                                  // a Vanguard's arms are in the way
+    out.push({ a, k, d, hy, sh: !!sh });
   };
   let seen = 0; const near = ob.ents.length > 40 ? ob.ents.filter(e => Math.abs(e.x - p.x) < 32 && Math.abs(e.z - p.z) < 32).sort((a, c) => (a.x - p.x) ** 2 + (a.z - p.z) ** 2 - (c.x - p.x) ** 2 - (c.z - p.z) ** 2) : ob.ents;
   for (const e of near) { if (e.k === 'common' && seen >= 14) continue; if (e.k === 'common') seen++; if (e.delay > t || e.dead) continue; if (e.k === 'weeper' && e.st === 'sit') continue; if (e.st === 'lie' && !((e.seed * 97 + p.id * 0.37) % 1 < 0.35 && Math.hypot(e.x - p.x, e.z - p.z) < 5)) continue; if (e.k === 'common' && e.st === 'idle' && Math.hypot(e.x - p.x, e.z - p.z) > 7) continue; consider(e, e.k, e.k === 'brute' ? 1.5 : e.k === 'common' ? 1.35 : e.k === 'crawler' ? 0.28 : 1.1); }
@@ -32,7 +33,8 @@ function scan(ob, p, t) {
   return out;
 }
 
-function pickTarget(ob, p, threats) {
+function pickTarget(ob, p, all) {
+  const open = all.filter(x => !x.sh), threats = open.length ? open : all;                                                    // don't empty a magazine into a shield while there is something else to hit
   const pinners = threats.filter(x => x.a.pinV);
   if (pinners.length) return pinners[0];
   const sp = threats.filter(x => x.k !== 'common' && x.k !== 'weeper' && x.k !== 'brute');
@@ -122,7 +124,7 @@ export function survivorBotThink(ob, p, dt, t) {
   // ---- a crowd coming in: throw what we carry, at its thickest part and not at our own feet
   if (p.thr && !p.use && t > (b.throwAt || 0)) {
     b.throwAt = t + 0.6; const c = ob.ents.filter(e => e.k === 'common' && e.st !== 'idle' && !e.trav && Math.hypot(e.x - p.x, e.z - p.z) < 17 && Math.hypot(e.x - p.x, e.z - p.z) > 6 && Math.abs(e.y - p.y) < 2);
-    if (c.length >= 14) {
+    if (c.length >= (b.threats.some(x => x.k === 'vanguard') ? 9 : 14)) {
       const q = c[(Math.random() * c.length) | 0], dx = q.x - p.x, dz = q.z - p.z, d = Math.hypot(dx, dz);
       if (!ob.areas.some(a => a.owner === p.id && a.until > t + 2) && c.filter(e => Math.hypot(e.x - q.x, e.z - q.z) < 5).length >= 8 && ob.los(p, 1.5, q, 1.2)) { ob.onThrowItem(p, eye, norm3([dx, Math.min(0.5, d * 0.012) * d, dz])); b.throwAt = t + 9; }
     }
