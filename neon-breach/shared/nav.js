@@ -18,12 +18,12 @@ export function buildNav(map) {
     for (let iz = 0; iz < nz; iz++) {
       const x = -hx + CELL / 2 + OFF + ix * CELL, z = -hz + CELL / 2 + OFF + iz * CELL, boxes = at(x, z);
       const tops = new Set();
-      for (const b of boxes) if (x > b.x0 && x < b.x1 && z > b.z0 && z < b.z1 && b.y1 > -0.01 && b.y1 < 8) tops.add(b.y1);
+      for (const b of boxes) if (x > b.x0 && x < b.x1 && z > b.z0 && z < b.z1 && b.y1 > -0.01 && b.y1 < (map.navTop || 8) && !b.roof) tops.add(b.y1);
       for (const y of tops) {
         // the node height must be the real surface under this exact point (not a floor buried inside a low pad)
         if (floorAt(boxes, x, z, y + P.step) > y + 1e-3) continue;
         // same rule as walkable(): anything lower than a step is climbed by the physics
-        if (hitBox(boxes, x, y + P.step + 0.02, z, 0.32, P.h - P.step - 0.05)) continue;
+        if (hitBox(boxes, x, y + P.step + 0.02, z, 0.355, P.h - P.step - 0.05)) continue;
         const node = { i: nodes.length, x, y, z, links: [] };
         nodes.push(node);
         const k = ix + ',' + iz;
@@ -87,12 +87,13 @@ export function addPerches(m) {
     const go = [A, ...mid, B], back = [...go].reverse(); (a.cl ||= []).push({ j: b.i, pts: go, cost: len(go) + (up ? 2 : 0) }); (b.cl ||= []).push({ j: a.i, pts: back, cost: len(back) + 0.5 });
   };
   for (const p of m.perches || []) {
+    const h0 = p.h0 || 0;                                                                                // the level of the street it belongs to
     const n = { i: nav.nodes.length, x: p.x, y: p.y, z: p.z, links: [], perch: true, window: !!p.window, base: -1 }; nav.nodes.push(n); if (p.id) by.set(p.id, n);
     const k = Math.floor((p.x + nav.hx) / nav.cell) + ',' + Math.floor((p.z + nav.hz) / nav.cell); if (!nav.grid.has(k)) nav.grid.set(k, []); nav.grid.get(k).push(n);
     for (const q of p.at) {
-      let g = null, bd = 4; for (const c of nav.nodes) { if (c.perch || c.y > 1.3 || !(m.flow[c.i] < Infinity)) continue; const d = Math.hypot(c.x - q.x, c.z - q.z); if (d < bd && !hitBox(m.boxes, (c.x + q.x) / 2, c.y + 0.6, (c.z + q.z) / 2, 0.2, 1)) { bd = d; g = c; } }
+      let g = null, bd = 4; for (const c of nav.nodes) { if (c.perch || c.y > h0 + 1.3 || c.y < h0 - 0.2 || !(m.flow[c.i] < Infinity)) continue; const d = Math.hypot(c.x - q.x, c.z - q.z); if (d < bd && !hitBox(m.boxes, (c.x + q.x) / 2, c.y + 0.6, (c.z + q.z) / 2, 0.2, 1)) { bd = d; g = c; } }
       if (!g) continue; if (n.base < 0) n.base = g.i;
-      const fy = Math.max(0, floorAt(m.boxes, q.x, q.z, g.y + 0.6)); join(g, n, [[q.x, fy, q.z], [q.x, p.y + 0.05, q.z]], true);
+      const fy = Math.max(h0, floorAt(m.boxes, q.x, q.z, g.y + 0.6)); join(g, n, [[q.x, fy, q.z], [q.x, p.y + 0.05, q.z]], true);
     }
     if (p.to && by.has(p.to)) { const o = by.get(p.to); (n.cl ||= []).push({ j: o.i, pts: [[n.x, n.y, n.z], [o.x, o.y, o.z]], cost: 2 }); (o.cl ||= []).push({ j: n.i, pts: [[o.x, o.y, o.z], [n.x, n.y, n.z]], cost: 2 }); }
   }

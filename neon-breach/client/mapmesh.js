@@ -297,7 +297,7 @@ export function buildMapMesh(map) {
   /** Place a Blender prop; false when it hasn't downloaded, so the caller draws its simple version. */
   const prop = (name, pos, R, tint = [0.5, 0.5, 0.5], scale = [1, 1, 1]) => { const P = PROPS && PROPS[name]; if (!P) return false; for (const c of [0, 1, 3]) if (P[c].length) put(c === 3 ? 'glow' : SHINY.has(name) ? 'carpaint' : 'plain', propMesh(name, c, tint), pos, R, scale); return true; };
   /** Large set pieces (art/bigprops.py): scaled onto the collision box, repeated along it and stacked when it's longer or taller than one. */
-  const SHINY_MAT = { boat: 'carpaint' }, WARM = new Set(['memorial', 'dinner', 'barrier', 'radio']);              // the glow material is teal by itself: candles and lamps are not
+  const SHINY_MAT = { boat: 'carpaint' }, WARM = new Set(['memorial', 'dinner', 'barrier', 'radio', 'stall', 'booth', 'arch', 'carousel', 'ferris', 'bumper', 'boatride', 'striker', 'motelsign', 'truss']);              // the glow material is teal by itself: candles and lamps are not
   function setPiece(d) {
     const P = PROPS && PROPS[d.model]; if (!P) return false;
     const [mw, mh, ml] = d.size, w = d.x1 - d.x0, l = d.z1 - d.z0, h = d.y1 - d.y0, alongX = w > l, L = alongX ? w : l, T = alongX ? l : w, n = Math.max(1, Math.round(L / ml)), st = Math.max(1, Math.round(h / mh)), cx = (d.x0 + d.x1) / 2, cz = (d.z0 + d.z1) / 2;

@@ -22,7 +22,7 @@ export class Outbreak {
   /** carry: per-player state kept between chapters (hp, weapons, items). layout: fixed choices to replay (Versus second half). */
   constructor(room, carry = new Map(), layout = null) {
     this.room = room;
-    const base = getMap((layout && layout.key) || drawMap(room.settings.map));
+    const base = getMap((layout && layout.key) || drawMap(room.settings.map, room.arrive));
     this.base = base;
     this.map = Object.create(base);
     this.map.boxes = base.boxes.slice();
@@ -65,7 +65,7 @@ export class Outbreak {
   get goal() { return this.base.finales ? this.finale.box : this.base.exits ? this.base.exits[this.finN].box : this.base.goal; }
   /** Two safe rooms to choose from: the team is going to the one its people are walking towards. Bots alone keep to the one they drew. */
   pickExit() {
-    const m = this.base, near = (p) => { const n = this.node(p.x, p.y, p.z); if (!n || n.perch) return -1; const f = m.goalDist.map((d, i) => d[n.i] - d[m.forkI]), i = f[0] < f[1] ? 0 : 1; return f[i] < -4 ? i : -1; };
+    const m = this.base, near = (p) => { const n = this.node(p.x, p.y, p.z); if (!n || n.perch) return -1; const f = m.goalDist.map((d, i) => d[n.i] - d[m.forkI]), i = f.length < 2 || f[0] < f[1] ? 0 : 1; return f[i] < -4 ? i : -1; };
     const up = this.survivorsUp().filter(p => !p.down), H = up.filter(p => !p.bot), v = H.sort((a, b) => (b.maxFlow || 0) - (a.maxFlow || 0)).map(near).filter(i => i >= 0); if (v.length) this.finN = v[0];
   }
   setDyn(id, close) {
@@ -96,7 +96,7 @@ export class Outbreak {
   openDoor(d, by) { if (!this.shut(d) || d.locked) return false; d.pound = 0; this.setDyn(d.id, false); this.room.emit({ e: 'sdoor', id: d.id, open: 1, by: by ? by.id : 0 }); return true; }
   closeDoor(d, by) {
     if (this.shut(d)) return true;
-    const b = d.dyn.box; for (const p of this.survivors()) if (p.alive && !p.dead && p.x > b.x0 - 0.4 && p.x < b.x1 + 0.4 && p.z > b.z0 - 0.4 && p.z < b.z1 + 0.4 && p.y < 2.4) { if (by) this.room.emit({ e: 'doorno', why: 'SOMEONE IS IN THE DOORWAY' }, by.id); return false; }
+    const b = d.dyn.box; for (const p of this.survivors()) if (p.alive && !p.dead && p.x > b.x0 - 0.4 && p.x < b.x1 + 0.4 && p.z > b.z0 - 0.4 && p.z < b.z1 + 0.4 && p.y > b.y0 - 1.9 && p.y < b.y0 + 2.4) { if (by) this.room.emit({ e: 'doorno', why: 'SOMEONE IS IN THE DOORWAY' }, by.id); return false; }
     const alongX = b.x1 - b.x0 > b.z1 - b.z0, z = this.zoneOf(d), mid = alongX ? (z.z0 + z.z1) / 2 : (z.x0 + z.x1) / 2, line = alongX ? (b.z0 + b.z1) / 2 : (b.x0 + b.x1) / 2, out = Math.sign(line - mid) || 1;
     for (const e of [...this.ents, ...this.infectedPlayers()]) if (e.x > b.x0 - 0.5 && e.x < b.x1 + 0.5 && e.z > b.z0 - 0.5 && e.z < b.z1 + 0.5) { if (alongX) e.z = line + out * 0.75; else e.x = line + out * 0.75; if (!e.ent) this.room.send(e, { t: 'tp', x: e.x, y: e.y, z: e.z }); }     // whoever stands in the opening is shoved back out
     d.pound = 0; this.setDyn(d.id, true); this.room.emit({ e: 'sdoor', id: d.id, open: 0, by: by ? by.id : 0 }); return true;
@@ -384,6 +384,7 @@ export class Outbreak {
     if (k !== 'common' && !o.lie) this.room.emit({ e: 'spawnz', k: KIND_IDS.indexOf(k), x: r2(e.x), z: r2(e.z) });
     return e;
   }
+  nearestDist(e) { return Math.min(...this.survivorsUp().map(q => Math.hypot(q.x - e.x, q.z - e.z, q.y - e.y))); }
   /** Make room for a mob: the director recycles idle and far-behind commons. */
   cullCommons(n) {
     const tf = this.teamFlow; let k = 0;
@@ -520,6 +521,7 @@ export class Outbreak {
       if (e.trav && e.st !== 'stun') { this.travel(e, dt); continue; }
       if (e.trav) e.trav = null;                                                                   // knocked off the wall
       const fn = this['tick_' + e.k];
+      if (e.st === 'chase' && e.next < 0 && this.field && !(this.field[e.node] < 1e9) && this.nearestDist(e) > 40) { e.lost = (e.lost || 0) + dt; if (e.lost > 5 && !this.visibleToSurvivors(e.x, e.y, e.z)) { this.ents.splice(this.ents.indexOf(e), 1); continue; } } else e.lost = 0;      // the team is so far off that there is no way to it any more: recycled, or a finale would wait for it for ever
       const ox = e.x, oz = e.z;
       if (fn) fn.call(this, e, dt, t);
       // stuck on a corner while chasing: squeeze through to the next nav node
@@ -552,7 +554,7 @@ export class Outbreak {
   /** The shut safe-room door this infected is pressed against, if whoever it is after is on the other side. */
   doorAt(e) {
     for (const d of this.doors.values()) {
-      if (!this.shut(d)) continue; const b = d.dyn.box; if (e.y > 2 || e.x < b.x0 - 1.1 || e.x > b.x1 + 1.1 || e.z < b.z0 - 1.1 || e.z > b.z1 + 1.1) continue;
+      if (!this.shut(d)) continue; const b = d.dyn.box; if (e.y > b.y0 + 2 || e.y < b.y0 - 2 || e.x < b.x0 - 1.1 || e.x > b.x1 + 1.1 || e.z < b.z0 - 1.1 || e.z > b.z1 + 1.1) continue;
       const g = this.room.players.get(e.tgt); if (g && this.insideOf(d, g) !== this.insideOf(d, e)) return d;
     }
     return null;
@@ -1192,7 +1194,7 @@ export class Outbreak {
       if (p.cls === 'lurker' && p.pounceUntil > t && !p.pinV) {
         for (const s of this.survivorsUp()) if (!s.pinBy && Math.hypot(s.x - p.x, s.z - p.z) < 1.3 && Math.abs(s.y + 0.6 - p.y) < 1.5) { this.pin(s, p, 'pounce'); p.pounceUntil = 0; break; }
       }
-      for (const a of this.areas) if (a.kind === 'fire' && Math.hypot(p.x - a.x, p.z - a.z) < a.r) this.damagePlayer(p, 25 * dt, this.room.players.get(a.owner) || null, 'fire');
+      for (const a of this.areas) if (a.kind === 'fire' && Math.hypot(p.x - a.x, p.z - a.z) < a.r && Math.abs(p.y - a.y) < 2) this.damagePlayer(p, 25 * dt, this.room.players.get(a.owner) || null, 'fire');
     }
   }
   /** Give a boss to a player in Versus (the director decides when). */
@@ -1274,7 +1276,7 @@ export class Outbreak {
     if (this.heli && !this.heli.dropped && t >= this.heli.dropAt) { this.heli.dropped = true; this.airdrop(this.heli); }
     if (t < this.heliAt) return; this.heliAt = t + rnd(...H.every);
     const tf = this.teamFlow, slot = this.room.pickups.find(p => p.spot === 'air' && !p.active); if (!tf) return;
-    const spots = this.map.nav.nodes.filter(n => { const f = this.base.flow[n.i]; return f > tf.max + 4 && f < tf.max + 30 && !(this.base.side && this.base.side[n.i]) && !n.dyn && !n.perch && n.y < 1.3 && !inEnd(this.base, n.x, n.z) && !raycast(this.map.boxes, [n.x, n.y + 0.5, n.z], [0, 1, 0], 30); });
+    const spots = this.map.nav.nodes.filter(n => { const f = this.base.flow[n.i]; return f > tf.max + 4 && f < tf.max + 30 && !(this.base.side && this.base.side[n.i]) && !n.dyn && !n.perch && n.y < 9 && !inEnd(this.base, n.x, n.z) && !raycast(this.map.boxes, [n.x, n.y + 0.5, n.z], [0, 1, 0], 30); });
     const n = spots[(Math.random() * spots.length) | 0]; if (!n) { this.heliAt = t + 8; return; }                                    // under a roof just now: try again shortly
     const a = Math.random() * Math.PI * 2, kind = slot ? pickHeli() : null; this.heli = { x: n.x, y: n.y, z: n.z, a, slot, kind, dropAt: t + H.reach / H.speed, dropped: !slot };
     this.room.emit({ e: 'heli', x: r2(n.x), y: r2(n.y), z: r2(n.z), a: r2(a), k: kind });
@@ -1329,12 +1331,12 @@ export class Outbreak {
     const tf = this.teamFlow; if (!tf) return;
     for (const c of this.base.closets) {
       if (this.closetUsed.has(c.door) || !this.closed.has(c.door)) continue;
-      const f = this.flowOf(c.out.x, 0, c.out.z);
+      const f = this.flowOf(c.out.x, c.y || 0, c.out.z);
       if (f < tf.max + 8) continue;
-      if (this.base.goalDist) { const m = this.base, n = this.node(c.out.x, 0, c.out.z), D = m.goalDist.map(d => d[n.i] - d[m.forkI]); if (D[this.finN] > 1 && Math.min(...D) < -1) continue; }      // not down the way out nobody is taking
+      if (this.base.goalDist) { const m = this.base, n = this.node(c.out.x, c.y || 0, c.out.z), D = m.goalDist.map(d => d[n.i] - d[m.forkI]); if (D[this.finN] > 1 && Math.min(...D) < -1) continue; }      // not down the way out nobody is taking
       this.closetUsed.add(c.door);
       p.dead = false; p.alive = true; p.closet = c; p.down = false; p.hp = 50; p.tmp = 0; p.downs = 0;
-      p.x = c.x; p.z = c.z; p.y = Math.max(0, floorAt(this.map.boxes, c.x, c.z, 1)); p.owned = new Set(['pistol']); p.wpn = 'pistol';
+      p.x = c.x; p.z = c.z; p.y = Math.max(c.y || 0, floorAt(this.map.boxes, c.x, c.z, (c.y || 0) + 1)); p.owned = new Set(['pistol']); p.wpn = 'pistol';
       this.room.send(p, { t: 'spawn', x: p.x, y: p.y, z: p.z, yaw: p.yaw, mines: 0, ob: { closet: 1 } });
       this.room.emit({ e: 'closet', id: p.id });
       return;
@@ -1368,6 +1370,7 @@ export class Outbreak {
   }
   chapterDone(made) {
     if (this.state !== 'play') return;
+    if (this.base.exits && made[0]) this.finN = Math.max(0, this.base.exits.findIndex(e => inZone(e.box, made[0].x, made[0].z)));      // the next chapter begins where this way out leads
     this.state = 'done'; this.endAt = this.now + 7;
     const final = !this.base.next;
     this.result = { ok: true, made: made.map(p => p.id), score: this.versus ? this.scoreHalf(made) : 0, final };

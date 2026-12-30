@@ -680,7 +680,7 @@ void main(){ vec4 c = texture2D(uM, v), m = vec4(0.0); for (int i = 0; i < 12; i
     if (!post) { gl.bindFramebuffer(gl.FRAMEBUFFER, null); gl.viewport(0, 0, w, h); }
     const dim = o.weather === 'rain' ? 0.72 : 1;
     const proj = M4.perspective(M4.ident(), cam.fov, aspect, NEAR, FAR);
-    state.hideCeil = !!cam.orbit || cam.y > 10;
+    state.hideCeil = !!cam.orbit || cam.y > 17;
     const view = M4.view(M4.ident(), cam.x, cam.y, cam.z, cam.yaw, cam.pitch, cam.roll || 0);
     M4.mul(state.vp, proj, view);
     state.dim = dim; state.curTex = ''; commonRev++;

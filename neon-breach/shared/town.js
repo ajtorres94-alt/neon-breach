@@ -1,9 +1,10 @@
 // Towns: streets on a grid of 14 m cells instead of one long snake. A cell is street, river or building; walls go up by themselves along every edge that is not
 // opened with `link`. Streets are authored in the same (u, v) coordinates as the campaign's lanes: u across (-6.5 .. 6.5), v along.
-import { Lanes } from './campaign.js';
+import { Lanes, furnish, write, darker } from './campaign.js';
+import { floorAt } from './physics.js';
 const LW = 6.5;
 export class Town extends Lanes {
-  constructor(cols, rows, looks = {}) { super('id'); this.cols = cols; this.rows = rows; this.hx = cols * 7; this.hz = rows * 7; this.looks = looks; this.frames = []; this.cells = new Map(); this.links = new Map(); }
+  constructor(cols, rows, looks = {}) { super('id'); this.cols = cols; this.rows = rows; this.hx = cols * 7; this.hz = rows * 7; this.looks = looks; this.frames = []; this.cells = new Map(); this.links = new Map(); this.raised = []; }
   /** World x of the west edge of column c, its middle, and the middle of row r. */
   E(c) { return -this.hx + c * 14; } cx(c) { return -this.hx + 7 + c * 14; } cz(r) { return -this.hz + 7 + r * 14; }
   /** A street: starts at (x, z), heads 'e' 'w' 'n' or 's'. u points south for e/w and east for n/s. */
@@ -11,7 +12,15 @@ export class Town extends Lanes {
   base(l, u, v) { const f = this.frames[l]; return f.dir === 'e' ? [f.x + v, f.z + u] : f.dir === 'w' ? [f.x - v, f.z + u] : f.dir === 's' ? [f.x + u, f.z + v] : [f.x + u, f.z - v]; }
   isZ(l) { return this.frames[l].dir === 'n' || this.frames[l].dir === 's'; }
   car(l, u, v, along = true, paint = 'rust', y = 0) { const s = this.swap; this.swap = !this.isZ(l); super.car(l, u, v, along, paint, y); this.swap = s; }
-  cell(list, floor, wall, h) { for (const [c, r] of list) this.cells.set(c + ',' + r, { floor, wall, h }); }
+  /** o.y: the ground here is this much higher (its walls then stand at least to h, measured from zero). o.edge: along its outside there is only a parapet, so you see out. o.look: a name in `looks` for its walls. o.roof: ceiling height. */
+  cell(list, floor, wall, h, o = {}) { for (const [c, r] of list) this.cells.set(c + ',' + r, { floor, wall, h, y: 0, ...o }); }
+  /** Author something on higher ground: everything `fn` puts down is lifted by H. */
+  raise(H, fn) {
+    const A = { boxes: this.mb.boxes, decor: this.mb.decor, lights: this.lights, items: this.items, weapons: this.weapons, perches: this.perches, clips: this.clips, closets: this.closets, crescendos: this.crescendos, exts: this.exts, props: this.props, tales: this.tales, dyn: this.dyn, beacons: this.beacons }, n = Object.fromEntries(Object.entries(A).map(([k, a]) => [k, a.length])); const out = fn(), on = (k, f) => A[k].slice(n[k]).forEach(f), up = (...K) => (q) => { for (const k of K) if (q[k] !== undefined) q[k] += H; };
+    on('boxes', up('y0', 'y1')); on('decor', (d) => { if (d.y === undefined && d.y0 === undefined) d.y = 0; up('y', 'y0', 'y1', 'top')(d); if (d.holes) d.holes = d.holes.map(([a, b, p, q]) => [a, b, p + H, q + H]); }); on('lights', up('y')); on('clips', up('y0', 'y1')); on('perches', (p) => { p.y += H; p.h0 = (p.h0 || 0) + H; });
+    for (const k of ['items', 'weapons']) on(k, (q) => { q.h0 = (q.h0 || 0) + H; if (q.y !== undefined) q.y += H; }); on('closets', (c) => { c.y = (c.y || 0) + H; }); on('exts', (e) => { e.y = (e.y || 0) + H; }); for (const k of ['props', 'tales', 'beacons']) on(k, up('y')); on('dyn', (d) => up('y0', 'y1')(d.box));
+    on('crescendos', (c) => { c.y += H; for (const s of c.sw || []) s.y += H; if (c.off) c.off.y += H; }); return out;
+  }
   /** Open the edge between two neighbouring cells: all of it, or only gap [a, b] measured along the edge from its middle. */
   link(a, b, gap = null) { this.links.set([a.join(), b.join()].sort().join('|'), gap || true); }
   /** Join cells into a street. Where it doubles back on itself, the way through is at the far end only, so nobody cuts the corner. */
@@ -22,26 +31,27 @@ export class Town extends Lanes {
     const get = (c, r) => this.cells.get(c + ',' + r), wet = (c, r) => river.some(([a, b]) => a === c && b === r) || shore.some(([a, b]) => a === c && b === r), runs = new Map();
     for (let c = 0; c < COLS; c++) for (let r = 0; r < ROWS; r++) {
       const q = get(c, r), x = cx(c), z = cz(r);
-      if (q) this.raw([x - 7, x + 7, z - 7, z + 7], -1, 0, q.floor);
+      if (q) { this.raw([x - 7, x + 7, z - 7, z + 7], -1, q.y, q.floor); if (q.y) this.raised.push({ x0: x - 7, x1: x + 7, z0: z - 7, z1: z + 7, y: q.y }); if (q.roof) this.raw([x - 7, x + 7, z - 7, z + 7], q.roof, q.roof + 0.5, q.ceil || 'concrete', { roof: true }); }
       else if (wet(c, r)) this.water(x, z);
-      else { const k = (c * 7 + r * 13) % 5, h = 6.4 + k * 0.7, near = [[1, 0], [-1, 0], [0, 1], [0, -1]].map(([a, b]) => get(c + a, r + b)).find(Boolean); this.raw([x - 7, x + 7, z - 7, z + 7], -1, h, near ? near.wall : 'brick'); }
+      else { const k = (c * 7 + r * 13) % 5, h = 6.4 + k * 0.7, N = [[1, 0], [-1, 0], [0, 1], [0, -1]].map(([a, b]) => get(c + a, r + b)).filter(Boolean), near = N[0], cap = Math.min(...N.filter(e => e.edge).map(e => e.y - 0.8)); this.raw([x - 7, x + 7, z - 7, z + 7], -1, Math.min(h, cap), near ? near.wall : 'brick'); }
     }
     for (const [c, r] of shore) if (c >= COLS || r >= ROWS) this.water(cx(c), cz(r));
     const edge = (c, r, alongX) => {                                                                     // the edge south of (alongX) or east of a cell
       const a = get(c, r), n = alongX ? [c, r + 1] : [c + 1, r], b = get(...n); if (!a && !b) return; const l = this.links.get([[c, r].join(), n.join()].sort().join('|')); if (a && b && l === true) return;
-      const q = a || b, w = wet(c, r) || wet(...n), at = alongX ? cz(r) + 7 : cx(c) + 7, mid = alongX ? cx(c) : cz(r), key = [alongX, at, w ? 'rail' : q.wall, w ? 1 : q.h].join(), put = (s, e) => { if (!runs.has(key)) runs.set(key, []); runs.get(key).push([s, e]); };
+      const q = a && b ? (b.y > a.y || b.y === a.y && b.h > a.h ? b : a) : a || b, w = wet(c, r) || wet(...n), low = q.edge && !(a && b), at = alongX ? cz(r) + 7 : cx(c) + 7, mid = alongX ? cx(c) : cz(r), key = [alongX, at, w ? 'rail' : low ? 'edge' : q.wall, w ? 1 : low ? q.y : q.h, q.look || '', q.wall].join(), put = (s, e) => { if (!runs.has(key)) runs.set(key, []); runs.get(key).push([s, e]); };
       if (Array.isArray(l)) { put(mid - 7, mid + l[0]); put(mid + l[1], mid + 7); } else put(mid - 7, mid + 7);
     };
     for (let c = -1; c < COLS; c++) for (let r = -1; r < ROWS; r++) { edge(c, r, true); edge(c, r, false); }
     for (const [key, list] of runs) {
-      const [ax, at, mat, h] = key.split(','), alongX = ax === 'true', p = +at; list.sort((a, b) => a[0] - b[0]); const out = [];
+      const [ax, at, mat, h, lk, wmat] = key.split(','), alongX = ax === 'true', p = +at; list.sort((a, b) => a[0] - b[0]); const out = [];
       for (const s of list) { const e = out[out.length - 1]; if (e && s[0] <= e[1] + 0.01) e[1] = Math.max(e[1], s[1]); else out.push([...s]); }
       for (const [s, e] of out) {
         const box = (t, y0, y1, m, x) => this.raw(alongX ? [s - (t > 0.6 ? 0.5 : 0), e + (t > 0.6 ? 0.5 : 0), p - t / 2, p + t / 2] : [p - t / 2, p + t / 2, s - (t > 0.6 ? 0.5 : 0), e + (t > 0.6 ? 0.5 : 0)], y0, y1, m, x);
-        if (mat !== 'rail' && !(+h >= 6 && (mat === 'brick' || mat === 'concrete'))) { box(1, 0, +h, mat); continue; }
+        if (mat === 'edge') { box(1, 0, +h + 1.05, wmat); box(1.2, +h + 1.05, +h + 1.17, 'stone'); box(1, +h + 1.17, +h + 9, 'metal', { vis: false, clip: true }); continue; }                                        // a roof: a parapet with a coping, and nobody goes over it
+        if (mat !== 'rail' && !lk && !(+h >= 6 && (mat === 'brick' || mat === 'concrete'))) { box(1, 0, +h, mat); continue; }
         if (mat !== 'rail') {                                                                                                     // in town: one building after another, each with its own height
-          let a = s; const hash = (q) => { const v = Math.sin(q * 12.7 + p * 3.1) * 43758.5; return v - Math.floor(v); }; while (a < e - 0.01) { let b = a + 10 + hash(a) * 8; if (e - b < 7) b = e; const K = look(mat).h, y1 = K[Math.floor(hash(a + 1) * K.length)], m2 = mat === 'brick' && hash(a + 2) > 0.6 ? 'stone' : mat, x0 = a === s ? a - 0.5 : a, x1 = b === e ? b + 0.5 : b;
-            this.raw(alongX ? [x0, x1, p - 0.5, p + 0.5] : [p - 0.5, p + 0.5, x0, x1], 0, y1, m2); for (const q of [-1, 1]) this.mb.deco({ k: 'front', x0: alongX ? a : p + q * 0.5, x1: alongX ? b : p + q * 0.5, z0: alongX ? p + q * 0.5 : a, z1: alongX ? p + q * 0.5 : b, nx: alongX ? 0 : q, nz: alongX ? q : 0, y0: 0, y1, style: look(mat).style }); a = b; }
+          let a = s; const hash = (q) => { const v = Math.sin(q * 12.7 + p * 3.1) * 43758.5; return v - Math.floor(v); }; while (a < e - 0.01) { let b = a + 10 + hash(a) * 8; if (e - b < 7) b = e; const K = (lk ? this.looks[lk] : look(mat)).h, y1 = Math.max(lk ? +h : 0, K[Math.floor(hash(a + 1) * K.length)]), m2 = mat === 'brick' && hash(a + 2) > 0.6 ? 'stone' : mat, x0 = a === s ? a - 0.5 : a, x1 = b === e ? b + 0.5 : b;
+            this.raw(alongX ? [x0, x1, p - 0.5, p + 0.5] : [p - 0.5, p + 0.5, x0, x1], 0, y1, m2); for (const q of [-1, 1]) this.mb.deco({ k: 'front', x0: alongX ? a : p + q * 0.5, x1: alongX ? b : p + q * 0.5, z0: alongX ? p + q * 0.5 : a, z1: alongX ? p + q * 0.5 : b, nx: alongX ? 0 : q, nz: alongX ? q : 0, y0: 0, y1, style: (lk ? this.looks[lk] : look(mat)).style }); a = b; }
           continue;
         }
         box(0.5, -1, 0.35, 'concrete'); box(0.12, 0.92, 1.04, 'metal'); box(0.3, 0.35, 9, 'metal', { vis: false, clip: true });          // the quay: a kerb, a rail, and nobody falls in
@@ -68,6 +78,8 @@ export class Town extends Lanes {
     this.mb.deco({ k: 'balcony', cx, cz, len: 4.6, dep: 1.8, y, w: 1.9, h: 2.2, hx, hz, off: off + 0.02, up: true, top: t, style: 'escape' }); this.clips.push({ x0: r[0] - 0.4, x1: r[1] + 0.4, z0: r[2] - 0.4, z1: r[3] + 0.4, y0: y - 0.18, y1: y + 6 });
     this.perch(l, s * 5.4, v, y, [[s * 4.1, v], [s * 4.1, v + 1.6]], { window: true }); const [bx, bz] = this.pt(l, s * 6.1, v); this.lights.push({ kind: 'bulb', x: bx, y: y + 2.1, z: bz, r: 7, c: [1, 0.72, 0.4], flick: 1 });
   }
+  /** Two balconies back to back on one wall: the infected climb in at one and out at the other. a, b: [lane, side, v]. */
+  through(a, b) { const n = this.perches.length; this.balcony(...a); this.balcony(...b); if (this.perches.length !== n + 2) throw new Error('no wall for a way through'); const [p, q] = this.perches.slice(n); p.id = 'w' + n; q.id = p.id + 'b'; q.to = p.id; }
   /** An alarm: a wall across the street with a gate in it. o.open = seconds to hold; o.sw = more switches that must be thrown; o.off = where the noise can be stopped (then the gate opens at once and the horde keeps coming until somebody gets there). */
   alarm(l, v, wall, h, id, panel, o) {
     if (wall) this.across(l, v, h, wall, [[-2, 2]], 0.8); this.dynBox(id, 'gate', l, 0, v, 4, 0.5, h, 'metal'); this.bulb(l, 0, v - 1.6, h + 0.2, [1, 0.25, 0.15], 10);
@@ -79,5 +91,20 @@ export class Town extends Lanes {
     this.across(l, 8.5, 3.2, wall, [[-1.7, 1.7]]); this.safeDoor('doorS', l, 8.5, 'start'); this.bulb(l, 0, 4, 2.8, [0.95, 1, 0.9], 9);
     this.box(l, -4.5, 2.5, 3, 1, 0, 0.9, 'wood'); this.box(l, 4.1, 2.4, 3, 1, 0, 0.9, 'wood'); [[-5.2, 2.5], [-3.8, 2.5], [4.8, 2.4], [3.4, 2.4]].forEach(([u, v], i) => this.weapon(l, u, v, 1, guns[i]));
     for (const u of [-5, -3.4, 3.4, 5]) this.item(l, u, 6.6, ['medkit']); this.item(l, 0, 1.4, ['ammo']); this.startAt = l;
+  }
+  /** Everything a finished map needs. s: the frame the team starts in; o.ends: lane rectangles of the safe rooms; the rest of o goes into the map as it is. */
+  assemble(s, o) {
+    const mb = this.mb, boxes = mb.boxes, y0 = o.startY || 0, plain = boxes.filter(b => !b.dyn && !b.clip && !b.roof), fy = (x, z, h = 0) => Math.max(h || 0, floorAt(plain, x, z, (h || 0) + 2.2)), zone = (r, y = 0) => ({ x0: r[0], x1: r[1], z0: r[2], z1: r[3], y });
+    const spawns = [[-3, 3.6], [3, 3.6], [-1.2, 5.4], [1.2, 5.4]].map(([u, v]) => { const [x, z] = this.pt(s, u, v), [fx, fz] = this.pt(s, u, v + 3); return { x, z, y: y0, yaw: Math.atan2(-(fx - x), -(fz - z)) }; });
+    const start = this.lrect(s, -LW, LW, 0, 8.5); furnish(this, boxes, fy, { start, ends: o.ends || [] });
+    const pickups = []; for (const w of this.weapons) pickups.push({ x: w.x, z: w.z, y: fy(w.x, w.z, w.h0), kind: w.tier === 2 ? 'rifle' : 'smg', tier: w.tier, fixed: w.fixed, spot: 'weapon' });
+    for (const it of this.items) pickups.push({ x: it.x, z: it.z, y: it.y ?? fy(it.x, it.z, it.h0), kind: it.kinds[0], kinds: it.kinds, spot: 'item' });
+    if (o.open) for (let i = 0; i < 5; i++) pickups.push({ x: spawns[0].x, z: spawns[0].z, y: y0, kind: 'pills', kinds: ['pills'], spot: 'air' }); pickups.forEach((p, i) => { p.id = i; });
+    const { ends, startY, theme, ...rest } = o;
+    return {
+      notes: write(this, boxes, o.id), campaign: true, perches: this.perches, clips: this.clips, safe: this.safe, props: this.props, beacons: this.beacons, boxes, decor: mb.decor, pickups, lights: this.lights, dyn: this.dyn, raised: this.raised, deep: [...this.cells].filter(([, q]) => q.roof).map(([k]) => { const [c, r] = k.split(','), x = this.cx(+c), z = this.cz(+r); return { x0: x - 7, x1: x + 7, z0: z - 7, z1: z + 7 }; }), navTop: 10, theme: darker(theme),
+      start: zone(start, y0), end: ends && ends[0] ? zone(ends[0]) : null, closets: this.closets, crescendos: this.crescendos, hx: this.hx, hz: this.hz, lane: null, cells: true, finale: null, routes: this.routes, roofY: 9,
+      spawns: { t0: spawns, t1: spawns, ffa: spawns }, base: { x: 0, z: 0 }, spawnX: [], ffa: [], golden: { x: 0, z: 0, y: 0 }, hill: { x: 0, z: 0, r: 1, y: 0 }, flags: [], ...rest,
+    };
   }
 }

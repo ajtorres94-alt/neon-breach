@@ -3,7 +3,8 @@ import fs from 'node:fs';
 import { pose, poseSoldier, skinFS } from '../client/models.js';
 import { buildMapMesh, setCar, setProps } from '../client/mapmesh.js';
 import { GUNS } from '../client/guns.js';
-import { CAMPAIGN, CAMPAIGN_IDS, SET_PIECES } from '../shared/campaign.js';
+import { getMap, MAP_IDS } from '../shared/maps.js';
+import { SET_PIECES } from '../shared/campaign.js';
 let bad = 0; const no = (m) => { if (bad++ < 25) console.log('✗ ' + m); };
 const dir = new URL('../client/models/', import.meta.url), idx = JSON.parse(fs.readFileSync(new URL('models.json', dir)));
 const KIND = { common_a: 'common', common_b: 'common', common_c: 'common', common_d: 'common', lurker: 'lurker', tether: 'tether', bloater: 'bloater', spitter: 'spitter', brute: 'brute', weeper: 'weeper', rammer: 'rammer', crawler: 'crawler', vanguard: 'vanguard' };
@@ -72,5 +73,5 @@ for (const f of ['props', 'big']) {
 const TEX = new URL('../client/textures/', import.meta.url); let tex = 0;
 for (const n of ['brick', 'asphalt', 'concrete', 'floor', 'stone', 'wood', 'crate', 'metal', 'rust', 'olive', 'blue', 'red', 'wall']) for (const e of ['c', 'd']) { try { const b = fs.readFileSync(new URL(`${n}.${e}.webp`, TEX)); tex += b.length; if (b.toString('latin1', 8, 12) !== 'WEBP') no(`${n}.${e} is not webp`); } catch { no(`texture ${n}.${e} missing`); } }
 console.log(`${(tex / 1048576).toFixed(1)} MB of surfaces`);
-for (const id of CAMPAIGN_IDS) { const map = CAMPAIGN[id](), t = Date.now(); const g = buildMapMesh(map), cars = (map.decor || []).filter(d => d.k === 'car').length; if (cars && !g.carpaint) no(id + ': cars missing'); console.log(`${id}: ${cars} cars, ${(Object.values(g).reduce((n, a) => n + a.length, 0) / 33000 | 0)}k triangles, built in ${Date.now() - t} ms`); }
+for (const id of MAP_IDS) { const map = getMap(id), t = Date.now(); const g = buildMapMesh(map), cars = (map.decor || []).filter(d => d.k === 'car').length; if (cars && !g.carpaint) no(id + ': cars missing'); console.log(`${id}: ${cars} cars, ${(Object.values(g).reduce((n, a) => n + a.length, 0) / 33000 | 0)}k triangles, built in ${Date.now() - t} ms`); }
 console.log(`${poses} poses, ${(bytes / 1048576).toFixed(1)} MB of models`); console.log(bad ? `Models: ${bad} problems` : 'Models OK'); process.exit(bad ? 1 : 0);

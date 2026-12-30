@@ -26,9 +26,9 @@ const PROFILES = {
 Object.assign(PROFILES, {
   blackout:  { floor: { trashbag: 26, papers: 26, can: 22, bottle: 12, cardboard: 14, rubble: 9, tire: 7, cone: 9, pallet: 4, bucket: 4, toolbox: 2, manhole: 5, drain: 8, paint: 8 },
                wall: { vent: 26, sign: 8 }, rubble: 'brick' },
-  underpass: { floor: { rubble: 14, papers: 18, can: 16, bottle: 12, trashbag: 14, cardboard: 8, cone: 6, toolbox: 4, bucket: 5, drain: 10, stripe: 6 },
-               wall: { vent: 26, sign: 8 }, rubble: 'concrete' },
-  harbor:    { floor: { pallet: 11, tire: 10, bucket: 8, cardboard: 11, trashbag: 11, rubble: 6, cone: 7, toolbox: 4, papers: 10, can: 12, oil: 4, stripe: 8 },
+  underpass: { floor: { papers: 30, can: 24, bottle: 16, trashbag: 18, cardboard: 11, hayS: 9, leaf: 26, rubble: 5, cone: 6, bucket: 6, tire: 5, toolbox: 3, pallet: 4 },
+               wall: { vent: 14, sign: 8 }, rubble: 'concrete' },
+  harbor:    { floor: { papers: 26, trashbag: 18, cardboard: 13, can: 16, bottle: 10, rubble: 14, pallet: 8, tire: 6, bucket: 8, cone: 6, toolbox: 4, drain: 6 },
                wall: { vent: 26, sign: 8 }, rubble: 'concrete' },
 });
 // a mill town on a river
@@ -67,12 +67,12 @@ export function scatterClutter(map, H) {
 
   /** ground height at x,z, or null when a solid sits there (overhead catwalks are fine). */
   function floorAt(x, z, pad) {
-    let y = 0; if (map.cells && !boxes.some(b => b.y1 <= 0.001 && b.y1 > -0.01 && x > b.x0 && x < b.x1 && z > b.z0 && z < b.z1)) return null;          // nothing floats on the river
+    let y = 0, H = 0; for (const q of map.raised || []) if (x > q.x0 && x < q.x1 && z > q.z0 && z < q.z1) y = H = q.y; if (!H && map.cells && !boxes.some(b => b.y1 <= 0.001 && b.y1 > -0.01 && x > b.x0 && x < b.x1 && z > b.z0 && z < b.z1)) return null;          // nothing floats on the river
     for (const bi of near(x, z)) {
       const b = boxes[bi];
       if (x > b.x0 - pad && x < b.x1 + pad && z > b.z0 - pad && z < b.z1 + pad) {
-        if (b.y1 <= 0.3) y = Math.max(y, b.y1);
-        else if (b.y0 < 2.2 && b.y1 > 0.3) return null;
+        if (b.y1 <= H + 0.3) y = Math.max(y, b.y1);
+        else if (b.y0 < H + 2.2) return null;
       }
     }
     return y;

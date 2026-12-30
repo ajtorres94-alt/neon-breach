@@ -74,7 +74,7 @@ void main(){
     b += w * vec3(0.012, 0.010, 0.012); b += w * step(0.988, r) * vec3(0.42, 0.33, 0.18) * step(0.08, fract(sin(floor(t * 9.0) + r * 90.0) * 43.0));      // the odd lamp still flickering
     float lvl = N.y * (0.35 + 0.5 * h1(N.x + 14.0)), band = smoothstep(0.085, 0.0, abs(el - lvl - 0.02 * vn(vec2(N.z * 4.0, t * 0.3)))) * step(0.52, burn), blaze = band * smoothstep(0.28, 0.75, vn(vec2(N.z * 6.0 + N.x, el * 26.0 - t * 1.1)) + 0.25 * h2(c));
     float fl = 0.62 + 0.38 * vn(vec2(t * 5.0 + r * 40.0, r * 9.0)); b += w * blaze * mix(vec3(0.95, 0.27, 0.030), vec3(1.25, 0.76, 0.26), blaze * fl) * fl * 0.80; b += vec3(0.28, 0.075, 0.012) * band * (0.3 + 0.7 * blaze) * fl * 0.55;
-    b += pol * (0.27 + 0.34 * w) * exp(-e * 1.5);                                                                                                   // the strobes climb the walls
+    b += pol * (0.12 + 0.15 * w) * exp(-e * 2.2);                                                                                                   // the strobes climb the walls
     col = mix(col, b, m);
   }
   if (roof > 0.5 && N.w < 0.004 && abs(N.z - 0.5) < 0.484) {                                                                                                                       // flames standing on the roof, torn sideways by the wind

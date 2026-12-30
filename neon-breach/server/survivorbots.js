@@ -1,7 +1,7 @@
 // Survivor bots: stay with the team, shoot threats (pinners first, then specials, then the horde in reach),
 // shove commons off, free pinned teammates, revive the downed, heal when it's quiet, grab what they need on the way.
 import { wayCosts } from './fields.js';
-import { P, stepBody, raycast, dirFromAngles, norm3 } from '../shared/physics.js';
+import { P, hitBox, stepBody, raycast, dirFromAngles, norm3 } from '../shared/physics.js';
 import { nearestNode, findPath } from '../shared/nav.js';
 import { SURV, INF } from '../shared/outbreak.js';
 import { WEAPONS } from '../shared/weapons.js';
@@ -79,15 +79,15 @@ function advanceGoal(ob, p) {
   if (ob.fin && ob.fin.started && !ob.fin.rescue) { const r = ob.finale.radio; return { x: r.x, y: r.y, z: r.z, key: 'radio' }; }
   if (ob.cresc && !ob.cresc.opened) {                           // the route is shut until the gate opens: head for the panel and hold there
     const cr = ob.crescNow, humans = ob.survivorsUp().filter(q => !q.bot), all = [cr, ...(cr.sw || [])], left = all.find((q, i) => !(ob.cresc.on || []).includes(i));
-    if (cr.sw && cr.sw.length && left && ob.cresc.started && !humans.length) return { x: left.x, y: 0, z: left.z, key: 'panel' + all.indexOf(left), panel: true };
-    if (!(ob.siren && !ob.cresc.started)) return { x: cr.x, y: 0, z: cr.z, key: 'panel', panel: !ob.cresc.started && !humans.length };
+    if (cr.sw && cr.sw.length && left && ob.cresc.started && !humans.length) return { x: left.x, y: left.y - 1.3, z: left.z, key: 'panel' + all.indexOf(left), panel: true };
+    if (!(ob.siren && !ob.cresc.started)) return { x: cr.x, y: cr.y - 1.3, z: cr.z, key: 'panel', panel: !ob.cresc.started && !humans.length };
   }
-  if (ob.siren && !ob.survivorsUp().some(q => !q.bot)) return { x: ob.siren.x, y: 0, z: ob.siren.z, key: 'siren', panel: true };
+  if (ob.siren && !ob.survivorsUp().some(q => !q.bot)) return { x: ob.siren.x, y: ob.siren.y - 1.3, z: ob.siren.z, key: 'siren', panel: true };
   if (ob.fin && !ob.fin.started) {
-    const r = ob.finale.radio, f = ob.flowOf(r.x, 0, r.z), myF = ob.flowOf(p.x, p.y, p.z);
-    if (myF > f - 25) return { x: r.x, y: 0, z: r.z, key: 'radio', radio: !ob.survivorsUp().some(q => !q.bot) };
+    const r = ob.finale.radio, f = ob.flowOf(r.x, r.y - 1.3, r.z), myF = ob.flowOf(p.x, p.y, p.z);
+    if (myF > f - 25) return { x: r.x, y: r.y - 1.3, z: r.z, key: 'radio', radio: !ob.survivorsUp().some(q => !q.bot) };
   }
-  return { x: gx, y: 0, z: gz, key: 'goal' };
+  return { x: gx, y: ob.goal.y || 0, z: gz, key: 'goal' };
 }
 
 export function survivorBotThink(ob, p, dt, t) {
@@ -153,9 +153,9 @@ export function survivorBotThink(ob, p, dt, t) {
   else {
     if (p.pills && p.hp + p.tmp < 55 && calm) ob.onPills(p);
     // closets with a survivor inside
-    const shutAt = ob.cresc && !ob.cresc.opened ? ob.flowOf(ob.crescNow.x, 0, ob.crescNow.z) + 1.5 : Infinity;                             // not one behind a gate that has yet to be opened
-    const cl = ob.base.closets.find(c => ob.closed.has(c.door) && ob.flowOf(c.out.x, 0, c.out.z) < shutAt && ob.survivors().some(q => q.closet === c) && Math.hypot(c.out.x - p.x, c.out.z - p.z) < 22);
-    if (cl) { goal = { x: cl.out.x, y: 0, z: cl.out.z, key: 'closet' }; stopAt = 1.2; act = 'use'; }
+    const shutAt = ob.cresc && !ob.cresc.opened ? ob.flowOf(ob.crescNow.x, ob.crescNow.y - 1.3, ob.crescNow.z) + 1.5 : Infinity;                             // not one behind a gate that has yet to be opened
+    const cl = ob.base.closets.find(c => ob.closed.has(c.door) && ob.flowOf(c.out.x, c.y || 0, c.out.z) < shutAt && ob.survivors().some(q => q.closet === c) && Math.hypot(c.out.x - p.x, c.out.z - p.z) < 22);
+    if (cl) { goal = { x: cl.out.x, y: cl.y || 0, z: cl.out.z, key: 'closet' }; stopAt = 1.2; act = 'use'; }
     // pick up what is useful within a few metres
     if (!goal && calm || !goal && nearCommons === 0) {
       let best = null, bd = 7;
@@ -215,7 +215,7 @@ export function survivorBotThink(ob, p, dt, t) {
   if (nearCommons >= 3 && tgt && !pinned) { const dx = tgt.a.x - p.x, dz = tgt.a.z - p.z, d = Math.hypot(dx, dz) || 1; wx = wx * 0.4 - dx / d * 0.8; wz = wz * 0.4 - dz / d * 0.8; moving = true; }
   // stuck recovery
   if (t >= b.stuckAt) { b.stuckAt = t + 0.6; if (moving && Math.hypot(p.x - b.lx, p.z - b.lz) < 0.2) { b.stuck++; b.jumpUntil = t + 0.25; b.pathAt = 0; } else b.stuck = 0; b.lx = p.x; b.lz = p.z; }
-  if (b.stuck > 4 && b.path && b.pi < b.path.length) { const n = ob.map.nav.nodes[b.path[b.pi]]; if (Math.hypot(n.x - p.x, n.z - p.z) < 3 && Math.abs(n.y - p.y) < 1.6) { p.x = n.x; p.y = n.y; p.z = n.z; p.vx = p.vy = p.vz = 0; } b.stuck = 0; }      // wedged on a corner: squeeze through
+  if (b.stuck > 4 && b.path && b.pi < b.path.length) { const n = ob.map.nav.nodes[b.path[b.pi]]; if (Math.hypot(n.x - p.x, n.z - p.z) < 3 && Math.abs(n.y - p.y) < 1.6 && !hitBox(ob.map.boxes, n.x, n.y + 0.02, n.z, P.r, P.h)) { p.x = n.x; p.y = n.y; p.z = n.z; p.vx = p.vy = p.vz = 0; } b.stuck = 0; }      // wedged on a corner: squeeze through
   if (!aiming && moving) { const wy = Math.atan2(-wx, -wz); p.yaw += clamp(angDiff(p.yaw, wy), -turn, turn); p.pitch *= 0.9; }
   let f = 0, r = 0;
   if (moving) { const sy = Math.sin(p.yaw), cy = Math.cos(p.yaw); f = wx * -sy + wz * -cy; r = wx * cy + wz * -sy; }

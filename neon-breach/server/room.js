@@ -257,12 +257,12 @@ export class Room {
     if (!res.ok) return this.startOutbreak(this.chapterCarry, null);         // wiped: try the chapter again from its start
     if (res.final) { this.ob = null; this.endMatch({ type: 'team', id: 0, campaign: true }); return; }
     const carry = ob.collectCarry();
-    this.settings.map = ob.base.next;
+    this.arrive = ob.base.exits ? ob.finN : null; this.settings.map = ob.base.next;
     this.startOutbreak(carry, null);
   }
 
   startMatch() {
-    const s = this.settings;
+    const s = this.settings; this.arrive = null;
     if (MODES[s.mode] && MODES[s.mode].outbreak) { this.vsHalf = 1; this.vsScore = [0, 0]; this.vsSurvSquad = 0; for (const p of this.players.values()) if (!p.bot) { if (s.mode !== 'versus') p.team = 0; p.squad = p.team; } return this.startOutbreak(null, null); }
     this.ob = null;
     this.map = getMap(s.map); this.mode = MODES[s.mode]; this.teamMode = this.mode.team;

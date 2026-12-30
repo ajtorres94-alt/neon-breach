@@ -6,8 +6,9 @@ import { floorAt } from './physics.js';
 import { buildNav, Heap, nearestNode, addPerches } from './nav.js';
 
 import { MB, W } from './mb.js';
-import { CAMPAIGN, CAMPAIGN_IDS } from './campaign.js';
 import { BLACKOUT } from './blackout.js';
+import { UNDERPASS } from './underpass.js';
+import { HARBOR } from './harbor.js';
 import { HARROW } from './harrow.js';
 
 // ---------------------------------------------------------------- FOUNDRY
@@ -303,15 +304,15 @@ function wreckage() {
 
 // ---------------------------------------------------------------- assembly
 const ARENAS = { foundry, atrium, courtyard, reactor, crosswire, wildwood, wreckage };
-const BUILDERS = { ...BLACKOUT, ...CAMPAIGN, ...HARROW, ...ARENAS };
+const BUILDERS = { ...BLACKOUT, ...UNDERPASS, ...HARBOR, ...HARROW, ...ARENAS };
 /** Selectable maps: the campaign chapters (the old arenas are kept in the code but no longer offered). */
-export const MAP_IDS = [...new Set([...Object.keys(BLACKOUT), ...CAMPAIGN_IDS]), ...Object.keys(HARROW)];
+export const MAP_IDS = ['blackout', 'underpass', 'harbor', 'harrow'];
 export const ARENA_IDS = Object.keys(ARENAS);
 const cache = {};
 /** Maps that come in several versions (another start, another crossing): 'name~k'. */
-const MULTI = { blackout: 3, harrow: 6 };
-/** One version of a map, drawn at random. */
-export const drawMap = (id) => MULTI[id] ? id + '~' + ((Math.random() * MULTI[id]) | 0) : id;
+const MULTI = { blackout: 3, underpass: 2, harbor: 2, harrow: 6 }, LINKED = new Set(['underpass', 'harbor']);
+/** One version of a map: the start the last chapter's way out leads to (from = which one), or one drawn at random. */
+export const drawMap = (id, from = null) => from !== null && from !== undefined && LINKED.has(id) ? id + '~' + from % MULTI[id] : MULTI[id] ? id + '~' + ((Math.random() * MULTI[id]) | 0) : id;
 
 function spawnAt(boxes, x, z, yawFrom) {
   const y = Math.max(0, floorAt(boxes, x, z, 0.7));
@@ -378,7 +379,7 @@ function raiseCover(m) {
 function computeFlow(m) {
   const nav = m.nav, n = nav.nodes.length, flow = new Float64Array(n).fill(Infinity);
   const sx = (m.start.x0 + m.start.x1) / 2, sz = (m.start.z0 + m.start.z1) / 2;
-  const s = nearestNode(nav, sx, 0, sz); if (!s) return flow;
+  const s = nearestNode(nav, sx, m.start.y || 0, sz); if (!s) return flow;
   const open = new Heap(), done = new Uint8Array(n); open.push(s.i, 0); flow[s.i] = 0;
   while (open.size) {
     const i = open.pop(), d = flow[i]; if (done[i]) continue; done[i] = 1;
@@ -393,7 +394,7 @@ function computeFlow(m) {
 function goalFlow(m) {
   const nav = m.nav, rev = nav.nodes.map(() => []); for (const a of nav.nodes) for (const j of a.links) rev[j].push(a.i);
   const from = (i) => { const d = new Float64Array(nav.nodes.length).fill(Infinity), open = new Heap(), done = new Uint8Array(d.length); d[i] = 0; open.push(i, 0); while (open.size) { const k = open.pop(); if (done[k]) continue; done[k] = 1; const a = nav.nodes[k]; for (const j of rev[k]) { const b = nav.nodes[j], q = d[k] + Math.hypot(a.x - b.x, a.z - b.z); if (q < d[j]) { d[j] = q; open.push(j, q); } } } return d; };
-  const reach = computeFlow(m), near = (x, z, y = 0) => nearestNode(nav, x, y, z), D = (m.finales || m.exits).map(f => from(near((f.box.x0 + f.box.x1) / 2, (f.box.z0 + f.box.z1) / 2, 0.5).i)), fork = near(m.fork.x, m.fork.z).i, far = Math.max(...D.map(d => d[fork])), at = near((m.start.x0 + m.start.x1) / 2, (m.start.z0 + m.start.z1) / 2).i;
+  const reach = computeFlow(m), near = (x, z, y = 0) => nearestNode(nav, x, y, z), D = (m.finales || m.exits).map(f => from(near((f.box.x0 + f.box.x1) / 2, (f.box.z0 + f.box.z1) / 2, (f.box.y || 0) + 0.5).i)), fork = near(m.fork.x, m.fork.z, m.fork.y || 0).i, far = Math.max(...D.map(d => d[fork])), at = near((m.start.x0 + m.start.x1) / 2, (m.start.z0 + m.start.z1) / 2, m.start.y || 0).i;
   m.goalDist = D; m.forkI = fork; const best = (i) => Math.min(...D.map(d => d[i] < d[fork] ? d[i] * far / d[fork] : d[i] - d[fork] + far)), S = best(at);
   m.side = Uint8Array.from(reach, (v, i) => v < Infinity && v - (S - best(i)) > 26 && S - best(i) < S - best(fork) ? 1 : 0);          // streets that lead nowhere this run: the ways in from the other shelters
   return reach.map((v, i) => v < Infinity ? S - best(i) : Infinity);
@@ -408,9 +409,9 @@ function finishCampaign(m) {
   m.nav = buildNav(m);
   m.flow = m.finales || m.exits ? goalFlow(m) : computeFlow(m);
   addPerches(m); { const f = new Float64Array(m.nav.nodes.length).fill(Infinity); f.set(m.flow); m.flow = f; }
-  const goal = m.end || (m.finale && { x0: m.finale.zone[0], x1: m.finale.zone[1], z0: m.finale.zone[2], z1: m.finale.zone[3] });
+  const goal = m.end || (m.finale && { x0: m.finale.zone[0], x1: m.finale.zone[1], z0: m.finale.zone[2], z1: m.finale.zone[3], y: m.finale.y || 0 });
   m.goal = goal;
-  const gn = nearestNode(m.nav, (goal.x0 + goal.x1) / 2, 0, (goal.z0 + goal.z1) / 2);
+  const gn = nearestNode(m.nav, (goal.x0 + goal.x1) / 2, goal.y || 0, (goal.z0 + goal.z1) / 2);
   m.routeLen = gn ? m.flow[gn.i] : 200;
   return m;
 }

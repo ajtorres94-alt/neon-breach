@@ -348,7 +348,7 @@ export function drawWorld(R, t, cam) {
   if (map && map.crescendos) map.crescendos.forEach((c, i) => { if (Math.hypot(c.x - cam.x, c.z - cam.z) < 50) drawPanel(R, c, 'panel', i < (st.cn || 0) ? 2 : i > (st.cn || 0) ? 0 : st.cr > 0 ? st.cr : 0, t); });
   if (map && map.crescendos) { const c = map.crescendos[st.cn || 0], on = st.cs || ''; map.crescendos.forEach((q, i) => (q.sw || []).forEach((w, k) => { if (Math.hypot(w.x - cam.x, w.z - cam.z) < 50) drawPanel(R, w, 'panel', i < (st.cn || 0) || q === c && on.includes(k + 1) ? 2 : 0, t); })); for (const q of map.crescendos) if (q.off && Math.hypot(q.off.x - cam.x, q.off.z - cam.z) < 50) drawPanel(R, q.off, 'panel', st.si ? 1 : 2, t); }
   if (map && map.finale) (map.finales || [map.finale]).forEach((f, i) => { if (Math.hypot(f.radio.x - cam.x, f.radio.z - cam.z) < 50) drawPanel(R, f.radio, 'radio', st.fn > 0 && (!map.finales || i === st.fw) ? 1 : 0, t); });
-  if (map && map.finales && st.fn === 3 && map.finales[st.fw].kind === 'heli') { const z = map.finales[st.fw].box, e = OB.lift ||= { land: true, x: (z.x0 + z.x1) / 2, z: (z.z0 + z.z1) / 2 + 1, y: 1.2, a: 0, t0: t }; drawHeli(R, e, t); } else OB.lift = null;
+  if (map && map.finales && st.fn === 3 && map.finales[st.fw].kind === 'heli') { const z = map.finales[st.fw].box, e = OB.lift ||= { land: true, x: (z.x0 + z.x1) / 2, z: (z.z0 + z.z1) / 2 + 1, y: (z.y || 0) + (z.pad ?? 1.2), a: 0, t0: t }; drawHeli(R, e, t); } else OB.lift = null;
   R.style();
 }
 /** Can any part of it be seen from the camera? Head, chest and either side. */
@@ -649,7 +649,7 @@ function ambientAudio(t) {
   if (t > (OB.roofAt || 0)) {
     OB.roofAt = t + 0.3; const up = raycast(map.boxes, [b.x, b.y + 1.5, b.z], [0, 1, 0], 14); OB.roof = !!up;
     let open = 0; for (const [x, z] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) { const h = raycast(map.boxes, [b.x, b.y + 1.5, b.z], [x, 0, z], 16); open += h ? h.t : 16; }
-    audio.setSpace(!up ? 'street' : map.id === 'underpass' || open > 26 ? 'tunnel' : 'room'); audio.setAmbience(map.id);
+    audio.setSpace(!up ? 'street' : (OB.deep = (map.deep || []).some(q => b.x > q.x0 && b.x < q.x1 && b.z > q.z0 && b.z < q.z1)) || open > 26 ? 'tunnel' : 'room'); if (!up) OB.deep = false; audio.setAmbience(OB.deep ? 'underpass' : map.id === 'underpass' ? 'blackout' : map.id);
   }
   // voices out of the crowd
   const near = []; let hx = 0, hz = 0, run = 0; for (const e of OB.ents.values()) { const d = Math.hypot(e.rx - b.x, e.rz - b.z); if (d < 34 && isCommon(e.k)) { near.push([d, e]); if (e.st === 1 || e.st === 2) { const k = 1 / (1 + d * 0.12); run += k; hx += (e.rx - b.x) / (d + 0.5) * k; hz += (e.rz - b.z) / (d + 0.5) * k; } } }
@@ -676,11 +676,11 @@ function ambientAudio(t) {
   const o = myO(), hp = s.hp + (o.tp || 0), hurt = s.team === 0 && s.alive && (o.st === ST.DOWN || hp < 30);
   let heli = 0, hp2 = 0; if (OB.heli) { const q = heliAt(OB.heli, t), dx = q[0] - b.x, dz = q[2] - b.z, d = Math.hypot(dx, dz); heli = Math.pow(clamp(1 - d / 112, 0, 1), 1.6) * (OB.roof ? 0.45 : 1); hp2 = (dx * cy - dz * sy) / (d + 12); }
   // sirens a few streets away, coming and going
-  const wind = 0.5 + 0.5 * Math.sin(t * 0.11 + 1) * Math.sin(t * 0.047), siren = ({ blackout: 0.34, harbor: 0.22, underpass: 0.12, harrow: 0.08 }[map.id] || 0) * (0.35 + 0.65 * wind) * (OB.roof && map.id !== 'underpass' ? 0.5 : 1) * (1 - 0.45 * OB.tension);
+  const wind = 0.5 + 0.5 * Math.sin(t * 0.11 + 1) * Math.sin(t * 0.047), siren = ({ blackout: 0.34, harbor: 0.22, underpass: 0.12, harrow: 0.08 }[map.id] || 0) * (0.35 + 0.65 * wind) * (OB.deep ? 0.25 : OB.roof ? 0.5 : 1) * (1 - 0.45 * OB.tension);
   audio.setBeds({ heli, heliPan: hp2, siren, sirenPan: Math.sin(t * 0.05) * 0.7, horde: clamp((run - 1.5) / 13, 0, 1), hordePan: pan, feet: clamp((run - 1) / 11, 0, 1), fire: fire * fire, firePan: fp, heart: hurt ? 0.55 + 0.45 * (1 - clamp(hp / 30, 0, 1)) : 0 });
   // now and then something a long way off
-  if (t > (OB.farAt || 0)) { if (OB.farAt && OB.tension < 0.3) audio.play(OB.roof || map.id === 'underpass' ? 'farin' : 'far', { vol: 0.22 + Math.random() * 0.2, pan: Math.random() * 1.6 - 0.8 }); OB.farAt = t + 11 + Math.random() * 22; }
-  if (map.id === 'underpass' && t > (OB.dripAt || 0)) { OB.dripAt = t + 1.5 + Math.random() * 6; audio.play('drip', { vol: 0.12 + Math.random() * 0.2, pan: Math.random() * 1.8 - 0.9 }); }
+  if (t > (OB.farAt || 0)) { if (OB.farAt && OB.tension < 0.3) audio.play(OB.roof ? 'farin' : 'far', { vol: 0.22 + Math.random() * 0.2, pan: Math.random() * 1.6 - 0.8 }); OB.farAt = t + 11 + Math.random() * 22; }
+  if (OB.deep && t > (OB.dripAt || 0)) { OB.dripAt = t + 1.5 + Math.random() * 6; audio.play('drip', { vol: 0.12 + Math.random() * 0.2, pan: Math.random() * 1.8 - 0.9 }); }
   // music intensity: horde nearby, the Brute, the finale
   const chasing = [...OB.ents.values()].filter(e => e.st === 1 || e.st === 2).length, brute = [...OB.ents.values()].some(e => e.k === 'brute') || [...s.players.values()].some(p => p.o && KIND_IDS[p.o.cl] === 'brute' && p.al);
   const want = brute ? 1 : clamp(clamp(chasing / 45, 0, 0.85) + (t - OB.hordeAt < 12 ? 0.25 : 0), 0, 1);

@@ -194,7 +194,7 @@ export function drawDyn(R, d, t) {
       R.rbox(cx, y, cz, alongX ? w * 1.04 : dd * 0.7, h / n * 0.78, alongX ? dd * 0.7 : dd * 1.04, 0, 0, [0.42 - i % 2 * 0.06, 0.3 - i % 2 * 0.04, 0.18], 0.02, 0, 1, 0, tilt);
     }
     for (const s of [-0.4, 0.4]) R.rbox(cx + (alongX ? s * w : 0), b.y0 + h / 2, cz + (alongX ? 0 : s * dd), alongX ? 0.16 : dd * 0.9, h, alongX ? dd * 0.9 : 0.16, 0, 0, [0.3, 0.2, 0.12], 0.02);
-    R.rbox(cx, 0.35, cz, alongX ? w * 0.5 : 1.2, 0.7, alongX ? 1.2 : dd * 0.5, 0.3, 0, [0.2, 0.2, 0.22], 0.15);                       // rubble / a wrecked car door at the foot
+    R.rbox(cx, b.y0 + 0.35, cz, alongX ? w * 0.5 : 1.2, 0.7, alongX ? 1.2 : dd * 0.5, 0.3, 0, [0.2, 0.2, 0.22], 0.15);                       // rubble / a wrecked car door at the foot
   } else if (d.kind === 'gate') {
     const n = Math.round(h / 0.16);
     for (let i = 0; i < n; i++) R.rbox(cx, b.y0 + (i + 0.5) * h / n, cz, alongX ? w : dd * 0.6, h / n * 0.86, alongX ? dd * 0.6 : dd, 0, 0, i % 2 ? [0.4, 0.42, 0.45] : [0.32, 0.34, 0.37], 0.01, 0, 1, 0.5);

@@ -7,15 +7,17 @@ export function post(L, l, u, v, h, r = 0.06, mat = 'metal') { const [x, z] = L.
 export function porch(L, l, u, v, w, d, posts) { L.box(l, u, v, w, d, PORCH - 0.2, PORCH, 'wood'); for (const [a, b] of posts) post(L, l, a, b, PORCH - 0.2, 0.09, 'wood'); const r = L.lrect(l, u - w / 2, u + w / 2, v - d / 2, v + d / 2); L.clips.push({ x0: r[0] - 0.35, x1: r[1] + 0.35, z0: r[2] - 0.35, z1: r[3] + 0.35, y0: PORCH - 0.2, y1: PORCH + 5 }); }
 const LW = 6.5;
 /** What a story prop fills, if it is in the way: [across its front, deep, high]. */
-const SOLID = { dinner: [1.5, 0.8, 0.76], sofa: [2, 0.85, 0.5], tv: [1.15, 0.4, 0.42], fridge: [0.7, 0.62, 1.74], shelves: [1.22, 0.4, 1.9], desk: [1.45, 0.7, 0.76], cot: [0.7, 1.9, 0.45], news: [0.48, 0.42, 1.13], radio: [0.62, 0.42, 0.64], barrier: [1.8, 0.3, 1.05] };
+const SOLID = { dinner: [1.5, 0.8, 0.76], sofa: [2, 0.85, 0.5], tv: [1.15, 0.4, 0.42], fridge: [0.7, 0.62, 1.74], shelves: [1.22, 0.4, 1.9], desk: [1.45, 0.7, 0.76], cot: [0.7, 1.9, 0.45], news: [0.48, 0.42, 1.13], radio: [0.62, 0.42, 0.64], barrier: [1.8, 0.3, 1.05],
+  stall: [3.4, 2.1, 2.9], booth: [1.6, 1.6, 2.9], bumper: [1.3, 1.85, 0.9], boatride: [1.25, 3.3, 0.95], striker: [1.1, 0.95, 2.4], popcorn: [0.95, 0.7, 1.9], speakers: [1.05, 0.85, 3.4], drums: [1.7, 1.3, 0.9], hay: [2.5, 1.1, 1.38], vending: [0.95, 0.8, 1.85], coastercar: [1.2, 2.3, 1.1],
+  acunit: [2.4, 1.4, 1.36], tank: [2.1, 2.1, 2.2], skylight: [2.4, 1.6, 0.8], hbed: [1, 2.1, 0.72], scaffold: [3.1, 1.3, 4.4] };
 /** A story prop (art/story.py) at (u, v) with its front towards (du, dv), standing at height y. Squarely placed ones that fill space are solid. */
 export function put(L, name, l, u, v, du = 0, dv = -1, y = 0, tilt = 0) {
   const [x, z] = L.pt(l, u, v), [a, b] = L.pt(l, u + du, v + dv); L.mb.deco({ k: 'scene', model: name, x, z, y, yaw: Math.atan2(a - x, b - z) + tilt }); const s = SOLID[name]; if (!s) return;
   const across = Math.abs(dv) > Math.abs(du); L.box(l, u, v, across ? s[0] : s[1], across ? s[1] : s[0], y, y + s[2], 'wood', { vis: false });
 }
-const G = (f, a, b) => f > 0 ? [a, b] : [-b, -a];
+export const G = (f, a, b) => f > 0 ? [a, b] : [-b, -a];
 /** A wall from floor y0 to y1, along or across, with gaps that are doorways 2.3 m high. */
-function wallAt(L, l, along, at, a, b, y0, y1, mat, gaps = [], t = 0.35) {
+export function wallAt(L, l, along, at, a, b, y0, y1, mat, gaps = [], t = 0.35) {
   const put1 = (p, q, lo, hi) => { if (q - p < 0.02 || hi - lo < 0.02) return; if (along) L.box(l, at, (p + q) / 2, t, q - p, lo, hi, mat); else L.box(l, (p + q) / 2, at, q - p, t, lo, hi, mat); };
   let cur = a; for (const [p, q] of [...gaps].sort((m, n) => m[0] - n[0])) { put1(cur, p, y0, y1); put1(p, q, y0 + 2.3, y1); cur = q; } put1(cur, b, y0, y1);
 }
@@ -35,7 +37,7 @@ export const MORE = {
     for (const s of [-1, 1]) {
       S2(L, l, s * 4.9, (GV[0] + GV[1]) / 2, 3.2, GV[1] - GV[0], FL); stairs(L, l, s * 4.9, 3.2, 13.8, 19, 0, FL, 'marble'); stairs(L, l, s * 4.9, 3.2, 42.4, 37.2, 0, FL, 'marble');
       wallAt(L, l, true, s * 3.24, 14.4, 19, 0, FL + 1, W, [], 0.14); wallAt(L, l, true, s * 3.24, 37.2, 41.8, 0, FL + 1, W, [], 0.14); rail(L, l, true, s * 3.35, 19, 32, FL); rail(L, l, true, s * 3.35, 34, 37.2, FL);
-      for (const v of [22, 30.6]) L.box(l, s * 3.5, v, 0.36, 0.36, 0, TOP, 'marble');
+      for (const v of [22, 30.6]) L.box(l, s * 3.34, v, 0.3, 0.3, 0, TOP, 'marble');
       L.dynBox(id + (s < 0 ? 'a' : 'b'), 'barricade', l, s * 4.9, 13.2, 3.3, 0.9, 3, 'wood');
     } L.routes.push([id + 'a', id + 'b']);
     S2(L, l, 0, 33, 6.9, 2, FL); for (const v of [32.05, 33.95]) rail(L, l, false, v, -3.3, 3.3, FL);                                             // the bridge between the galleries
