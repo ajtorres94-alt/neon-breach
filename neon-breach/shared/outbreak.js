@@ -105,7 +105,7 @@ export const DIFFICULTY = {
 };
 
 /** The police helicopter: seconds until its first pass and between passes, how high and fast it flies, how far out it comes from, and what it may drop (kind, weight). */
-export const HELI = { first: [40, 75], every: [80, 130], height: 17, speed: 15, reach: 105, fall: 1.9, drops: [['medkit', 24], ['pills', 20], ['pipe', 15], ['molotov', 14], ['bile', 9], ['rifle', 5], ['m4', 5], ['aug', 4], ['spas', 5], ['sniper', 3]] };
+export const HELI = { first: [40, 75], every: [80, 130], height: 21, speed: 15, reach: 105, fall: 1.9, drops: [['medkit', 24], ['pills', 20], ['pipe', 15], ['molotov', 14], ['bile', 9], ['rifle', 5], ['m4', 5], ['aug', 4], ['spas', 5], ['sniper', 3]] };
 
 /** Survivor names for bots (players keep their codenames). */
 export const SURVIVOR_NAMES = ['Rook', 'Dace', 'Marla', 'Juno', 'Tobin', 'Vee', 'Hollis', 'Price'];

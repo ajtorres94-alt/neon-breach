@@ -36,15 +36,19 @@ Deploy anywhere that runs Node ≥ 18 (Railway, Fly, Render…): the start comma
 - **Numbers**: about 20 infected around you in quiet stretches, 100 or more at once in a horde (up to 160-200 on Hard and Expert, never above 200). Only a few can claw one survivor at a time.
 - **Height**: infected climb to windows, fire escapes, container tops and roofs and drop on the team from there; player infected can climb the same spots.
 - **Safe-room doors**: tap Use to open or close, hold it to lock or unlock (from inside). The infected pound on a shut door: a locked one holds far longer. A chapter ends when everyone is in and the door is shut.
-- **Harrow Creek** (`shared/harrow.js`): a standalone, semi-linear mission in a rainy mill town. Each run draws one of six versions: three places to start (trailer court, rail sidings, motel) and one of two river crossings (covered bridge or weir). The ways in meet at Mill Square, the crossings meet at the sawmill, and there the team picks its way out: the helicopter on Signal Hill or the boat at the Landing. Four crescendos a run, of three kinds: hold until the gate opens, throw two switches, or run while a siren calls the horde until someone shuts it off. Alarms grow from 35% of a full horde to 75%. `getMap('harrow~k')` gives version k; `Town` in that file builds a map from a grid of cells, streets and links, for more maps like it.
-- **Length**: a chapter is a route of about 600 m through ten lanes, roughly five minutes, with two alarm gates and four rescue closets.
+- **Harrow Creek** (`shared/harrow.js`): a standalone, semi-linear mission in a rainy mill town. Each run draws one of six versions: three places to start (trailer court, rail sidings, motel) and one of two river crossings (covered bridge or weir). The ways in meet at Mill Square, the crossings meet at the sawmill, and there the team picks its way out: the helicopter on Signal Hill or the boat at the Landing. Five crescendos a run, of three kinds: hold until the gate opens, throw two switches, or run while a siren calls the horde until someone shuts it off. Alarms grow from 35% of a full horde to 75%. `getMap('harrow~k')` gives version k; `Town` in that file builds a map from a grid of cells, streets and links, for more maps like it.
+- **Length**: a chapter is a route of about 1,000 m through 17 lanes (Blackout 1,035, Underpass 1,052, Harbor 1,054, Harrow Creek 957-981 depending on the version).
+- **Places** (`shared/places.js`): flats with stairs up one side and down the other, houses, a market, an army checkpoint, a ward and an avenue. Dividers between lanes are rows of buildings; balconies, fire escapes and porches only go on a wall with a building behind it.
+- **Storytelling** (`shared/story.js`, drawn by `client/notes.js`): survivors' notes, flyers and wall paint tell what happened on each map, in route order. Look at a note from close up to read it in the HUD.
+- **Item outlines**: anything you can pick up gets an outline through its own shape within 3 m. The ammo point is a pile of loose ammunition.
+- **Player infected** choose where they spawn: the ghost flies freely through walls, the screen says whether the spot is allowed and why not (too close, seen by a survivor, inside a wall), Use jumps to the next survivor, click spawns there.
 - **HUD by difficulty** (campaign only, `HUD_CUT` in `shared/outbreak.js`): Easy shows everything; Normal drops key reminders and the weapon numbers; Hard also drops the minimap; Expert has no team list and never shows a teammate's name (the outline round their body and HELP / PINNED stay). Your own card is never in the list: your health is in the corner.
 - **Ways** (`wayCosts` in `server/fields.js`): seven ways through every street (five strips from side to side, two that wander). Every infected gets one of them and closes in from its own side; each bot has its own too, and keeps a loose formation round the player it follows. At most one of the places where the street splits has a side barricaded in a run (60% of runs).
 - **Light**: what no lamp reaches is `DARK` (0.67) of a chapter's theme, which measures as 30% darker on screen; lamps and flashlights are 10% brighter. The Weeper gets angry faster while a flashlight is on.
 - **Downs**: three on Easy, two on Normal, one on Hard, none on Expert; the next one kills. The dead come back in a rescue closet further on, and the team has to open its door.
 - **Sprint**: hold Sprint for up to 5 seconds of stamina; it refills in 8 after a short pause.
 - **Gunsmith**: eight scopes, barrels, magazines, grips, stocks and attachments per gun, each with a drawback (`shared/gunsmith.js`). Head shots shorten every weapon's time to kill.
-- **Choke points and events**: every chapter is one route snaking through ten lanes with narrow gaps, doorways, an overpass corridor and a stairwell. Each chapter has two places where the street splits, and **the Director may barricade one side of one of them**, a **crescendo** (an alarm gate / flood shutter: start it and hold out until it opens) and, in Harbor, a **finale** (radio the boat, survive the waves and two Brutes, then get everyone onto the pier).
+- **Choke points and events**: every chapter is one route snaking through 17 lanes with narrow gaps, doorways, an overpass corridor and a stairwell. Each chapter has two places where the street splits, and **the Director may barricade one side of one of them**, a **crescendo** (an alarm gate / flood shutter: start it and hold out until it opens) and, in Harbor, a **finale** (radio the boat, survive the waves and two Brutes, then get everyone onto the pier).
 
 ## How the AI Director works
 
@@ -67,7 +71,7 @@ The horde itself is cheap: every common walks downhill on one **flow field** (a 
 
 ## Controls
 
-**Mouse & keyboard**: WASD move · mouse aim · click fire · right-click aim · R reload · **E** use / pick up / hold to revive · **V** hold to use a medkit · **Q** pills · **G** throw · **F** shove · **T** flashlight · **X** laser sight (if one is fitted) · C crouch · Space jump · 1 primary, 2 pistol · hold Z for callouts · Tab scoreboard. As the infected: click to claw, right-click (or E) for your ability; as a ghost, click to spawn. Everything is rebindable in Settings.
+**Mouse & keyboard**: WASD move · mouse aim · click fire · right-click aim · R reload · **E** use / pick up / hold to revive · **V** hold to use a medkit · **Q** pills · **G** throw · **F** shove · **T** flashlight · **X** laser sight (if one is fitted) · C crouch · Space jump · 1 primary, 2 pistol · hold Z for callouts · Tab scoreboard. As the infected: click to claw, right-click (or E) for your ability; as a ghost, fly anywhere (Space up, C down), E jumps to the next survivor and click spawns where you are. Everything is rebindable in Settings.
 
 **Controller**: left stick move · right stick aim · LT aim · RT fire · A jump · B crouch · X reload · Y switch weapon · RB shove · right-stick click flashlight · LB throw · D-pad down use / revive · D-pad left medkit · D-pad right pills · D-pad up callouts.
 
@@ -81,6 +85,7 @@ server/director.js     the AI Director (intensity, pacing, spawns, bosses, items
 server/fields.js       flow fields for the horde
 server/survivorbots.js survivor bots: follow the team, shoot (pinners first), shove, free pins, revive, heal, pick up
 shared/harrow.js       Harrow Creek: grid-built town, versions, alarm kinds, two endings
+shared/places.js       buildings and set places used by the chapters; shared/story.js the notes, flyers and wall paint
 shared/campaign.js     the three chapters, authored in lane coordinates (barricades, gates, closets, item spots, lights)
 shared/outbreak.js     survivor rules, infected classes, items, director tuning, difficulty
 shared/gunsmith.js     gun parts and what they change; shared/maps.js map assembly, flow distance; shared/nav.js navigation (links tagged by the dynamic boxes that block them)
@@ -91,12 +96,13 @@ client/audio.js        recorded sounds, wall muffling, echo by place, ambience, 
 client/kits.js         where each gunsmith part sits on each gun
 client/post.js         ambient shadows, bloom, anti-aliasing, upscaling
 client/usables.js      draws oil drums, extinguishers and tables; police car lights and smoke
+client/notes.js        notes, flyers and paint on the walls
 client/heli.js         the helicopter's flight, searchlight and drawing
 client/gorescape.js    where the bodies, blood streaks and handprints of each map go
 client/citysky.js      the burning city over Blackout: skyline, fires, smoke, police lights and helicopter, all in one shader (`theme.city`)
 client/infected.js     corpses, items, barricades/gates/doors, panels, claws; client/avatar.js draws the infected bodies
 test/                  validate-campaign, sim-outbreak (four bots vs the Director on every chapter; OB_SEED=n replays a run),
-                       versus (node test/versus.js <seed>), horde (hordes, variants, doors, climbing, sprint, parts), standing-on-props, plus the engine tests
+                       versus (node test/versus.js <seed>), horde (hordes, variants, doors, climbing, sprint, parts), standing-on-props, ghost (free spawn), plus the engine tests
 ```
 
 The original arena modes and maps (deathmatch, CTF, …) are still in the code (`ARENA_IDS`, hidden modes) and their tests still run, but they are no longer offered in the menus.
@@ -116,13 +122,15 @@ Close-up triangle counts, against roughly 5,000 for a Left 4 Dead 2 common infec
 - `art/guns.py`: all 15 guns (about 24k triangles held, 5k and 1.3k further away), with the slide or bolt, forend and magazine as separate parts. `client/gunmodels.js` loads one file per gun when it is first needed; reloads carry the gun's real magazine, and aiming lines up the modelled sights.
 - `art/hands.py`: the MakeHuman hand with its finger joints solved (least squares) so the fingers rest on whatever is held, under a sculpted half-finger glove. Poses: pistol grip, handguard, and the supporting hand on a pistol. Rebuilding needs `scipy`.
 - `art/bigprops.py`: containers, bus, box truck, subway car, dumpster, generator, boat. `block(..., model)` in `shared/campaign.js` picks one; it is scaled onto the collision box and repeated or stacked when the box is longer or taller (`SET_PIECES` holds the natural sizes).
+- `art/heli.py`: the rescue helicopter (about 36k triangles, our own design; main rotor and tail fan are separate parts).
+- `art/story.py`: suitcases, beds, cots, body bags, dining tables, shelves, the ammo pile and other things people left.
 - `art/props.py`: barrels, lamps, bags, cones, tyres, pallets, cartons and other clutter.
 - `art/materials.py`: 13 tiling surfaces with relief and wetness (`.c` colour, `.d` slope + gloss). High uses 2048 px, Medium 1024 px, Low keeps the light procedural ones.
 - `art/gear.py`: the survivors' living skin, camouflage and kit (vest, pouches, pack, helmet, hats, suit). `SURVIVORS` in `art/specs.py` matches `OPERATORS` in `client/settings.js` by name (`op_<name>`). Their hands are left off: `client/hands.js` draws them gripping whichever gun is held, and the arms reach for those wrists.
 - `art/car.py`: the sedan, vertex-coloured, sized to the existing collision boxes.
 - `client/models.js`: loads them, works out the skeleton from the server state (run, claw, stagger, pounce, pin, weep, wind-up, dead) and draws each infected in one call with the world's lighting. If a file is missing the old procedural bodies are used.
 
-Rebuild: `pip install bpy numpy pillow` (Python 3.13), clone `makehumancommunity/mpfb2`, then `MPFB_DATA=<clone>/src/mpfb/data ART_TMP=/tmp python3 art/infected.py [name ...]` `python3 art/car.py`, `art/props.py`, `art/bigprops.py`, `art/guns.py [name ...]`, `art/hands.py` and `art/materials.py [name ...]`. `node test/models.js` checks the results.
+Rebuild: `pip install bpy numpy pillow` (Python 3.13), clone `makehumancommunity/mpfb2`, then `MPFB_DATA=<clone>/src/mpfb/data ART_TMP=/tmp python3 art/infected.py [name ...]` `python3 art/car.py`, `art/props.py`, `art/bigprops.py`, `art/guns.py [name ...]`, `art/hands.py`, `art/heli.py`, `art/story.py` and `art/materials.py [name ...]`. `node test/models.js` checks the results.
 
 Credits: the base body and morphs are MakeHuman / MPFB assets, released under CC0 (public domain).
 

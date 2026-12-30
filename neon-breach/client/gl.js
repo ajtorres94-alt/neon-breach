@@ -11,6 +11,7 @@ import { createPost } from './post.js';
 import { createModels } from './models.js';
 import * as G from './geom.js';
 import { buildMapMesh, setCar, setProps } from './mapmesh.js';
+import { noteAtlas, noteMesh } from './notes.js';
 
 // ------------------------------------------------------------------ tiny matrix helpers (column-major)
 export const M4 = {
@@ -61,12 +62,12 @@ const SPEC = { carpaint: 0.5, carglass: 1.3, metal: 0.55, rust: 0.18, marble: 0.
 const MICRO = { carpaint: 0, carglass: 0, rock: 0.7, hedge: 0.6, leaf: 0.6, wood: 0.55, grass: 0.4, dirt: 0.55, sand: 0.45, stone: 0.4, brick: 0.35, concrete: 0.4, marble: 0.2, wall: 0.3, metal: 0.25, rust: 0.4, crate: 0.3, floor: 0.2, asphalt: 0.5, plain: 0.3, hay: 0.5 };
 
 const VS = `
-attribute vec3 aPos; attribute vec3 aNor; attribute vec3 aCol; attribute vec2 aUV;
+attribute vec3 aPos; attribute vec3 aNor; attribute vec3 aCol; attribute vec2 aUV; uniform float uColK;
 uniform mat4 uVP; uniform mat4 uModel; uniform mat3 uRot; uniform vec3 uInvS; uniform mat4 uLightVP; uniform float uUVMul; uniform float uOutline; uniform vec3 uCam;
 varying vec3 vWorld; varying vec3 vNor; varying vec3 vCol; varying vec2 vUV; varying vec4 vLP; varying vec3 vObj;
 void main(){
   vObj = aPos; vec4 w = uModel * vec4(aPos,1.0);
-  vWorld = w.xyz; vNor = uRot * (aNor * uInvS); vCol = aCol; vUV = aUV * uUVMul; vLP = uLightVP * w;
+  vWorld = w.xyz; vNor = uRot * (aNor * uInvS); vCol = aCol * uColK; vUV = aUV * uUVMul; vLP = uLightVP * w;
   if (uOutline > 0.0) { float dd = length(w.xyz - uCam); w.xyz += normalize(vNor) * uOutline * (1.0 + dd * 0.045); }
   gl_Position = uVP * w;
 }`;
@@ -78,7 +79,7 @@ precision highp float;
 precision mediump float;
 #endif
 varying vec3 vWorld; varying vec3 vNor; varying vec3 vCol; varying vec2 vUV; varying vec4 vLP;
-uniform sampler2D uTex; uniform sampler2D uShadow;
+uniform sampler2D uTex; uniform float uCut; uniform sampler2D uShadow;
 uniform vec3 uTint; uniform float uUseTint; uniform float uEmit; uniform float uAlpha; uniform float uSpec;
 uniform vec3 uSun; uniform vec3 uSunCol; uniform vec3 uSky; uniform vec3 uGnd;
 uniform vec3 uFog; uniform vec2 uFogRange; uniform vec3 uCam; uniform float uFogOn; uniform float uMist; uniform float uTime2;
@@ -127,6 +128,7 @@ void main(){
     gl_FragColor = vec4(oc, 1.0); return;
   }
   vec3 n = normalize(vNor);
+  if (uCut > 0.5 && texture2D(uTex, vUV).a < 0.45) discard;                           // paper and paint on the walls
   vec3 base = texture2D(uTex, vUV).rgb * mix(vCol, uTint, uUseTint);
   float glossy = uSpec;
   if (uDetOn > 0.0) {                                   // baked relief (client/textures/*.d.webp): slope along the texture axes, and how wet or polished the spot is
@@ -437,8 +439,17 @@ export function createRenderer(canvas, opts = {}) {
   const model = M4.ident(), rot = new Float32Array(9), tmpR = new Float32Array(9);
   const IDENT = M4.ident(), IDENT3 = new Float32Array([1, 0, 0, 0, 1, 0, 0, 0, 1]);
 
+  /** The map's own vertices are packed into 32 bytes instead of 44: normals as bytes, colours as 16-bit numbers up to COLK. */
+  const PACK = 32, COLK = 4; let colK = -1; const setColK = (v) => { if (v !== colK) { gl.uniform1f(U.uColK, v); colK = v; } };
+  function pack(f) {
+    const n = f.length / G.STRIDE, out = new ArrayBuffer(n * PACK), F = new Float32Array(out), B = new Int8Array(out), H = new Uint16Array(out), c = (v) => Math.max(0, Math.min(65535, Math.round(v / COLK * 65535)));
+    for (let i = 0; i < n; i++) { const a = i * G.STRIDE, w = i * 8, b = i * PACK; F[w] = f[a]; F[w + 1] = f[a + 1]; F[w + 2] = f[a + 2]; for (let k = 0; k < 3; k++) { B[b + 12 + k] = Math.round(f[a + 3 + k] * 127); H[b / 2 + 8 + k] = c(f[a + 6 + k]); } F[w + 6] = f[a + 9]; F[w + 7] = f[a + 10]; }
+    return out;
+  }
   function bindMesh(m) {
     gl.bindBuffer(gl.ARRAY_BUFFER, m.buf);
+    if (m.pk) { setColK(COLK); [[3, gl.FLOAT, false, 0], [3, gl.BYTE, true, 12], [3, gl.UNSIGNED_SHORT, true, 16], [2, gl.FLOAT, false, 24]].forEach(([n, ty, nm, at], i) => { gl.enableVertexAttribArray(i); gl.vertexAttribPointer(i, n, ty, nm, PACK, at); }); return; }
+    setColK(1);
     gl.enableVertexAttribArray(0); gl.vertexAttribPointer(0, 3, gl.FLOAT, false, STRIDE_B, 0);
     gl.enableVertexAttribArray(1); gl.vertexAttribPointer(1, 3, gl.FLOAT, false, STRIDE_B, 12);
     gl.enableVertexAttribArray(2); gl.vertexAttribPointer(2, 3, gl.FLOAT, false, STRIDE_B, 24);
@@ -479,10 +490,10 @@ export function createRenderer(canvas, opts = {}) {
     for (const [mat, arr] of Object.entries(groups)) {
       if (!arr.length) continue;
       const { data, parts } = chunk(arr, map);
-      const buf = gl.createBuffer(); gl.bindBuffer(gl.ARRAY_BUFFER, buf); gl.bufferData(gl.ARRAY_BUFFER, data, gl.STATIC_DRAW);
-      wantHi(mat === 'ceil' ? 'concrete' : mat); state.groups.push({ mat, tex: mat === 'ceil' ? 'concrete' : mat, noShadow: mat === 'ceil', buf, parts, count: arr.length / G.STRIDE, emit: mat === 'glow' ? 1 : 0 });
+      const buf = gl.createBuffer(); gl.bindBuffer(gl.ARRAY_BUFFER, buf); gl.bufferData(gl.ARRAY_BUFFER, pack(data), gl.STATIC_DRAW);
+      wantHi(mat === 'ceil' ? 'concrete' : mat); state.groups.push({ mat, tex: mat === 'ceil' ? 'concrete' : mat, noShadow: mat === 'ceil', buf, pk: true, parts, count: arr.length / G.STRIDE, emit: mat === 'glow' ? 1 : 0 });
     }
-    setStains(map);
+    setStains(map); setNotes(map);
     state.theme = map.theme;
     state.maxY = Math.max(maxY, 9) + 3; state.shAt = null; if (shadowOk) moveShadow(0, 0);
   }
@@ -495,6 +506,15 @@ export function createRenderer(canvas, opts = {}) {
     const data = new Float32Array(arr.length); for (let i = 0; i < n; i++) { const c = cells.get(id[i]), o = i * T; data.set(arr.subarray(o, o + T), c.w++ * T); for (let v = 0; v < 3; v++) { const q = o + v * G.STRIDE; c.x0 = Math.min(c.x0, arr[q]); c.x1 = Math.max(c.x1, arr[q]); c.y0 = Math.min(c.y0, arr[q + 1]); c.y1 = Math.max(c.y1, arr[q + 1]); c.z0 = Math.min(c.z0, arr[q + 2]); c.z1 = Math.max(c.z1, arr[q + 2]); } }
     return { data, parts };
   }
+  /** What is written on the walls (client/notes.js). */
+  let notes = null;
+  function setNotes(map) {
+    if (notes) { gl.deleteBuffer(notes.buf); notes = null; } if (!(map.notes && map.notes.length)) return; const f = noteMesh(map), cv = noteAtlas(map.id); if (!cv) return;
+    const buf = gl.createBuffer(); gl.bindBuffer(gl.ARRAY_BUFFER, buf); gl.bufferData(gl.ARRAY_BUFFER, f, gl.STATIC_DRAW); if (tex.notes) gl.deleteTexture(tex.notes); const t = gl.createTexture(); gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, t); gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, cv); gl.generateMipmap(gl.TEXTURE_2D);
+    for (const [a, b] of [[gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE], [gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE], [gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR], [gl.TEXTURE_MAG_FILTER, gl.LINEAR]]) gl.texParameteri(gl.TEXTURE_2D, a, b); if (aniso) gl.texParameterf(gl.TEXTURE_2D, aniso.TEXTURE_MAX_ANISOTROPY_EXT, Math.min(8, gl.getParameter(aniso.MAX_TEXTURE_MAX_ANISOTROPY_EXT)));
+    tex.notes = t; state.curTex = ''; notes = { buf, count: f.length / G.STRIDE };
+  }
+  function drawNotes() { if (!notes) return; setTex('notes'); gl.uniform1f(U.uCut, 1); gl.enable(gl.POLYGON_OFFSET_FILL); gl.polygonOffset(-1, -2); bindMesh(notes); gl.drawArrays(gl.TRIANGLES, 0, notes.count); state.tris += notes.count / 3; gl.disable(gl.POLYGON_OFFSET_FILL); gl.uniform1f(U.uCut, 0); boundMesh = null; }
   /** The blood on the map: one buffer, cut into the same blocks as everything else. */
   let stains = null, stainP = null;
   function setStains(map) {
@@ -539,7 +559,7 @@ export function createRenderer(canvas, opts = {}) {
     for (const g of state.groups) {
       if (g.noShadow) continue;
       gl.bindBuffer(gl.ARRAY_BUFFER, g.buf);
-      gl.enableVertexAttribArray(0); gl.vertexAttribPointer(0, 3, gl.FLOAT, false, STRIDE_B, 0);
+      gl.enableVertexAttribArray(0); gl.vertexAttribPointer(0, 3, gl.FLOAT, false, g.pk ? PACK : STRIDE_B, 0);
       gl.disableVertexAttribArray(1); gl.disableVertexAttribArray(2); gl.disableVertexAttribArray(3);
       const b = state.shBox; drawParts(g, (c) => c.x1 > b.x0 - 14 && c.x0 < b.x1 + 14 && c.z1 > b.z0 - 14 && c.z0 < b.z1 + 14);
     }
@@ -582,7 +602,7 @@ export function createRenderer(canvas, opts = {}) {
 
   // ---- Blender characters: same lighting, their own skinned program (client/models.js)
   let commonRev = 0; const modelRev = new Map();
-  const models = createModels({ gl, ready() { state.onModels && state.onModels(); }, setScenery(car, props, index, big, bigIndex, scene, sceneIndex) { setCar(car); setProps(props, index); setProps(big, bigIndex); setProps(scene, sceneIndex); const m = state.mapRef; if (m) { state.mapRef = null; setMap(m); boundMesh = null; state.curTex = ''; } }, program: (...a) => program(gl, ...a), FS, SH_FS, state, dirty() { boundMesh = null; state.curTex = ''; },
+  const models = createModels({ gl, ready() { state.onModels && state.onModels(); }, setScenery(car, props, index, big, bigIndex, scene, sceneIndex, ...more) { setCar(car); for (let i = 0; i < more.length; i += 2) setProps(more[i], more[i + 1]); setProps(props, index); setProps(big, bigIndex); setProps(scene, sceneIndex); const m = state.mapRef; if (m) { state.mapRef = null; setMap(m); boundMesh = null; state.curTex = ''; } }, program: (...a) => program(gl, ...a), FS, SH_FS, state, dirty() { boundMesh = null; state.curTex = ''; },
     common(MU) {
       if (modelRev.get(MU) === commonRev) return; modelRev.set(MU, commonRev); common(MU, state.dim); gl.uniform1f(MU.uMicro, 0); gl.uniform1f(MU.uOutlineOn, 0); gl.uniform1f(MU.uEmit, 0); gl.uniform1f(MU.uRim, 0.22);
       gl.uniform4fv(MU['uLP[0]'], LP); gl.uniform3fv(MU['uLC[0]'], LC); gl.uniform4fv(MU['uLD[0]'], LD);
@@ -609,10 +629,10 @@ export function createRenderer(canvas, opts = {}) {
     gl.useProgram(main.p); bindDyn();
   }
   /** Finish the frame: bloom, edge smoothing, upscale and sharpen onto the canvas, then the outlines of teammates on top. lines: [{ tag, col: [r,g,b], a }] */
-  let maskT = null, maskF = null, maskW = 0, maskH = 0, edgeP = null;
+  let flatP = null, maskT = null, maskF = null, maskW = 0, maskH = 0, edgeP = null;
   function end(lines = []) {
     if (post) { post.end(canvas.width, canvas.height, state.fx); gl.useProgram(main.p); }
-    if (lines.length) outlines(lines);
+    if (lines.length || markList.length) outlines(lines); markList.length = 0; marks = null;
   }
   /** Each teammate's own shape is drawn flat into a small picture; whatever lies just outside it is the outline. */
   function outlines(lines) {
@@ -624,6 +644,10 @@ void main(){ vec4 c = texture2D(uM, v), m = vec4(0.0); for (int i = 0; i < 12; i
     if (maskW !== w || maskH !== h) { maskW = w; maskH = h; gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, w, h, 0, gl.RGBA, gl.UNSIGNED_BYTE, null); for (const [a, b] of [[gl.TEXTURE_MIN_FILTER, gl.LINEAR], [gl.TEXTURE_MAG_FILTER, gl.LINEAR], [gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE], [gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE]]) gl.texParameteri(gl.TEXTURE_2D, a, b); gl.bindFramebuffer(gl.FRAMEBUFFER, maskF); gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, maskT, 0); }
     gl.bindTexture(gl.TEXTURE_2D, null); gl.bindFramebuffer(gl.FRAMEBUFFER, maskF); gl.viewport(0, 0, w, h); gl.clearColor(0, 0, 0, 0); gl.clear(gl.COLOR_BUFFER_BIT); gl.disable(gl.DEPTH_TEST); gl.disable(gl.CULL_FACE); gl.disable(gl.BLEND);
     models.flat(lines, state.vp);
+    if (markList.length) {
+      flatP ||= program(gl, 'attribute vec3 aPos; uniform mat4 uVP, uM; void main(){ gl_Position = uVP * uM * vec4(aPos, 1.0); }', 'precision mediump float; uniform vec4 uC; void main(){ gl_FragColor = uC; }', ['aPos']); gl.useProgram(flatP.p); gl.uniformMatrix4fv(flatP.u.uVP, false, state.vp); for (let i = 1; i < 4; i++) gl.disableVertexAttribArray(i); gl.enableVertexAttribArray(0);
+      for (const [m, M, [c, a]] of markList) { gl.bindBuffer(gl.ARRAY_BUFFER, m.buf); gl.vertexAttribPointer(0, 3, gl.FLOAT, false, STRIDE_B, 0); gl.uniformMatrix4fv(flatP.u.uM, false, M); gl.uniform4f(flatP.u.uC, c[0] * a, c[1] * a, c[2] * a, a); gl.drawArrays(gl.TRIANGLES, 0, m.count); }
+    }
     gl.bindFramebuffer(gl.FRAMEBUFFER, null); gl.viewport(0, 0, canvas.width, canvas.height); gl.enable(gl.BLEND); gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA); gl.useProgram(edgeP.p); gl.activeTexture(gl.TEXTURE4); gl.bindTexture(gl.TEXTURE_2D, maskT); gl.uniform1i(edgeP.u.uM, 4); gl.uniform2f(edgeP.u.uPx, 1 / w, 1 / h);
     for (let i = 1; i < 4; i++) gl.disableVertexAttribArray(i); gl.bindBuffer(gl.ARRAY_BUFFER, skyBuf); gl.enableVertexAttribArray(0); gl.vertexAttribPointer(0, 2, gl.FLOAT, false, 0, 0); gl.drawArrays(gl.TRIANGLES, 0, 3);
     gl.disable(gl.BLEND); gl.enable(gl.DEPTH_TEST); gl.enable(gl.CULL_FACE); gl.activeTexture(gl.TEXTURE0); gl.useProgram(main.p); boundMesh = null; state.curTex = '';
@@ -681,7 +705,7 @@ void main(){ vec4 c = texture2D(uM, v), m = vec4(0.0); for (int i = 0; i < 12; i
       gl.uniform1f(U.uDetOn, det); gl.uniform1f(U.uEmit, g.emit); gl.uniform1f(U.uMicro, g.emit ? 0 : det ? 0.06 : (MICRO[g.mat] ?? 0.2)); gl.uniform1f(U.uSpec, g.emit ? 0 : det ? 0.5 : (SPEC[g.mat] ?? 0));
       bindMesh(g); drawParts(g, see);
     }
-    gl.uniform1f(U.uDetOn, 0); gl.uniform1f(U.uMicro, 0); gl.uniform1f(U.uSpec, 0); gl.uniform1f(U.uEmit, 0); resetUC();
+    gl.uniform1f(U.uDetOn, 0); gl.uniform1f(U.uMicro, 0); gl.uniform1f(U.uSpec, 0); gl.uniform1f(U.uEmit, 0); drawNotes(); resetUC();
     setTex('plain'); boundMesh = null;
     drawStains(see); drawSky(cam, aspect, dim);
   }
@@ -695,7 +719,10 @@ void main(){ vec4 c = texture2D(uM, v), m = vec4(0.0); for (int i = 0; i < 12; i
     gl.uniformMatrix4fv(U.uModel, false, model); gl.uniformMatrix3fv(U.uRot, false, R);
     gl.uniform3f(U.uInvS, 1 / sx, 1 / sy, 1 / sz);
   }
-  let boundMesh = null;
+  let boundMesh = null, marks = null; const markList = [];
+  /** Everything drawn until mark(null) also gets an outline in this colour (see outlines). */
+  function mark(col, a = 1) { marks = col ? [col, a] : null; }
+  const noteMark = (m) => { if (markList.length < 420) markList.push([m, Float32Array.from(model), marks]); };
   // per-draw uniform state is cached so unchanged values cost no GL calls (a soldier is ~150 draws)
   const uc = { tint: false, emit: -1, alpha: -1, flash: -1, spec: -1, r: -1, g: -1, b: -1, sx: 0, sy: 0, sz: 0, outW: -1 };
   const resetUC = () => { uc.tint = false; uc.emit = uc.alpha = uc.flash = uc.spec = uc.r = uc.g = uc.b = uc.sx = uc.sy = uc.sz = uc.outW = -1; };
@@ -708,7 +735,7 @@ void main(){ vec4 c = texture2D(uM, v), m = vec4(0.0); for (int i = 0; i < 12; i
     if (alpha !== uc.alpha) { gl.uniform1f(U.uAlpha, alpha); uc.alpha = alpha; }
     if (flash !== uc.flash) { gl.uniform1f(U.uFlash, flash); uc.flash = flash; }
     if (spec !== uc.spec) { gl.uniform1f(U.uSpec, spec); uc.spec = spec; }
-    gl.drawArrays(gl.TRIANGLES, 0, m.count); state.tris += m.count / 3;
+    gl.drawArrays(gl.TRIANGLES, 0, m.count); state.tris += m.count / 3; if (marks) noteMark(m);
     if (state.outlineW > 0 && alpha > 0.99 && emit < 0.6 && !state.inVM) {          // inverted-hull outline
       gl.cullFace(gl.FRONT); gl.uniform1f(U.uOutlineOn, 1); gl.uniform1f(U.uOutline, state.outlineW);
       gl.drawArrays(gl.TRIANGLES, 0, m.count);
@@ -720,7 +747,7 @@ void main(){ vec4 c = texture2D(uM, v), m = vec4(0.0); for (int i = 0; i < 12; i
     if (boundMesh !== m) { bindMesh(m); boundMesh = m; }
     setModel(x, y, z, Rm || IDENT3, sc, sc, sc);
     gl.uniform1f(U.uUseTint, 0); gl.uniform1f(U.uEmit, emit); gl.uniform1f(U.uAlpha, 1); gl.uniform1f(U.uFlash, 0); gl.uniform1f(U.uSpec, spec);
-    gl.drawArrays(gl.TRIANGLES, 0, m.count); state.tris += m.count / 3;
+    gl.drawArrays(gl.TRIANGLES, 0, m.count); state.tris += m.count / 3; if (marks) noteMark(m);
     gl.uniform1f(U.uUseTint, 1); uc.tint = true; uc.emit = emit; uc.alpha = 1; uc.flash = 0; uc.spec = spec;
   }
   /** Set the dynamic-object look: outline width (metres, 0 = off) and rim-light strength. */
@@ -843,7 +870,7 @@ void main(){ vec4 c = texture2D(uM, v), m = vec4(0.0); for (int i = 0; i < 12; i
   }
 
   return { gl, setMap, resize, begin, occlude, end, flushCrowd, get post() { return post && post.info; }, character, survivorModel, survivor, models, onModels(f) { state.onModels = f; }, box, rbox, boxRot, limb, tube, sphere, blob, flame, card, haze, viewBasis, texture, rotate, drawMesh, meshes, rboxMesh, capsuleMesh,
-    transparent, lines, style, loftMesh, drawBaked, setLights, span, beginViewmodel, endViewmodel, project, state, shadowOk, uploadTextures };
+    transparent, lines, style, mark, loftMesh, drawBaked, setLights, span, beginViewmodel, endViewmodel, project, state, shadowOk, uploadTextures };
 }
 
 const norm3 = (v) => { const l = Math.hypot(v[0], v[1], v[2]) || 1; return [v[0] / l, v[1] / l, v[2] / l]; };

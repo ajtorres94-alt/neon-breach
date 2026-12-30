@@ -203,7 +203,7 @@ export class Outbreak {
     if (p.ghost) return true;
     return p.alive && !p.pinV && !p.charge;
   }
-  speedCap(p) { if (p.team === 1) return p.ghost ? 14 : p.pounceUntil > this.now ? 22 : (INF[p.cls] ? INF[p.cls].speed * 1.6 : 12); return SURV.run * (p.stam > 0 ? SURV.sprint : 1) * 1.6; }
+  speedCap(p) { if (p.team === 1) return p.ghost ? 30 : p.pounceUntil > this.now ? 22 : (INF[p.cls] ? INF[p.cls].speed * 1.6 : 12); return SURV.run * (p.stam > 0 ? SURV.sprint : 1) * 1.6; }
   /** Stamina is counted here too, from what the client says and how fast it really moves. */
   sprint(p, on, speed, dt) {
     if (p.team !== 0) return;
@@ -521,6 +521,19 @@ export class Outbreak {
         if (Math.hypot(e.x - ox, e.z - oz) < 0.25 * dt) { e.stuckT = (e.stuckT || 0) + dt; } else e.stuckT = 0;
         const door = this.doorAt(e); if (door) { e.stuckT = 0; this.poundDoor(door, dt, e); if (t > e.atkAt) { e.atkAt = t + 0.9; this.room.emit({ e: 'claw', i: e.id }); } }
         if (e.stuckT > 0.15) { const tb = this.use.blocking(e); if (tb) { e.stuckT = 0.16; this.use.pound(tb, dt * (e.k === 'brute' ? 20 : e.k === 'vanguard' || e.k === 'rammer' ? 6 : e.k === 'common' ? 1 : 2)); if (t > e.atkAt) { e.atkAt = t + 0.9; this.room.emit({ e: 'claw', i: e.id }); } } }
+        if (e.k !== 'common' && t > (e.progAt || 0)) {                                   // jittering in a door frame counts as stuck too: aim for the middle of the way, and if that does not help, step on to it
+          const same = e.progAt && Math.hypot(e.x - e.px, e.z - e.pz) < 0.8 && this.survivorsUp().every(q => Math.hypot(q.x - e.x, q.z - e.z) > 3) && !this.doorAt(e) && !this.use.blocking(e); e.noProg = same ? (e.noProg || 0) + 1 : 0; e.px = e.x; e.pz = e.z; e.progAt = t + 2;
+          if (e.noProg) { e.jx = e.jz = 0; e.roundAt = t + 4; if (e.noProg > 1 && e.next >= 0) { const n = this.map.nav.nodes[e.next]; if (Math.hypot(n.x - e.x, n.z - e.z) < 3) { e.x = n.x; e.y = n.y; e.z = n.z; e.node = e.next; e.next = -1; } } }
+        }
+        if (e.stuckT > 1.2 && e.next < 0) {                                                 // at the end of its path and wedged: on to whichever neighbour is nearer, or scramble up beside them
+          const up = this.survivorsUp(), near = (x, z) => Math.min(...up.map(q => Math.hypot(q.x - x, q.z - z))), here = up.length ? near(e.x, e.z) : 0, c = this.map.nav.nodes[e.node];
+          if (here > 1.1 && here < 6 && c) {
+            const shut = i => c.lb && c.lb[i] && this.walls.has(c.lb[i]), own = c.links.length && c.links.every(i => shut(i) && String(c.lb[i])[0] === 'o');       // hemmed in by nothing but loose objects: step out between them
+            const n = c.links.map(i => this.map.nav.nodes[i]).filter(q => !(q.dyn && this.walls.has(q.dyn)) && (own || !shut(q.i))).sort((p, q) => near(p.x, p.z) - near(q.x, q.z))[0];
+            if (n && near(n.x, n.z) < here - 0.4) { e.x = n.x; e.y = n.y; e.z = n.z; e.node = n.i; e.stuckT = 0; }
+            else { const v = up.find(q => Math.hypot(q.x - e.x, q.z - e.z) === here); if (v && here < 3.4 && Math.abs(v.y - e.y) < 1.8 && this.los(e, 1.2, v, 1.2)) { const k = 0.8 / here, x = v.x + (e.x - v.x) * k, z = v.z + (e.z - v.z) * k, y = floorAt(this.map.boxes, x, z, v.y + 0.4); if (y > e.y - 1 && !hitBox(this.map.boxes, x, y + 0.56, z, 0.25, 0.8)) { e.x = x; e.y = y; e.z = z; e.stuckT = 0; } } }
+          }
+        }
         if (e.stuckT > 1.2 && e.next >= 0) { const n = this.map.nav.nodes[e.next]; if (n && Math.hypot(n.x - e.x, n.z - e.z) < 3) { e.x = n.x; e.z = n.z; e.y = n.y; e.node = e.next; e.next = -1; } e.stuckT = 0; }
       }
       if (e.burnUntil > t && t >= (e.burnAt || 0)) { e.burnAt = t + 0.5; this.damageEnt(e, e.k === 'common' ? 9 : 14, this.room.players.get(e.burnBy) || null, 'fire'); if (e.dead) continue; }      // incendiary rounds
@@ -942,7 +955,7 @@ export class Outbreak {
 
   /** Use key: revive, pick up, open a closet, start a crescendo / the finale. h = held (1) or released (0). */
   onUse(p, h) {
-    if (p.team === 1) { if (h && p.body && p.alive && this.now >= p.respawnAt) this.leaveBody(p); return; }
+    if (p.team === 1) { if (h && p.ghost) { this.hopGhost(p); return; } if (h && p.body && p.alive && this.now >= p.respawnAt) this.leaveBody(p); return; }
     if (!h) { if (p.use && (p.use.kind === 'revive')) this.endUse(p, false); if (p.doorHold) { const d = p.doorHold.d; p.doorHold = null; if (d.locked) this.room.emit({ e: 'doorno', why: 'LOCKED' }, p.id); else if (this.shut(d)) this.openDoor(d, p); else this.closeDoor(d, p); } return; }
     if (!p.alive || p.down || p.pinBy || p.team !== 0) return;
     const t = this.now;
@@ -1074,9 +1087,8 @@ export class Outbreak {
     const free = SPECIALS.filter(c => !taken.has(c));
     p.cls = free.length ? free[(Math.random() * free.length) | 0] : SPECIALS[(Math.random() * SPECIALS.length) | 0];
     p.ghost = true; p.alive = false; p.hp = 0;
-    // start the ghost near the team, out of sight
-    const n = this.director.spawnAnywhere('any', { min: 18, max: 45 }) || nearestNode(this.map.nav, p.x, p.y, p.z);
-    if (n) { p.x = n.x; p.y = n.y; p.z = n.z; }
+    // start the ghost near the team, out of sight; from there it flies where it likes and picks its own spot
+    const n = this.director.spawnAnywhere('any', { min: 18, max: 45 }) || this.farNode(); if (n) { p.x = n.x; p.y = n.y; p.z = n.z; } p.hop = 0; p.spotAt = 0;
     this.room.send(p, { t: 'ghost', cls: p.cls, x: p.x, y: p.y, z: p.z });
   }
   /** While a Versus player waits for their next special they steer one of the horde: the common closest to the action, or a new one out of sight. */
@@ -1095,12 +1107,25 @@ export class Outbreak {
     if (n) { const e = this.spawnInfected('common', n); Object.assign(e, { x: p.x, y: p.y, z: p.z, yaw: p.yaw, hp: p.hp }); }
     p.body = false; this.makeGhost(p);
   }
+  /** Before the team has set off there is no field to go by: somewhere a little way up the route. */
+  farNode() { const m = this.map, c = m.nav.nodes.filter(n => !n.dyn && !n.perch && m.flow[n.i] > 22 && m.flow[n.i] < 46); return c[(Math.random() * c.length) | 0] || null; }
+  /** Ghosts skip from one survivor to the next: behind them, a few metres up, looking their way. */
+  hopGhost(p) {
+    if (!p.ghost) return; const up = this.survivors().filter(q => q.alive && !q.dead); if (!up.length) return; const v = up[(p.hop = (p.hop || 0) + 1) % up.length], dx = Math.sin(v.yaw || 0), dz = Math.cos(v.yaw || 0), hx = this.map.hx - 1, hz = this.map.hz - 1;
+    p.x = Math.max(-hx, Math.min(hx, v.x + dx * 6)); p.z = Math.max(-hz, Math.min(hz, v.z + dz * 6)); p.y = v.y + 2.4; p.yaw = v.yaw || 0; p.spotAt = 0; this.room.send(p, { t: 'ghost', cls: p.cls, x: r2(p.x), y: r2(p.y), z: r2(p.z), a: r2(p.yaw), hop: v.name });
+  }
+  /** The spot a ghost would step out on: the floor under it, if someone can stand there and walk to the team. */
+  groundFor(p) { const y = floorAt(this.map.boxes, p.x, p.z, p.y + 0.6), n = this.node(p.x, y, p.z); if (y < -0.5 || !n || Math.hypot(n.x - p.x, n.z - p.z) > 2 || Math.abs(n.y - y) > 1 || !isFinite(this.base.flow[n.perch ? n.base : n.i])) return null; if (!hitBox(this.map.boxes, p.x, y + 0.05, p.z, 0.36, 1.5)) return { x: p.x, y, z: p.z }; return Math.hypot(n.x - p.x, n.z - p.z) < 0.9 && !hitBox(this.map.boxes, p.x, y + 0.6, p.z, 0.05, 0.6) ? { x: n.x, y: n.y, z: n.z } : null; }
+  /** Why a ghost can't spawn where it is; '' when it can. */
+  whyNot(p) {
+    if (!this.director.started) return 'The survivors have not left the safe room'; const g = this.groundFor(p); if (!g) return 'You can\'t stand here'; const ok = this.canMaterialize(g); p.spot = g; return ok ? '' : ok === false ? 'A survivor can see this spot' : 'Too close to a survivor or a safe room';
+  }
   materialize(p) {
-    if (!p.ghost || this.room.phase !== 'play' || !this.director.started) return;
-    const ok = this.canMaterialize(p);
-    if (!ok) { this.room.send(p, { t: 'nospawn', why: ok === false ? 'A survivor can see you' : 'Too close' }); return; }
+    if (!p.ghost || this.room.phase !== 'play') return;
+    const why = this.whyNot(p); if (why) { this.room.send(p, { t: 'nospawn', why }); return; }
+    p.x = p.spot.x; p.y = p.spot.y; p.z = p.spot.z;
     p.ghost = false; p.alive = true; p.hp = INF[p.cls].hp * 1.0; p.abAt = this.now + 1.5; p.stunUntil = 0;
-    this.room.send(p, { t: 'materialized', cls: p.cls, hp: p.hp });
+    this.room.send(p, { t: 'materialized', cls: p.cls, hp: p.hp, x: p.x, y: p.y, z: p.z });
     this.room.emit({ e: 'spawnz', k: KIND_IDS.indexOf(p.cls), x: r2(p.x), z: r2(p.z), pl: p.id });
   }
   canMaterialize(p) {
@@ -1146,6 +1171,8 @@ export class Outbreak {
   tickInfectedPlayers(dt, t) {
     for (const p of this.infectedPlayers()) {
       if (p.bot) continue;
+      if (!p.alive && !p.ghost && !this.director.started && this.versus && t >= (p.scoutAt ||= t + 1.5)) { p.respawnAt = t; this.makeGhost(p); }       // look round while they get ready
+      if (p.ghost && t >= (p.spotAt || 0)) { p.spotAt = t + 0.2; const w = this.whyNot(p); p.spotOk = !w; p.spotWhy = w; }
       if (!p.alive && !p.ghost && this.director.started && this.versus) {
         if (t >= p.respawnAt) this.makeGhost(p);
         else if (t >= p.bodyAt && p.respawnAt - t > BODY.minWait) { p.bodyAt = t + 1; this.possess(p); }
@@ -1360,7 +1387,7 @@ export class Outbreak {
     const st = p.dead ? ST.DEAD : p.closet ? ST.CLOSET : p.ghost ? ST.GHOST : p.pinBy ? ST.PINNED : p.down ? ST.DOWN : ST.OK;
     const o = { st, tp: Math.round(p.tmp || 0), dn: p.downs || 0, bw: p.team === 0 && this.maxDowns > 0 && (p.downs || 0) >= this.maxDowns ? 1 : 0, dh: Math.round(p.downHp || 0), lk: (p.lock || p.down || p.pinBy || (p.team === 1 && (p.pinV || p.charge))) ? 1 : 0 };
     if (p.team === 0) { if (!p.bot && p.lampOff) o.nl = 1; o.sm = Math.round((p.stam ?? SURV.stamina) / SURV.stamina * 100); if (p.doorHold) o.dq = Math.round(Math.min(1, (t - p.doorHold.at) / p.doorHold.dur) * 100); const kt = p.kits && p.kits[p.wpn]; if (kt && kt !== '000000') o.kt = kt; o.it = (p.kit ? 'k' : '') + (p.pills ? 'p' : '') + (p.thr ? p.thr[0] : ''); if (p.bileUntil > t) o.bl = 1; if (p.use) { o.u = Math.round(Math.min(1, (t - p.use.start) / p.use.dur) * 100); o.uk = p.use.kind === 'heal' ? 'h' : 'r'; o.ut = p.use.tgt.id; } if (p.pinBy) o.pb = p.pinBy.id; }
-    else { o.cl = p.cls ? KIND_IDS.indexOf(p.cls) : -1; if (p.pinV) o.pv = p.pinV.id; o.ab = Math.max(0, Math.ceil((p.abAt || 0) - t)); if (p.body) o.bd = 1; if (p.lying) o.li = 1; if (p.charge) o.ch = t < p.charge.at ? 1 : 2; if (p.body || !p.alive && !p.ghost) o.rs = Math.max(0, Math.ceil(p.respawnAt - t)); }
+    else { o.cl = p.cls ? KIND_IDS.indexOf(p.cls) : -1; if (p.pinV) o.pv = p.pinV.id; o.ab = Math.max(0, Math.ceil((p.abAt || 0) - t)); if (p.ghost) o.gw = p.spotWhy || ''; if (p.body) o.bd = 1; if (p.lying) o.li = 1; if (p.charge) o.ch = t < p.charge.at ? 1 : 2; if (p.body || !p.alive && !p.ghost) o.rs = Math.max(0, Math.ceil(p.respawnAt - t)); }
     o.ck = p.ck || 0; o.sk = p.sk || 0;
     return o;
   }

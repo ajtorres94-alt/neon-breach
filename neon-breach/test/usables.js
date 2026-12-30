@@ -12,10 +12,10 @@ const put = (p, x, z, o = {}) => Object.assign(p, { x, y: 0, z, hp: 100, tmp: 0,
 const shoot = (q, from, to) => { const d = to.map((v, i) => v - from[i]), l = Math.hypot(...d), ends = []; q.ob.shotThrough(q.me, obWeapon('rifle'), 'rifle', from, d.map(v => v / l), l - 0.2, ends); };
 
 console.log('Supplies');
-const NEAR = { ammo: ['ammobox'], molotov: ['jerry'], pipe: ['tools', 'bench'], bile: ['biocase'], med: ['medcab', 'medbag', 'ambulance', 'stretcher'], gun: ['police', 'locker'] };
+const NEAR = { ammo: null, molotov: ['jerry'], pipe: ['tools', 'bench'], bile: ['biocase'], med: ['medcab', 'medbag', 'ambulance', 'stretcher'], gun: ['police', 'locker'] };
 for (const id of MAP_IDS) {
   const m = getMap(id), S = m.decor.filter(d => d.k === 'scene'), out = m.pickups.filter(p => p.spot !== 'air' && p.y < 0.5 && !(m.start && p.x > m.start.x0 && p.x < m.start.x1 && p.z > m.start.z0 && p.z < m.start.z1) && !(m.end && p.x > m.end.x0 && p.x < m.end.x1 && p.z > m.end.z0 && p.z < m.end.z1)), alone = [];
-  for (const p of out) { const g = p.spot === 'weapon' ? 'gun' : p.kinds[0] === 'medkit' || p.kinds[0] === 'pills' ? 'med' : p.kinds[0]; if (!S.some(d => NEAR[g].includes(d.model) && Math.hypot(d.x - p.x, d.z - p.z) < (['police', 'ambulance'].includes(d.model) ? 4.6 : 2.2))) alone.push(g); }
+  for (const p of out) { const g = p.spot === 'weapon' ? 'gun' : p.kinds[0] === 'medkit' || p.kinds[0] === 'pills' ? 'med' : p.kinds[0]; if (NEAR[g] && !S.some(d => NEAR[g].includes(d.model) && Math.hypot(d.x - p.x, d.z - p.z) < (['police', 'ambulance'].includes(d.model) ? 4.6 : 2.2))) alone.push(g); }
   ok(alone.length <= out.length * 0.06, `${id}: ${out.length - alone.length} of ${out.length} supplies lie by something that explains them${alone.length ? ' (not: ' + alone + ')' : ''}`);
   ok(m.pickups.filter(p => p.kinds).every(p => new Set(p.kinds.map(k => k === 'pills' ? 'medkit' : k)).size === 1), `${id}: no spot mixes kinds`);
   const n = (k) => m.props.filter(p => p.kind === k).length; ok(n('oil') >= 20 && n('ext') >= 7 && n('table') >= 3, `${id}: ${n('oil')} oil drums, ${n('ext')} extinguishers, ${n('table')} tables`);

@@ -13,6 +13,7 @@ import { buildLights, updateLights, drawFixtures, drawBeams } from './lights.js'
 import { P, stepBody, newBody, raycast, dirFromAngles } from '/shared/physics.js';
 import { WEAPONS, WEAPON_ORDER, CATEGORIES, GADGETS, MODES, PICKUP_COLORS, STREAK_INFO, STREAK_TIERS } from '/shared/weapons.js';
 import { reloadPose, drawProps } from './reload.js';
+import { drawProp } from './mapmesh.js';
 import { drawCameras, drawCameraCones, miniCamera } from './cameras.js';
 import { drawDog, drawSentry, drawRats, drawBarrier, hpBar } from './units.js';
 import { settings, onSettings, OPERATORS, teamInfo, setTeamNames } from './settings.js';
@@ -706,7 +707,11 @@ function updateLocal(dt, t) {
     const mo = OB.active() ? OB.moveOpts(t, sprint, dt) : null;
     if (mo) { sprint = false; if (mo.lock) { f = r = 0; jump = false; crouch = OB.isDown(); } }
     const wasG = b.grounded, vy0 = b.vy;
-    stepBody(OB.active() ? OB.bodyBoxes() : game.map.boxes, b, { f: clamp(f, -1, 1), r: clamp(r, -1, 1), yaw: S.yaw, jump, crouch, ads, sprint, wall: S.fx.wall || !!(mo && mo.wall), speed: mo && mo.speed, jumpV: mo && mo.jumpV, air: mo && mo.air, crouchSpeed: mo && mo.crouchSpeed }, dt);
+    if (mo && mo.fly) {                                                                    // a ghost: straight where you look, through walls and doors
+      const k = 1 - Math.exp(-dt * 9), v = ctl && actionDown('sprint') ? 24 : 11, cp = Math.cos(S.pitch), sy = Math.sin(S.yaw), cy = Math.cos(S.yaw), ff = clamp(f, -1, 1), rr = clamp(r, -1, 1), up = (jump ? 1 : 0) - (crouch ? 1 : 0), hx = game.map.hx - 0.6, hz = game.map.hz - 0.6;
+      b.vx += ((-sy * cp * ff + cy * rr) * v - b.vx) * k; b.vy += ((Math.sin(S.pitch) * ff + up * 0.7) * v - b.vy) * k; b.vz += ((-cy * cp * ff - sy * rr) * v - b.vz) * k;
+      b.x = clamp(b.x + b.vx * dt, -hx, hx); b.y = clamp(b.y + b.vy * dt, 0, game.map.open ? 16 : Math.max(2, (game.map.roofY || 8) - 2)); b.z = clamp(b.z + b.vz * dt, -hz, hz); b.grounded = false; b.crouch = false;
+    } else stepBody(OB.active() ? OB.bodyBoxes() : game.map.boxes, b, { f: clamp(f, -1, 1), r: clamp(r, -1, 1), yaw: S.yaw, jump, crouch, ads, sprint, wall: S.fx.wall || !!(mo && mo.wall), speed: mo && mo.speed, jumpV: mo && mo.jumpV, air: mo && mo.air, crouchSpeed: mo && mo.crouchSpeed }, dt);
     if (mo && mo.lock) OB.followServer(dt);
     S.sprintT = lerp(S.sprintT || 0, (sprint || mo && mo.sprinting) && Math.hypot(b.vx, b.vz) > 5 ? 1 : 0, 1 - Math.exp(-dt * 9));
     if (!wasG && b.grounded && vy0 < -5) { audio.play('land', { vol: clamp(-vy0 / 14, 0.2, 1) }); S.landDip = clamp(-vy0 / 40, 0.05, 0.25); }
@@ -989,7 +994,11 @@ function drawWorldObjects(t, cam) {
   mp.pickups.forEach((p, i) => {
     if (S.pk[i] !== '1') return;
     const kind = S.pkKinds[i], col = hex(PICKUP_COLORS[kind] || '#fff'), y = p.y + 0.85 + Math.sin(t * 2 + i) * 0.09;
-    if (OB.active()) { const sy = p.y + (p.spot === 'weapon' ? 0.98 : 0.15) + (p.y > 0.5 ? 0 : 0), ry = p.y + 0.2; if (OB.drawPickup(R, kind, p.x, (p.y > 0.6 ? p.y : p.y) + 0.12, p.z, i * 1.3, t)) return; drawItem(R, kind, GUNS, p.x, p.y + 0.22 + (p.y > 0.6 ? 0 : 0.0), p.z, i * 1.3 + Math.PI / 2, col, Math.hypot(p.x - cam.x, p.z - cam.z)); return; }
+    if (OB.active()) {
+      const far = Math.hypot(p.x - cam.x, p.z - cam.z), y0 = Math.abs(p.y + 0.9 - cam.y); if (S.team === 0 && far < 3 && y0 < 2.4) R.mark(OB.itemColor(kind), Math.min(1, (3 - far) * 2.5) * 0.95);                             // within three metres it lights up round the edge
+      if (kind === 'ammo' ? !drawProp(R, 'ammopile', [p.x, p.y, p.z], i * 2.1) : !OB.drawPickup(R, kind, p.x, p.y + 0.12, p.z, i * 1.3, t)) drawItem(R, kind, GUNS, p.x, p.y + 0.22, p.z, i * 1.3 + Math.PI / 2, col, far);
+      R.mark(null); return;
+    }
     const sc = Math.cos(spin), ss = Math.sin(spin);                                // spin direction (local +x -> world)
     drawItem(R, kind, GUNS, p.x, y, p.z, spin, col, Math.hypot(p.x - cam.x, p.z - cam.z));
     R.style({ outline: 0.0045, rim: 0.35 });
@@ -1196,7 +1205,7 @@ function drawHud(t) {
   const cx = W / 2, cy = H / 2;
 
   // spawn protection / low-health vignette
-  if (S.alive && S.hp < 35) { const a = (1 - S.hp / 35) * 0.45 + Math.sin(t * 6) * 0.04; const g = hctx.createRadialGradient(cx, cy, H * 0.3, cx, cy, H * 0.8); g.addColorStop(0, 'rgba(180,0,0,0)'); g.addColorStop(1, `rgba(180,0,0,${a})`); hctx.fillStyle = g; hctx.fillRect(0, 0, W, H); }
+  if (S.alive && S.hp < 35 && !OB.isGhost()) { const a = (1 - S.hp / 35) * 0.45 + Math.sin(t * 6) * 0.04; const g = hctx.createRadialGradient(cx, cy, H * 0.3, cx, cy, H * 0.8); g.addColorStop(0, 'rgba(180,0,0,0)'); g.addColorStop(1, `rgba(180,0,0,${a})`); hctx.fillStyle = g; hctx.fillRect(0, 0, W, H); }
   if (S.alive && t < S.protectedUntil) { const g = hctx.createRadialGradient(cx, cy, H * 0.35, cx, cy, H * 0.85); g.addColorStop(0, 'rgba(90,200,255,0)'); g.addColorStop(1, 'rgba(90,200,255,0.28)'); hctx.fillStyle = g; hctx.fillRect(0, 0, W, H); }
 
   if (S.alive) {
@@ -1464,7 +1473,7 @@ function updateHUD(t) {
   else if (game.mode === 'gg') obj = S.goldenW && S.goldenW[0] != null ? `${nameOf(S.goldenW[0]).toUpperCase()} HOLDS THE GOLDEN GUN` : 'GOLDEN GUN IS UP FOR GRABS';
   setText('h-objective', obj);
   // vitals + ammo
-  setText('h-hp', String(Math.max(0, Math.round(S.hp)))); setStyle('h-hpbar', 'width', clamp(S.hp, 0, 100) + '%');
+  setStyle('h-hpbar', 'visibility', OB.isGhost() ? 'hidden' : 'visible'); setText('h-hp', OB.isGhost() ? '' : String(Math.max(0, Math.round(S.hp)))); setStyle('h-hpbar', 'width', clamp(S.hp, 0, 100) + '%');
   setStyle('h-hpbar', 'background', S.hp > 50 ? '#4cd964' : S.hp > 25 ? '#ffb020' : '#ff4040');
   setText('h-armor', String(Math.round(S.armor))); setStyle('h-armorbar', 'width', clamp(S.armor, 0, 100) + '%');
   const w = wdef(S.cur), inv = S.inv[S.cur];

@@ -10,6 +10,7 @@ import { drawInfected, drawCorpse, drawBody, drawObItem, drawDyn, drawPanel, dra
 import { actionDown, actionPressed, input } from './input.js';
 import { settings } from './settings.js';
 import * as audio from './audio.js';
+import { noteAt } from './notes.js';
 import { obWeapon, cleanKit, EMPTY } from '/shared/gunsmith.js';
 
 const $ = (id) => document.getElementById(id);
@@ -79,7 +80,7 @@ export function onMessage(m) {
     case 'kb': b.vx += m.vx; b.vy = Math.max(b.vy, m.vy); b.vz += m.vz; b.grounded = false; s.shake = 1; return true;
     case 'leap': b.vx = m.vx; b.vy = m.vy; b.vz = m.vz; b.grounded = false; OB.leap = { until: performance.now() / 1000 + 1.4 }; audio.play('lurker'); return true;
     case 'ghostwait': OB.ghost = false; s.alive = false; return true;
-    case 'ghost': OB.ghost = true; OB.cls = KIND_IDS.includes(m.cls) ? m.cls : m.cls; b.x = m.x; b.y = m.y; b.z = m.z; b.vx = b.vy = b.vz = 0; s.alive = true; s.hp = 0; $('h-dead').classList.add('hidden'); C.toast(`YOU ARE A ${KNAME(m.cls).toUpperCase()} · FIND A SPOT OUT OF SIGHT · FIRE TO SPAWN`, '#ff9a7a'); return true;
+    case 'ghost': OB.ghost = true; OB.cls = m.cls; b.x = m.x; b.y = m.y; b.z = m.z; b.vx = b.vy = b.vz = 0; if (m.a != null) { s.yaw = m.a; s.pitch = -0.2; } s.alive = true; s.hp = 0; $('h-dead').classList.add('hidden'); C.toast(m.hop ? `NEAR ${m.hop.toUpperCase()}` : `YOU ARE A ${KNAME(m.cls).toUpperCase()} · FLY TO A SPOT AND FIRE TO SPAWN`, '#ff9a7a'); return true;
     case 'materialized': OB.ghost = false; OB.cls = m.cls; s.alive = true; s.hp = m.hp; if (m.x != null) { b.x = m.x; b.y = m.y; b.z = m.z; b.vx = b.vy = b.vz = 0; } if (m.a != null) s.yaw = m.a; $('h-dead').classList.add('hidden'); audio.play(m.cls === 'common' ? 'snarl' : m.cls); if (m.body) C.toast('YOU ARE ONE OF THE HORDE UNTIL YOUR SPECIAL IS READY', '#d8c9a0'); if (m.forced) C.banner('YOU ARE THE BRUTE', '#ff7a5a', 2000); return true;
     case 'nospawn': OB.nospawn = m.why; OB.nospawnAt = performance.now() / 1000; return true;
   }
@@ -231,7 +232,7 @@ export function moveOpts(t, want, dt) {
   const o = myO(), s = S();
   if (s.team === 1) {
     const I = INF[OB.cls] || INF.common, ghost = OB.ghost;
-    return { speed: ghost ? 9 : I.speed, lock: !ghost && !!o.lk, air: !!(OB.leap && t < OB.leap.until), wall: !ghost && !o.lk, jumpV: ghost ? 9 : OB.cls === 'lurker' ? 9.5 : P.jump, crouchSpeed: OB.cls === 'lurker' ? 4.5 : 3 };
+    return { fly: ghost, speed: ghost ? 9 : I.speed, lock: !ghost && !!o.lk, air: !!(OB.leap && t < OB.leap.until), wall: !ghost && !o.lk, jumpV: ghost ? 9 : OB.cls === 'lurker' ? 9.5 : P.jump, crouchSpeed: OB.cls === 'lurker' ? 4.5 : 3 };
   }
   const hp = s.hp + (o.tp || 0);
   // sprint: five seconds' worth of stamina, back after a breather; run it dry and it takes a second's worth to go again
@@ -255,6 +256,7 @@ export function canFire() {
 }
 export function forcedWeapon() { const o = myO(); return o.st === ST.DOWN ? 'pistol' : null; }
 export const isDown = () => myO().st === ST.DOWN;
+export const isGhost = () => active() && S().team === 1 && OB.ghost;
 export const eyeHeight = () => { if (S().team === 1) { const c = OB.cls; return c === 'brute' ? 2.25 : c === 'lurker' ? 0.95 : c === 'bloater' ? 1.55 : c === 'tether' ? 1.85 : c === 'rammer' ? 1.75 : c === 'vanguard' ? 1.88 : c === 'crawler' ? 0.42 : 1.6; } return isDown() ? 0.55 : null; };
 
 /** Outbreak keys: use, heal, pills, throw (survivors); claw, ability, spawn (infected). */
@@ -262,7 +264,7 @@ export function actions(t, ctl, eye) {
   const s = S(), o = myO(), b = s.body;
   if (!ctl) { if (OB.useHeld) { C.send({ t: 'use', h: 0 }); OB.useHeld = false; } if (OB.healHeld) { C.send({ t: 'heal', h: 0 }); OB.healHeld = false; } return; }
   if (s.team === 1) {
-    if (OB.ghost) { if (actionPressed('fire')) C.send({ t: 'spawnme' }); return; }
+    if (OB.ghost) { if (actionPressed('fire')) C.send({ t: 'spawnme' }); if (actionPressed('use')) { C.send({ t: 'use', h: 1 }); C.send({ t: 'use', h: 0 }); } return; }
     if (!s.alive) return;
     if (actionDown('fire') && t >= (OB.clawCd || 0)) { OB.clawCd = t + (INF[OB.cls] || INF.common).hitEvery; C.send({ t: 'melee' }); OB.swingAt = t; OB.swingN = (OB.swingN || 0) + 1; }
     if (o.bd) { if (actionPressed('use')) { C.send({ t: 'use', h: 1 }); C.send({ t: 'use', h: 0 }); } return; }      // steering a common: no ability, use = take the special once it is ready
@@ -284,6 +286,7 @@ export function extraLights(cam, t) {
   const out = [], s = S(); if (OB.heli) { const q = heliBeam(OB.heli, t, s.body); if (Math.hypot(q.at[0] - cam.x, q.at[2] - cam.z) < 34) out.push({ x: q.o[0], y: q.o[1], z: q.o[2], r: 44, c: [3.0, 3.15, 3.5], dir: q.dir, cone: 0.965 }); }
   for (const f of OB.falls.values()) if (Math.hypot(f.x - cam.x, f.z - cam.z) < 26 && out.length < 2) { const k = 0.8 + 0.2 * Math.sin(t * 17 + f.x); out.push({ x: f.x + 0.35, y: C.game.map.pickups[f.id].y + 0.35, z: f.z, r: 8, c: [1.25 * k, 0.16 * k, 0.09 * k] }); }
   if (s.team === 0 && s.alive && OB.light) { const f = dirFromAngles(s.yaw, s.pitch), L = (weapon(s.cur).light || 1) * LAMP; out.push({ x: cam.x + Math.cos(s.yaw) * 0.25, y: cam.y - 0.12, z: cam.z - Math.sin(s.yaw) * 0.25, r: 28 * (L > LAMP ? 1.35 : 1), c: [1.35 * L, 1.28 * L, 1.1 * L], dir: f, cone: L > LAMP ? 0.8 : 0.87 }); }
+  if (isGhost()) out.push({ x: cam.x, y: cam.y + 0.6, z: cam.z, r: 26, c: [0.62, 0.5, 0.46] });                                        // a ghost sees in the dark, so it can pick its spot; nobody else sees this light
   const mates = [...s.players.values()].filter(p => p.id !== C.game.myId && p.al && p.team === 0).sort((a, b) => Math.hypot(a.rx - cam.x, a.rz - cam.z) - Math.hypot(b.rx - cam.x, b.rz - cam.z)).slice(0, 2);
   for (const p of mates) { if (p.o && p.o.nl) continue; const f = dirFromAngles(p.ra, p.rp || 0); out.push({ x: p.rx + f[0] * 0.4, y: p.ry + 1.45, z: p.rz + f[2] * 0.4, r: 24, c: [1.3 * LAMP, 1.25 * LAMP, 1.1 * LAMP], dir: f, cone: 0.86 }); }
   if (out.length < 5) out.push(...beaconLights(C.game.map, cam, t, 5 - out.length > 1 ? 2 : 1));
@@ -435,6 +438,8 @@ export function drawViewmodel(R, t, cam) {
   return true;
 }
 
+/** Outline colour of a pickup in reach: what sort of thing it is. */
+export const itemColor = (k) => k === 'medkit' || k === 'pills' ? [0.45, 1, 0.55] : k === 'ammo' ? [1, 0.82, 0.3] : ['pipe', 'molotov', 'bile'].includes(k) ? [1, 0.55, 0.25] : [0.85, 0.93, 1];
 export function drawPickup(R, kind, x, y, z, spin, t) { return drawObItem(R, kind, x, y + 0.02, z, spin, t); }
 
 // ------------------------------------------------------------------ HUD (canvas)
@@ -514,7 +519,9 @@ function drawInfectedHud(h, W, H, t) {
   h.textAlign = 'center';
   if (OB.ghost) {
     h.font = '800 18px system-ui'; h.fillStyle = '#ff9a7a'; h.fillText(`GHOST · ${KNAME(OB.cls).toUpperCase()}`, cx, H - 150);
-    h.font = '600 13px system-ui'; h.fillStyle = '#fff'; h.fillText('Fly out of sight of every survivor, at least 9 m away · FIRE to spawn', cx, H - 128);
+    const kl = (a) => (settings.keys[a] || '?').replace(/^Key|^Digit/, '').replace(/(Left|Right)$/, '').replace(/([a-z])([A-Z])/g, '$1 $2').toUpperCase(), why = o.gw || '';
+    h.font = '600 13px system-ui'; h.fillStyle = '#fff'; h.fillText(`${kl('jump')} up · ${kl('crouch')} down · ${kl('sprint')} faster · ${kl('use')} jump to the next survivor · FIRE to spawn`, cx, H - 128);
+    h.font = '800 17px system-ui'; h.fillStyle = why ? '#ff6a6a' : '#7dff9b'; h.fillText((why || 'You can spawn here').toUpperCase(), cx, H - 176);
     if (OB.nospawn && performance.now() / 1000 - OB.nospawnAt < 1.5) { h.fillStyle = '#ff6a6a'; h.fillText(OB.nospawn.toUpperCase(), cx, H - 108); }
     return;
   }
@@ -574,7 +581,7 @@ function buildDom() {
   const root = $('hud-root'); if (!root) return;
   dom = document.createElement('div'); dom.id = 'ob-hud';
   dom.innerHTML = `<div id="ob-top"><div id="ob-chap"></div><div id="ob-prog"><i></i></div><div id="ob-vs"></div><div id="ob-note"></div></div>
-    <div id="ob-team"></div><div id="ob-items"></div><div id="ob-state"></div>`;
+    <div id="ob-team"></div><div id="ob-items"></div><div id="ob-state"></div><div id="ob-read"></div>`;
   root.appendChild(dom);
 }
 const prev = {};
@@ -612,6 +619,8 @@ export function updateHUD(t) {
     const k = (a) => { const n = keyHint(a); return n ? `<kbd>${esc(n)}</kbd>` : ''; };
     setH('ob-items', `<span class="${it.includes('k') ? 'on' : ''}">${k('heal')}MEDKIT</span><span class="${it.includes('p') ? 'on' : ''}">${k('pills')}PILLS</span><span class="${th ? 'on' : ''}">${k('throwi')}${thN || 'THROWABLE'}</span>${cut >= 1 ? '' : `<span class="on">${k('melee')}SHOVE</span><span class="${OB.light ? 'on' : ''}">${k('light')}LIGHT</span>${weapon(s.cur).laser ? `<span class="${OB.beam ? 'on' : ''}">${k('beam')}LASER</span>` : ''}`}`);
   } else setH('ob-items', '');
+  // the note you are standing in front of, in plain type
+  { const q = s.alive && !OB.ghost && map.notes ? noteAt(map, s.body.x, s.body.y + 1.5, s.body.z, s.yaw) : null, near = q && t - (s.killAt || -9) > 1 && (st.cr !== 1 || q.kind === 'note'); setH('ob-read', near ? `<p class="${q.kind}">${esc(q.text)}</p>` : ''); }
   // big state text
   let stx = '';
   if (s.team === 0) {

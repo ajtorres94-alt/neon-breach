@@ -242,7 +242,7 @@ export function createModels(r) {
   async function preload() {
     if (index) return; index = {};
     const bin = (n) => fetch(n).then(q => { if (!q.ok) throw new Error('missing ' + n); return n.endsWith('.json') ? q.json() : q.arrayBuffer(); });
-    Promise.all([bin('/models/car.bin'), bin('/models/props.bin'), bin('/models/props.json'), bin('/models/big.bin'), bin('/models/big.json'), bin('/models/scene.bin'), bin('/models/scene.json')]).then(a => r.setScenery(...a)).catch(e => console.warn('street models: ' + e.message));       // maps keep the simple shapes then
+    Promise.all([bin('/models/car.bin'), bin('/models/props.bin'), bin('/models/props.json'), bin('/models/big.bin'), bin('/models/big.json'), bin('/models/scene.bin'), bin('/models/scene.json'), bin('/models/story.bin'), bin('/models/story.json'), bin('/models/heli.bin'), bin('/models/heli.json')]).then(a => r.setScenery(...a)).catch(e => console.warn('street models: ' + e.message));       // maps keep the simple shapes then
     if (dead) return;
     try { const q = await fetch('/models/models.json'); if (!q.ok) throw new Error('no models.json'); index = await q.json(); } catch (e) { return fail(e); } 
     for (const op of [true, false]) { for (const n of Object.keys(index)) if (n.startsWith('op_') === op) await load(n); if (op && r.ready) r.ready(); }       // survivors first (the menu shows them), then the infected

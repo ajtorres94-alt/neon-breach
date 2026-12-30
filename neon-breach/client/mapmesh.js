@@ -91,6 +91,8 @@ export function buildMapMesh(map) {
     const i0 = Math.floor((b.x0 - AO_R) / GS), i1 = Math.floor((b.x1 + AO_R) / GS), j0 = Math.floor((b.z0 - AO_R) / GS), j1 = Math.floor((b.z1 + AO_R) / GS);
     for (let i = i0; i <= i1; i++) for (let j = j0; j <= j1; j++) { const k = key(i, j); (grid.get(k) || grid.set(k, []).get(k)).push(bi); }
   });
+  /** Is something written on this bit of wall? (centre, facing, half width along the wall, from y0 to y1) Trim keeps clear of it. */
+  const written = (x, z, nx, nz, half, y0, y1) => (map.notes || []).some(q => q.nx * nx + q.nz * nz > 0.9 && Math.abs((q.x - x) * nx + (q.z - z) * nz) < 0.5 && Math.abs((q.x - x) * nz - (q.z - z) * nx) < half + (q.kind === 'paint' ? 1.2 : 0.3) && q.y + 0.65 > y0 && q.y - 0.35 < y1);
   const near = (x, z) => grid.get(key(Math.floor(x / GS), Math.floor(z / GS))) || [];
 
   function rayBox(ox, oy, oz, dx, dy, dz, b) {
@@ -277,7 +279,7 @@ export function buildMapMesh(map) {
         strip(mat, p0x, cap - 0.1, p0z, sx, 0.05, sz, [tone * 0.8, tone * 0.8, tone * 0.82], null, 0.5);
         const nj = Math.floor(L / 2.4);
         if (L > 3.6 && h > 2.4) for (let k = 1; k < nj; k++) {
-          const u = -L / 2 + k * (L / nj);
+          const u = -L / 2 + k * (L / nj); if (written(alongX ? cx + u : p0x, alongX ? p0z : cz + u, fx, fz, 0.05, b.y0, b.y0 + 3)) continue;
           strip('plain', alongX ? cx + u : p0x, b.y0 + h / 2, alongX ? p0z : cz + u, alongX ? 0.035 : 0.03, h - 0.4, alongX ? 0.03 : 0.035, [0.28, 0.28, 0.29], null, 0.1);
         }
       }
@@ -295,7 +297,7 @@ export function buildMapMesh(map) {
   /** Place a Blender prop; false when it hasn't downloaded, so the caller draws its simple version. */
   const prop = (name, pos, R, tint = [0.5, 0.5, 0.5], scale = [1, 1, 1]) => { const P = PROPS && PROPS[name]; if (!P) return false; for (const c of [0, 1, 3]) if (P[c].length) put(c === 3 ? 'glow' : SHINY.has(name) ? 'carpaint' : 'plain', propMesh(name, c, tint), pos, R, scale); return true; };
   /** Large set pieces (art/bigprops.py): scaled onto the collision box, repeated along it and stacked when it's longer or taller than one. */
-  const SHINY_MAT = { boat: 'carpaint' };
+  const SHINY_MAT = { boat: 'carpaint' }, WARM = new Set(['memorial', 'dinner', 'barrier', 'radio']);              // the glow material is teal by itself: candles and lamps are not
   function setPiece(d) {
     const P = PROPS && PROPS[d.model]; if (!P) return false;
     const [mw, mh, ml] = d.size, w = d.x1 - d.x0, l = d.z1 - d.z0, h = d.y1 - d.y0, alongX = w > l, L = alongX ? w : l, T = alongX ? l : w, n = Math.max(1, Math.round(L / ml)), st = Math.max(1, Math.round(h / mh)), cx = (d.x0 + d.x1) / 2, cz = (d.z0 + d.z1) / 2;
@@ -308,17 +310,80 @@ export function buildMapMesh(map) {
   }
   const treeCache = new Map();
   const DECOR = {
-    /** The balcony under a window: railing, brackets, and a frame round the opening on both faces of the wall. */
+    /** A balcony (the slab itself is a map box): railings, brackets, and the frame of the opening behind it. up: it is one landing of a fire escape that runs on to the roof, or, below ground, part of a gallery. */
     balcony(d) {
-      const steel = [0.34, 0.33, 0.32], rusty = [0.42, 0.3, 0.22], cx = (d.x0 + d.x1) / 2, cz = (d.z0 + d.z1) / 2, wx = d.hx > cx ? 1 : -1, ex = wx > 0 ? d.x0 : d.x1, L = d.z1 - d.z0, D = d.x1 - d.x0;      // the walls between lanes run along z; ex: outer edge
-      for (const y of [0.5, 0.98]) { strip('metal', ex, d.y + y, cz, 0.045, 0.045, L, rusty); for (const z of [d.z0, d.z1]) strip('metal', cx, d.y + y, z, D, 0.045, 0.045, rusty); }
-      const n = Math.round(L / 0.16); for (let i = 0; i <= n; i++) strip('metal', ex, d.y + 0.49, d.z0 + L * i / n, 0.022, 0.98, 0.022, steel); for (const z of [d.z0, d.z1]) for (let i = 1; i < 9; i++) strip('metal', d.x0 + D * i / 9, d.y + 0.49, z, 0.022, 0.98, 0.022, steel);
-      for (const z of [d.z0 + 0.35, cz, d.z1 - 0.35]) { const a = Math.atan2(1.0, D * 0.8); strip('metal', cx + wx * D * 0.12, d.y - 0.55, z, Math.hypot(1.0, D * 0.8), 0.07, 0.07, steel, rotZ(a * wx)); strip('metal', cx, d.y - 0.22, z, D, 0.09, 0.07, steel); }
-      strip('metal', ex, d.y - 0.1, cz, 0.08, 0.2, L + 0.06, rusty);
-      for (const f of [-1, 1]) {
-        const x = d.hx + f * 0.53; for (const sd of [-1, 1]) strip('wood', x, d.y + d.h / 2, d.hz + sd * (d.w / 2 + 0.06), 0.09, d.h + 0.24, 0.14, [0.5, 0.44, 0.36]); strip('wood', x, d.y + d.h + 0.07, d.hz, 0.12, 0.16, d.w + 0.4, [0.5, 0.44, 0.36]); strip('concrete', x, d.y - 0.03, d.hz, 0.2, 0.1, d.w + 0.4, [0.8, 0.78, 0.74]);
+      const steel = [0.34, 0.33, 0.32], rusty = [0.42, 0.3, 0.22], ax = Math.abs(d.hx - d.cx) > Math.abs(d.hz - d.cz), n = ax ? [Math.sign(d.cx - d.hx), 0] : [0, Math.sign(d.cz - d.hz)], t = ax ? [0, 1] : [1, 0];           // n: out from the wall, t: along it
+      const S = (mat, a, o, y, la, lo, ly, tint, R = null) => strip(mat, d.cx + t[0] * a + n[0] * o, y, d.cz + t[1] * a + n[1] * o, ax ? lo : la, ly, ax ? la : lo, tint, R), L = d.len, D = d.dep;
+      const landing = (y, slab) => {
+        if (slab) { S('metal', 0, 0, y - 0.06, L, D, 0.05, steel); const m = Math.round(L / 0.22); for (let i = 0; i <= m; i++) S('metal', -L / 2 + L * i / m, 0, y - 0.02, 0.03, D, 0.05, rusty); }
+        for (const h of [0.5, 0.98]) { S('metal', 0, D / 2, y + h, L, 0.045, 0.045, rusty); for (const e of [-1, 1]) S('metal', e * L / 2, 0, y + h, 0.045, D, 0.045, rusty); }
+        const m = Math.round(L / 0.16); for (let i = 0; i <= m; i++) S('metal', -L / 2 + L * i / m, D / 2, y + 0.49, 0.022, 0.022, 0.98, steel); for (const e of [-1, 1]) for (let i = 1; i < 9; i++) S('metal', e * L / 2, -D / 2 + D * i / 9, y + 0.49, 0.022, 0.022, 0.98, steel);
+        for (const a of [-L / 2 + 0.35, 0, L / 2 - 0.35]) { S('metal', a, 0, y - 0.22, 0.07, D, 0.09, steel); S('metal', a, -D * 0.28, y - 0.45, 0.06, D * 0.42, 0.06, steel); } S('metal', 0, D / 2, y - 0.1, L + 0.06, 0.08, 0.2, rusty);
+      };
+      landing(d.y, false);
+      const face = (f, y) => { const o = -Math.hypot(d.hx - d.cx, d.hz - d.cz) + f * d.off, a0 = (d.hx - d.cx) * t[0] + (d.hz - d.cz) * t[1], w = d.w, h = d.h; for (const e of [-1, 1]) S('wood', a0 + e * (w / 2 + 0.06), o, y + h / 2, 0.14, 0.09, h + 0.24, [0.5, 0.44, 0.36]); S('wood', a0, o, y + h + 0.07, w + 0.4, 0.12, 0.16, [0.5, 0.44, 0.36]); S('concrete', a0, o, y - 0.03, w + 0.4, 0.2, 0.1, [0.8, 0.78, 0.74]); return [a0, o]; };
+      face(1, d.y); if (d.both) face(-1, d.y); else { const [a0, o] = face(1, d.y); S('plain', a0, o - 0.02, d.y + d.h / 2, d.w, 0.04, d.h, [0.012, 0.012, 0.014]); for (const e of [-1, 1]) S('plain', a0 + e * d.w * 0.36, o + 0.03, d.y + d.h * 0.55, d.w * 0.2, 0.03, d.h * 0.86, [0.20, 0.16, 0.13]); }        // torn curtains
+      for (let i = 0; i < 7; i++) { const u = hash(i, 5); S('metal', (i / 6 - 0.5) * d.w * 0.94 + (d.hx - d.cx) * t[0] + (d.hz - d.cz) * t[1], -Math.hypot(d.hx - d.cx, d.hz - d.cz) + (d.both ? 0 : d.off), d.y + d.h - 0.12 - u * 0.12, 0.12, 0.015, 0.16 + u * 0.3, [0.55, 0.62, 0.66]); }
+      if (!d.up) return;
+      if (d.style === 'escape') {                                                                      // the rest of the fire escape: landings, flights and a ladder that no longer reaches the street
+        let k = 0; for (let y = d.y + 3.1; y < d.top - 1.2; y += 3.1, k++) {
+          landing(y, true); const s = k % 2 ? 1 : -1; for (let q = 0; q < 11; q++) S('metal', s * (-L / 2 + 0.5 + q * (L - 1.2) / 11), D * 0.12, y - 3.1 + 0.28 + q * 0.256, (L - 1.2) / 11 + 0.02, 0.62, 0.035, steel);
+          for (const e of [-0.32, 0.32]) for (let q = 0; q < 11; q++) S('metal', s * (-L / 2 + 0.5 + q * (L - 1.2) / 11), D * 0.12 + e, y - 3.1 + 0.2 + q * 0.256, (L - 1.2) / 11 + 0.03, 0.03, 0.16, rusty);
+        }
+        for (const e of [-0.2, 0.2]) S('metal', L / 2 - 0.5 + e, D / 2 + 0.05, d.y - 0.45, 0.035, 0.035, 1.3, rusty); for (let q = 0; q < 5; q++) S('metal', L / 2 - 0.5, D / 2 + 0.05, d.y - 0.95 + q * 0.27, 0.4, 0.03, 0.03, steel);
+      } else {                                                                                         // a walkway for the signal cabins: pipes, a hoist, warning stripes on its edge
+        for (let q = 0; q < 14; q++) S('plain', -L / 2 + (q + 0.5) * L / 14, D / 2 + 0.05, d.y - 0.1, L / 14 * 0.52, 0.02, 0.17, q % 2 ? [0.62, 0.46, 0.05] : [0.03, 0.03, 0.03]);
+        for (const e of [-1, 1]) S('metal', e * (L / 2 + 0.4), -D / 2 + 0.16, d.y - 1.2, 0.14, 0.14, d.y * 1.0, [0.3, 0.33, 0.33]); for (const e of [-0.2, 0.2]) S('metal', L / 2 - 0.5 + e, D / 2 + 0.05, d.y - 1.5, 0.035, 0.035, 3, rusty); for (let q = 0; q < 10; q++) S('metal', L / 2 - 0.5, D / 2 + 0.05, d.y - 2.9 + q * 0.29, 0.4, 0.03, 0.03, steel);
       }
-      for (let i = 0; i < 7; i++) { const u = hash(i, 5), side = i % 2 ? 1 : -1; strip('metal', d.hx, d.y + d.h - 0.12 - u * 0.12, d.hz + (i / 6 - 0.5) * d.w * 0.94, 0.015, 0.16 + u * 0.3, 0.12, [0.55, 0.62, 0.66], rotY(0.05 * side)); }                       // what is left of the glass
+    },
+    /** A pitched roof: two slopes, boarded gable ends, a chimney. */
+    gable(d) {
+      const w = d.x1 - d.x0, l = d.z1 - d.z0, along = l >= w, S = along ? w : l, L = along ? l : w, cx = (d.x0 + d.x1) / 2, cz = (d.z0 + d.z1) / 2, h = Math.min(3, S * 0.34), sl = Math.hypot(S / 2 + 0.45, h), a = Math.atan2(h, S / 2 + 0.45);
+      for (const s of [-1, 1]) { const R = along ? rotZ(-s * a) : G.rotYXZ(new Float32Array(9), 0, s * a, 0), o = s * (S / 4 + 0.22); strip('wood', cx + (along ? o : 0), d.y + h / 2, cz + (along ? 0 : o), along ? sl : L + 0.8, 0.12, along ? L + 0.8 : sl, [0.30, 0.27, 0.26], R); const n = Math.floor(sl / 0.34); for (let i = 0; i < n; i++) { const q = (i + 0.5) / n, p = s * (S / 2 + 0.45) * (1 - q); strip('plain', cx + (along ? p : 0), d.y + h * q + 0.075, cz + (along ? 0 : p), along ? 0.05 : L + 0.8, 0.03, along ? L + 0.8 : 0.05, [0.055, 0.05, 0.05], R); } }
+      const n = 9; for (const e of [-1, 1]) for (let i = 0; i < n; i++) { const q = (i + 0.5) / n, ww = S * (1 - q); strip('wood', cx + (along ? 0 : e * (L / 2 - 0.1)), d.y + h * q, cz + (along ? e * (L / 2 - 0.1) : 0), along ? ww : 0.14, h / n + 0.01, along ? 0.14 : ww, [0.62, 0.60, 0.56]); }
+      strip('brick', cx + S * 0.12, d.y + h, cz + (along ? L * 0.24 : 0), 0.7, 2.0, 0.7);
+    },
+    /** The face of a building: storeys of windows (dark, broken, boarded, a few still lit), doors, shop fronts, gutters. Anything that would end up inside a room or behind something solid is left out. */
+    front(d) {
+      const ax = d.nx !== 0, len = Math.hypot(d.x1 - d.x0, d.z1 - d.z0), sg = ax ? Math.sign(d.z1 - d.z0) : Math.sign(d.x1 - d.x0), n = [d.nx, d.nz], H = d.y1 - d.y0, sd = hash(d.x0 + d.nx * 3.7, d.z0 + d.nz * 5.1), h1 = (i, k) => hash(i * 3.1 + sd * 91, k * 7.7 + sd * 37);
+      const F = (mat, u, o, y, su, so, sy, tint, uv) => strip(mat, ax ? d.x0 + n[0] * o : d.x0 + sg * u, y, ax ? d.z0 + sg * u : d.z0 + n[1] * o, ax ? so : su, sy, ax ? su : so, tint, null, uv), at = (u, o) => ax ? [d.x0 + n[0] * o, d.z0 + sg * u] : [d.x0 + sg * u, d.z0 + n[1] * o];
+      const free = (u, w, y, h) => {
+        const k = ax ? d.z0 + sg * u : d.x0 + sg * u; for (const q of d.holes || []) if (k + w / 2 > q[0] - 0.5 && k - w / 2 < q[1] + 0.5 && y + h > q[2] - 0.4 && y < q[3] + 0.5) return false;
+        for (const e of [-w / 2, 0, w / 2]) for (const [o, solid] of [[0.35, true], [0.9, false]]) { const [x, z] = at(u + e, o); for (const bi of near(x, z)) { const b = boxes[bi]; if (x > b.x0 && x < b.x1 && z > b.z0 && z < b.z1 && !b.dyn && !(b.roof && d.style === 'station') && (b.y1 > y + 0.15 && b.y0 < y + h - 0.1 && solid || b.y0 >= y + h - 0.3 && b.y0 < y + 6)) return false; } }
+        { const [x, z] = at(u, 0); if (written(x, z, n[0], n[1], w / 2, y, y + h)) return false; }
+        const [bx, bz] = at(u, -0.3); return near(bx, bz).some(bi => { const b = boxes[bi]; return bx > b.x0 - 0.05 && bx < b.x1 + 0.05 && bz > b.z0 - 0.05 && bz < b.z1 + 0.05 && b.y0 < y + 0.3 && b.y1 > y + h - 0.2; });      // and there has to be a wall behind it
+      };
+      const TR = { apt: [0.62, 0.58, 0.52], office: [0.42, 0.43, 0.44], house: [0.72, 0.70, 0.65], dock: [0.30, 0.32, 0.33], station: [0.36, 0.38, 0.38], shop: [0.45, 0.43, 0.40] }[d.style] || [0.6, 0.57, 0.52], DK = [0.012, 0.014, 0.018];
+      const window_ = (u, y, w, h, r, o = {}) => {
+        const lit = r < (o.lit ?? 0.07), broken = r > 0.80, boards = r > 0.62 && r <= 0.80;
+        if (lit) { F('glow', u, 0.012, y + h / 2, w, 0.02, h, r < 0.03 ? [2.3, 0.42, 0.18] : [1.5, 0.32, 0.18]); F('plain', u - w * 0.3, 0.03, y + h / 2, w * 0.26, 0.012, h, [0.22, 0.13, 0.08]); } else F('carglass', u, 0.012, y + h / 2, w, 0.02, h, broken ? DK : [0.030, 0.036, 0.044]);
+        for (const e of [-1, 1]) F('wood', u + e * (w / 2 + 0.045), 0.05, y + h / 2, 0.09, 0.10, h + 0.18, TR); F('wood', u, 0.05, y + h + 0.045, w + 0.18, 0.10, 0.09, TR); F('concrete', u, 0.09, y - 0.05, w + 0.3, 0.2, 0.1, [0.72, 0.70, 0.66]);
+        if (!boards && w < 2) { F('wood', u, 0.035, y + h / 2, w, 0.03, 0.045, TR); if (d.style !== 'house' || w > 1) F('wood', u, 0.032, y + h / 2, 0.04, 0.025, h, TR); } else if (!boards) for (let k = 1; k < Math.round(w / 0.9); k++) F('metal', u - w / 2 + k * w / Math.round(w / 0.9), 0.035, y + h / 2, 0.05, 0.03, h, [0.2, 0.21, 0.22]);
+        if (boards) for (let k = 0; k < 4; k++) { const q = h1(k, u + y); F('wood', u + (q - 0.5) * 0.12, 0.085 + 0.012 * (k % 2), y + h * (0.14 + k * 0.24), w + 0.22 + q * 0.2, 0.03, 0.19, [0.62 + q * 0.2, 0.5 + q * 0.16, 0.36 + q * 0.12]); }
+        if (broken) for (let k = 0; k < 5; k++) F('carglass', u - w / 2 + (k + 0.5) * w / 5, 0.03, y + (k % 2 ? h - 0.14 : 0.12), w / 5 * 0.7, 0.012, 0.18 + 0.16 * h1(k, 4), [0.12, 0.15, 0.17]);
+        if (d.style === 'apt' && r > 0.36 && r < 0.44) { F('plain', u, 0.22, y + 0.24, 0.62, 0.44, 0.42, [0.40, 0.40, 0.38]); for (let k = 0; k < 5; k++) F('plain', u, 0.445, y + 0.1 + k * 0.07, 0.5, 0.01, 0.03, [0.10, 0.10, 0.10]); }          // air conditioner
+        if (d.style === 'house') for (const e of [-1, 1]) F('wood', u + e * (w / 2 + 0.29), 0.04, y + h / 2, 0.36, 0.05, h + 0.06, sd < 0.5 ? [0.16, 0.22, 0.20] : [0.30, 0.14, 0.11]);
+        if (d.style === 'apt' && r > 0.5 && r < 0.56) F('plain', u, 0.13, y - 0.55, w * 0.62, 0.02, 1.0, [0.62, 0.60, 0.55]);                          // a bed sheet hung out for the helicopter
+      };
+      const door = (u, y, r) => { const c = [[0.20, 0.08, 0.06], [0.07, 0.13, 0.10], [0.10, 0.12, 0.17], [0.16, 0.12, 0.08]][Math.floor(r * 4) % 4]; F('wood', u, 0.03, y + 1.08, 1.02, 0.05, 2.14, c); for (const [a, b] of [[-0.24, 1.55], [0.24, 1.55], [-0.24, 0.6], [0.24, 0.6]]) F('wood', u + a, 0.065, y + b, 0.34, 0.02, 0.7, c.map(v => v * 1.5)); for (const e of [-1, 1]) F('wood', u + e * 0.58, 0.06, y + 1.15, 0.13, 0.12, 2.3, TR); F('wood', u, 0.06, y + 2.3, 1.32, 0.12, 0.16, TR); F('metal', u + 0.4, 0.1, y + 1.05, 0.05, 0.06, 0.14, [0.6, 0.55, 0.4]); F('concrete', u, 0.28, y + 0.07, 1.5, 0.55, 0.14, [0.7, 0.68, 0.64]); if (r > 0.45) for (let k = 0; k < 3; k++) F('wood', u, 0.1 + 0.02 * (k % 2), y + 0.5 + k * 0.6, 1.35, 0.03, 0.18, [0.6, 0.48, 0.34]); };
+      const shop = (u, y, w, r) => { const c = [[0.26, 0.06, 0.05], [0.06, 0.14, 0.20], [0.10, 0.18, 0.09], [0.28, 0.20, 0.05]][Math.floor(r * 4) % 4]; if (r > 0.5) { const m = Math.round(2.4 / 0.11); for (let k = 0; k < m; k++) F('metal', u, 0.03 + 0.012 * (k % 2), y + 0.1 + k * 0.11, w, 0.03, 0.10, [0.46, 0.47, 0.48]); } else { F('carglass', u, 0.012, y + 1.45, w, 0.02, 2.0, DK); F('wood', u, 0.05, y + 0.22, w, 0.1, 0.44, c); for (let k = 0; k <= 2; k++) F('wood', u - w / 2 + k * w / 2, 0.05, y + 1.45, 0.08, 0.09, 2.0, c); for (let k = 0; k < 3; k++) F('wood', u + (h1(k, 9) - 0.5) * 0.4, 0.09, y + 0.8 + k * 0.62, w * 0.96, 0.03, 0.2, [0.6, 0.48, 0.34]); }
+        F('wood', u, 0.09, y + 2.78, w + 0.3, 0.16, 0.44, c); for (let k = 0; k < 7; k++) F('plain', u - w / 2 + (k + 0.5) * w / 7, 0.55, y + 2.52, w / 7, 1.0, 0.03, k % 2 ? [0.52, 0.50, 0.45] : c); };
+      if (d.style === 'house') { const k = Math.max(1, Math.round(len / 3)); for (let f = 0; f < 2; f++) for (let i = 0; i < k; i++) { const u = (i + 0.5) * len / k, r = h1(i, f), y = d.y0 + (f ? 3.75 : 0.95); if (free(u, 1.1, y, 1.35)) window_(u, y, 1.05, 1.35, r, { lit: 0.12 }); } F('wood', len / 2, 0.06, d.y0 + 3.05, len, 0.1, 0.2, TR); F('wood', len / 2, 0.08, d.y1 - 0.1, len, 0.16, 0.2, TR); for (const e of [0.08, len - 0.08]) if (free(e, 0.1, d.y0 + 3.4, 1.5)) F('wood', e, 0.04, d.y0 + H / 2, 0.16, 0.08, H, TR); return; }
+      if (d.style === 'station') {                                                                      // tiled wall, a sign band, enamel strips, lit cabin windows high up
+        const k = Math.max(1, Math.round(len / 2.6)); for (const y of [1.15, 2.95]) for (let i = 0; i < k; i++) { const u = (i + 0.5) * len / k; if (free(u, 1.2, y - 0.1, 0.2)) F('plain', u, 0.02, y, len / k, 0.03, 0.12, sd < 0.5 ? [0.10, 0.17, 0.14] : [0.22, 0.09, 0.06]); }
+        for (let i = 0; i < k; i++) { const u = (i + 0.5) * len / k, r = h1(i, 2); if (free(u, 1.9, 3.75, 1.5) && r > 0.35) window_(u, 3.75, 1.9, 1.35, r > 0.86 ? 0.02 : 0.3, {}); else if (r < 0.18 && free(u, 1.4, 0, 2.4)) door(u, 0, r * 5); }
+        for (const [y, r2] of [[5.7, 0.09], [5.95, 0.06]]) if (free(len / 2, 0.2, y - 0.1, 0.2)) { const [a, b] = at(0, 0.16), [p, q] = at(len, 0.16); put('metal', U.cyl, [(a + p) / 2, y, (b + q) / 2], G.alignY(new Float32Array(9), p - a, 0, q - b), [r2, len, r2], [0.42, 0.36, 0.30]); } return;
+      }
+      if (d.style === 'dock') {
+        const k = Math.max(1, Math.round(len / 5)); for (let i = 0; i < k; i++) { const u = (i + 0.5) * len / k, r = h1(i, 1); if (free(u, 3.2, 0, 3)) { const m = 26; for (let q = 0; q < m; q++) F('metal', u, 0.04 + 0.014 * (q % 2), 0.08 + q * 0.115, 3.2, 0.03, 0.105, r < 0.5 ? [0.36, 0.42, 0.44] : [0.50, 0.34, 0.22]); for (const e of [-1, 1]) F('plain', u + e * 1.68, 0.09, 1.55, 0.14, 0.18, 3.1, [0.50, 0.40, 0.06]); F('metal', u, 0.1, 3.16, 3.6, 0.22, 0.2, [0.3, 0.3, 0.3]); } else if (r > 0.6 && free(u, 1.3, 0, 2.4)) door(u, 0, r); }
+        const m = Math.max(1, Math.round(len / 3.2)); for (let f = 0; f < Math.floor((H - 4.4) / 2.6); f++) for (let i = 0; i < m; i++) { const u = (i + 0.5) * len / m, y = 4.6 + f * 2.6, r = h1(i, 5 + f); if (free(u, 1.7, y, 1.1)) window_(u, y, 1.7, 1.0, r, { lit: 0.05 }); }
+      } else {
+        const off = d.style === 'office', gap = off ? 3.4 : 2.7, k = Math.max(1, Math.floor(len / gap)), w = off ? 2.7 : 1.15, wh = off ? 1.7 : 1.6;
+        if (d.y0 < 0.5) { const g = Math.max(1, Math.round(len / 4.4)); for (let i = 0; i < g; i++) { const u = (i + 0.5) * len / g, r = h1(i, 0), wide = Math.min(3, len / g - 0.6); if (r > 0.42 && wide > 2 && free(u, wide, 0.05, 2.9)) shop(u, 0, wide, (r - 0.42) / 0.58); else if (r > 0.2 && free(u, 1.4, 0.05, 2.3)) door(u, 0, (r * 7) % 1); else if (free(u, 1.2, 1, 1.5)) window_(u, 1.0, 1.15, 1.5, 0.5 + r); } }
+        for (let f = 0; f < Math.floor((H - 3.5) / 3.1 + 0.05); f++) for (let i = 0; i < k; i++) { const u = (i + 0.5) * len / k, y = d.y0 + 3.5 + f * 3.1 + 0.75; if (y + wh > d.y1 - 0.3) continue; if (free(u, w, y, wh)) window_(u, y, w, wh, h1(i, f + 1)); }
+        for (let f = 0; f < Math.floor((H - 3.5) / 3.1 + 0.05); f++) { const y = d.y0 + 3.5 + f * 3.1, m = Math.max(1, Math.round(len / 2)); for (let i = 0; i < m; i++) { const u = (i + 0.5) * len / m; if (free(u, len / m, y - 0.05, 0.2)) F(off ? 'concrete' : 'stone', u, 0.05, y + 0.05, len / m + 0.01, 0.1, 0.2, TR); } }
+      }
+      for (const [o, y, q] of [[0.10, d.y1 - 0.16, 0.3], [0.20, d.y1 - 0.02, 0.14]]) F('stone', len / 2, o, y, len, o * 2, q, TR); if (H > 6) for (const e of [0.12]) if (free(e, 0.12, d.y0 + 4, 1.5)) { const [x, z] = at(e, 0.1); put('metal', U.cyl, [x, d.y0 + H / 2, z], null, [0.055, H, 0.055], [0.36, 0.33, 0.30]); }
     },
     tree(d) {
       const h = d.h || 5.2, s = d.s || 1, x = d.x, z = d.z, r = hash(x, z), pine = d.type === 'pine';
@@ -334,7 +399,7 @@ export function buildMapMesh(map) {
     },
     scene(d) {                                                                                         // police cars, ambulances, cabinets, bags and cans (art/scenes.py)
       const P = PROPS && PROPS[d.model]; if (!P) return; const R = yawR(d.yaw);
-      ['carpaint', 'plain', 'carglass', 'glow'].forEach((m, c) => { if (P[c].length) put(m, propMesh(d.model, c, [1, 1, 1]), [d.x, d.y || 0, d.z], R, [1, 1, 1], [1, 1, 1], 1); });
+      ['carpaint', 'plain', 'carglass', 'glow'].forEach((m, c) => { if (P[c].length) put(m, propMesh(d.model, c, [1, 1, 1]), [d.x, d.y || 0, d.z], R, [1, 1, 1], m === 'glow' && WARM.has(d.model) ? [3.1, 1.0, 1.1] : [1, 1, 1], 1); });
     },
     car(d) {
       const col = PAINT[d.paint || d.mat] || PAINT.rust, yaw = d.alongZ === false ? Math.PI / 2 : 0, R = yawR(yaw);
@@ -460,8 +525,8 @@ export function buildMapMesh(map) {
       }
     },
   };
-  for (const d of map.decor || []) { const f = DECOR[d.k]; if (f) f(d); }
-  scatterClutter(map, { put, prop, rbox: (hx, hy, hz, r) => cached(`cb${hx.toFixed(3)},${hy.toFixed(3)},${hz.toFixed(3)},${r.toFixed(3)}`, () => G.genRBox(hx, hy, hz, r, 1e9, true)), frustum, U, boxes, near });
+  for (const d of map.decor || []) DECOR[d.k]?.(d);
+  scatterClutter(map, { put, prop, written, rbox: (hx, hy, hz, r) => cached(`cb${hx.toFixed(3)},${hy.toFixed(3)},${hz.toFixed(3)},${r.toFixed(3)}`, () => G.genRBox(hx, hy, hz, r, 1e9, true)), frustum, U, boxes, near });
 
   for (const k of Object.keys(groups)) groups[k] = groups[k].done();
   return groups;

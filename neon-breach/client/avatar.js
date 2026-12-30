@@ -232,7 +232,7 @@ function drawSoldierRaw(R, pl, t, o) {
   const shY = 0.5, cpp = Math.cos(pl.rp), spp = Math.sin(pl.rp);
   const shR = TP(0.215, shY, 0), shL = TP(-0.215, shY, 0);
   const A = (lx, ly, lz) => { const dy = ly - (hipY + 0.5), dz = lz; return wp(lean + lx, hipY + 0.5 + dy * cpp - dz * spp, dy * spp + dz * cpp); };
-  const ox = 0.2, oy = hipY + 0.42 - 0.0, oz = -0.34;
+  const ox = 0.2, oy = hipY + 0.42 - 0.0, oz = -0.34, mk = 0;
   const g0 = R.state.tris;
   drawGun(R, gun, { origin: A(ox, oy, oz), yaw: pl.ra + mk * 0.95, pitch: pl.rp + mk * 0.15, accent: o.accent, gold: o.gold, far: !!o.far, mid: !o.hi, kit: pl.o && pl.o.kt });
   R.state.gunTris = R.state.tris - g0;

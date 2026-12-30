@@ -25,15 +25,15 @@ const PROFILES = {
 // ---- the zombie campaign
 Object.assign(PROFILES, {
   blackout:  { floor: { trashbag: 26, papers: 26, can: 22, bottle: 12, cardboard: 14, rubble: 9, tire: 7, cone: 9, pallet: 4, bucket: 4, toolbox: 2, manhole: 5, drain: 8, paint: 8 },
-               wall: { poster: 18, vent: 12, graffiti: 14, sign: 8, ext: 3 }, rubble: 'brick' },
+               wall: { vent: 26, sign: 8 }, rubble: 'brick' },
   underpass: { floor: { rubble: 14, papers: 18, can: 16, bottle: 12, trashbag: 14, cardboard: 8, cone: 6, toolbox: 4, bucket: 5, drain: 10, stripe: 6 },
-               wall: { sign: 10, vent: 14, graffiti: 14, ext: 6, poster: 8 }, rubble: 'concrete' },
+               wall: { vent: 26, sign: 8 }, rubble: 'concrete' },
   harbor:    { floor: { pallet: 11, tire: 10, bucket: 8, cardboard: 11, trashbag: 11, rubble: 6, cone: 7, toolbox: 4, papers: 10, can: 12, oil: 4, stripe: 8 },
-               wall: { sign: 10, vent: 10, ext: 6, poster: 5, graffiti: 6 }, rubble: 'concrete' },
+               wall: { vent: 26, sign: 8 }, rubble: 'concrete' },
 });
 // a mill town on a river
 Object.assign(PROFILES, { harrow: { floor: { trashbag: 20, papers: 18, can: 20, bottle: 14, cardboard: 14, rubble: 8, tire: 12, cone: 5, pallet: 12, bucket: 8, toolbox: 4, drain: 6 },
-  wall: { poster: 12, vent: 8, graffiti: 8, sign: 8, ext: 2 }, rubble: 'brick' } });
+  wall: { vent: 26, sign: 8 }, rubble: 'brick' } });
 /** clutter kind -> Blender prop (client/models/props.bin) */
 const PROP = { tire: 'tire', cone: 'cone', bucket: 'bucket', cardboard: 'carton', pallet: 'pallet', toolbox: 'toolbox', rubble: 'rubble', trashbag: 'trashbag' };
 
@@ -45,7 +45,8 @@ export function scatterClutter(map, H) {
   const MARK = { foundry: { manhole: 5, drain: 4, crack: 14, stripe: 10, patch: 8 }, atrium: { crack: 8, drain: 3, patch: 4 }, courtyard: { crack: 6, drain: 3 },
     reactor: { manhole: 5, drain: 6, crack: 12, stripe: 12, patch: 8 }, crosswire: { manhole: 4, drain: 6, crack: 18, stripe: 14, paint: 14, patch: 10 },
     wildwood: { crack: 3 }, wreckage: { crack: 20, stripe: 8, manhole: 3, patch: 12, paint: 6 } }[map.id] || {};
-  const floorSet = { ...Object.fromEntries(Object.entries(prof.floor).map(([k, n]) => [k, map.campaign ? n : Math.round(n * 1.5)])), ...MARK };
+  const LX = map.lane || map.cells ? map.hx - 0.6 : 27, LZ = map.lane || map.cells ? map.hz - 0.6 : 27, LIM = 27, AREA = Math.min(3.6, LX * LZ / (27 * 27) * 0.62);           // long maps get their share of litter from end to end
+  const floorSet = { ...Object.fromEntries(Object.entries(prof.floor).map(([k, n]) => [k, map.campaign ? Math.round(n * AREA) : Math.round(n * 1.5)])), ...MARK };
   const { put, rbox, frustum, U, boxes, near } = H;
   let seed = 2166136261; for (const ch of map.id) seed = Math.imul(seed ^ ch.charCodeAt(0), 16777619) >>> 0;
   const r = () => { seed ^= seed << 13; seed >>>= 0; seed ^= seed >>> 17; seed ^= seed << 5; seed >>>= 0; return seed / 4294967296; };
@@ -77,7 +78,6 @@ export function scatterClutter(map, H) {
     return y;
   }
 
-  const LIM = 27;
   const MAT = prof.rubble;
   const TINTS = {
     can: [[0.7, 0.15, 0.12], [0.2, 0.4, 0.7], [0.75, 0.75, 0.78], [0.2, 0.55, 0.25], [0.8, 0.6, 0.15]],
@@ -173,7 +173,7 @@ export function scatterClutter(map, H) {
       let px = x, pz = z, a = r() * 6.28;
       for (let i = 0; i < 3 + Math.floor(r() * 2); i++) {
         const len = rr(0.8, 1.8), nx = px + Math.cos(a) * len, nz = pz + Math.sin(a) * len;
-        if (floorAt(nx, nz, 0.3) !== y || Math.abs(nx) > LIM || Math.abs(nz) > LIM) break;
+        if (floorAt(nx, nz, 0.3) !== y || Math.abs(nx) > LX || Math.abs(nz) > LZ) break;
         put('plain', U.cyl, [(px + nx) / 2, y + 0.035, (pz + nz) / 2], dirR(nx - px, 0, nz - pz), [0.035, len, 0.035], [0.06, 0.06, 0.07]);
         put('plain', LO, [nx, y + 0.035, nz], null, [0.035, 0.035, 0.035], [0.06, 0.06, 0.07]);
         px = nx; pz = nz; a += rr(-1.0, 1.0);
@@ -234,7 +234,7 @@ export function scatterClutter(map, H) {
     const f = KINDS[kind], pn = PROP[kind]; if (!f && !pn) continue;
     let placed = 0, tries = 0;
     while (placed < count && tries++ < count * 25) {
-      const x = rr(-LIM, LIM), z = rr(-LIM, LIM);
+      const x = rr(-LX, LX), z = rr(-LZ, LZ);
       const pad = kind === 'pallet' || kind === 'log' || kind === 'cable' ? 0.9 : 0.3;
       if (blocked(x, z, pad * 0.7)) continue;
       const y = floorAt(x, z, pad); if (y === null) continue;
@@ -262,14 +262,14 @@ export function scatterClutter(map, H) {
   const trimC = { foundry: [0.3, 0.3, 0.32], atrium: [0.82, 0.78, 0.7], courtyard: [0.7, 0.66, 0.58], reactor: [0.22, 0.25, 0.3], crosswire: [0.35, 0.3, 0.27], wildwood: [0.4, 0.28, 0.17], wreckage: [0.32, 0.31, 0.3] }[map.id] || [0.4, 0.4, 0.4];
   for (const F of faces) {
     const b = F.b, ns = F.n, hgt = Math.min(b.y1, 5.2), horiz = ns[1] !== 0, len = F.len;
-    if (Math.abs((horiz ? (b.x0 + b.x1) : (b.z0 + b.z1)) / 2) > LIM + 3) continue;
+    if (!map.campaign && Math.abs((horiz ? (b.x0 + b.x1) : (b.z0 + b.z1)) / 2) > LIM + 3) continue;
     const yaw = horiz ? 0 : Math.PI / 2, R = yawR(yaw), cx = horiz ? (b.x0 + b.x1) / 2 : (ns[0] > 0 ? b.x1 : b.x0), cz = horiz ? (ns[1] > 0 ? b.z1 : b.z0) : (b.z0 + b.z1) / 2;
     const off = (d) => horiz ? [cx, cz + ns[1] * d] : [cx + ns[0] * d, cz];
     const base = off(0.02), top = off(0.025);
     slab('plain', [base[0], 0.11, base[1]], R, len, 0.22, 0.04, trimC.map(c => c * 0.8));
     slab('plain', [top[0], hgt - 0.12, top[1]], R, len, 0.1, 0.05, trimC);
     slab('plain', [top[0], hgt - 0.2, top[1]], R, len, 0.04, 0.07, trimC.map(c => c * 0.9));
-    if (len > 5) for (let u = 2; u < len - 1; u += 4) { const q = horiz ? [b.x0 + u, cz + ns[1] * 0.04] : [cx + ns[0] * 0.04, b.z0 + u]; slab('plain', [q[0], hgt / 2, q[1]], R, 0.34, hgt - 0.3, 0.08, trimC.map(c => c * 0.95)); }
+    if (len > 5) for (let u = 2; u < len - 1; u += 4) { const q = horiz ? [b.x0 + u, cz + ns[1] * 0.04] : [cx + ns[0] * 0.04, b.z0 + u]; if (H.written && H.written(q[0], q[1], ns[0], ns[1], 0.2, 0, hgt)) continue; slab('plain', [q[0], hgt / 2, q[1]], R, 0.34, hgt - 0.3, 0.08, trimC.map(c => c * 0.95)); }
   }
   const WALL = {
     poster(P) {
@@ -328,9 +328,10 @@ export function scatterClutter(map, H) {
     let x, z, yaw;
     if (F.n[1] !== 0) { x = b.x0 + u; z = F.n[1] > 0 ? b.z1 : b.z0; yaw = F.n[1] > 0 ? 0 : Math.PI; }
     else { z = b.z0 + u; x = F.n[0] > 0 ? b.x1 : b.x0; yaw = F.n[0] > 0 ? Math.PI / 2 : -Math.PI / 2; }
-    if (Math.abs(x) > LIM + 0.4 || Math.abs(z) > LIM + 0.4) continue;
+    if (Math.abs(x) > LX + 0.4 || Math.abs(z) > LZ + 0.4) continue;
     const fx = x + F.n[0] * 0.5, fz = z + F.n[1] * 0.5;
     if (floorAt(fx, fz, 0.1) === null) continue;                       // something solid right in front
+    if (H.written && H.written(x, z, F.n[0], F.n[1], 0.5, 0, 3)) continue;
     if (taken.some(t => Math.hypot(t[0] - x, t[1] - z) < 1.6)) continue;
     // reject if the wall box is cut by an opening here (another box overlapping this spot at head height)
     let clear = true;
