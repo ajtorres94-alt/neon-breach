@@ -7,6 +7,7 @@ import { buildNav, Heap, nearestNode, addPerches } from './nav.js';
 
 import { MB, W } from './mb.js';
 import { CAMPAIGN, CAMPAIGN_IDS } from './campaign.js';
+import { BLACKOUT } from './blackout.js';
 import { HARROW } from './harrow.js';
 
 // ---------------------------------------------------------------- FOUNDRY
@@ -302,13 +303,13 @@ function wreckage() {
 
 // ---------------------------------------------------------------- assembly
 const ARENAS = { foundry, atrium, courtyard, reactor, crosswire, wildwood, wreckage };
-const BUILDERS = { ...CAMPAIGN, ...HARROW, ...ARENAS };
+const BUILDERS = { ...BLACKOUT, ...CAMPAIGN, ...HARROW, ...ARENAS };
 /** Selectable maps: the campaign chapters (the old arenas are kept in the code but no longer offered). */
-export const MAP_IDS = [...CAMPAIGN_IDS, ...Object.keys(HARROW)];
+export const MAP_IDS = [...new Set([...Object.keys(BLACKOUT), ...CAMPAIGN_IDS]), ...Object.keys(HARROW)];
 export const ARENA_IDS = Object.keys(ARENAS);
 const cache = {};
 /** Maps that come in several versions (another start, another crossing): 'name~k'. */
-const MULTI = { harrow: 6 };
+const MULTI = { blackout: 3, harrow: 6 };
 /** One version of a map, drawn at random. */
 export const drawMap = (id) => MULTI[id] ? id + '~' + ((Math.random() * MULTI[id]) | 0) : id;
 
@@ -392,15 +393,20 @@ function computeFlow(m) {
 function goalFlow(m) {
   const nav = m.nav, rev = nav.nodes.map(() => []); for (const a of nav.nodes) for (const j of a.links) rev[j].push(a.i);
   const from = (i) => { const d = new Float64Array(nav.nodes.length).fill(Infinity), open = new Heap(), done = new Uint8Array(d.length); d[i] = 0; open.push(i, 0); while (open.size) { const k = open.pop(); if (done[k]) continue; done[k] = 1; const a = nav.nodes[k]; for (const j of rev[k]) { const b = nav.nodes[j], q = d[k] + Math.hypot(a.x - b.x, a.z - b.z); if (q < d[j]) { d[j] = q; open.push(j, q); } } } return d; };
-  const reach = computeFlow(m), near = (x, z, y = 0) => nearestNode(nav, x, y, z), D = m.finales.map(f => from(near((f.box.x0 + f.box.x1) / 2, (f.box.z0 + f.box.z1) / 2, 0.5).i)), fork = near(m.fork.x, m.fork.z).i, far = Math.max(...D.map(d => d[fork])), at = near((m.start.x0 + m.start.x1) / 2, (m.start.z0 + m.start.z1) / 2).i;
-  m.goalDist = D; const best = (i) => Math.min(...D.map(d => d[i] < d[fork] ? d[i] * far / d[fork] : d[i] - d[fork] + far)), S = best(at);
+  const reach = computeFlow(m), near = (x, z, y = 0) => nearestNode(nav, x, y, z), D = (m.finales || m.exits).map(f => from(near((f.box.x0 + f.box.x1) / 2, (f.box.z0 + f.box.z1) / 2, 0.5).i)), fork = near(m.fork.x, m.fork.z).i, far = Math.max(...D.map(d => d[fork])), at = near((m.start.x0 + m.start.x1) / 2, (m.start.z0 + m.start.z1) / 2).i;
+  m.goalDist = D; m.forkI = fork; const best = (i) => Math.min(...D.map(d => d[i] < d[fork] ? d[i] * far / d[fork] : d[i] - d[fork] + far)), S = best(at);
   m.side = Uint8Array.from(reach, (v, i) => v < Infinity && v - (S - best(i)) > 26 && S - best(i) < S - best(fork) ? 1 : 0);          // streets that lead nowhere this run: the ways in from the other shelters
   return reach.map((v, i) => v < Infinity ? S - best(i) : Infinity);
 }
 
+/** Is (x, z) in one of the safe rooms a map can end in? */
+export const inEnd = (m, x, z, pad = 0) => (m.exits ? m.exits.map(e => e.box) : m.end ? [m.end] : []).some(b => x > b.x0 - pad && x < b.x1 + pad && z > b.z0 - pad && z < b.z1 + pad);
+/** The room a safe-room door belongs to. */
+export const roomOf = (m, d) => { const e = (m.exits || []).find(q => q.door === d.id); return e ? e.box : m[d.zone]; };
+
 function finishCampaign(m) {
   m.nav = buildNav(m);
-  m.flow = m.finales ? goalFlow(m) : computeFlow(m);
+  m.flow = m.finales || m.exits ? goalFlow(m) : computeFlow(m);
   addPerches(m); { const f = new Float64Array(m.nav.nodes.length).fill(Infinity); f.set(m.flow); m.flow = f; }
   const goal = m.end || (m.finale && { x0: m.finale.zone[0], x1: m.finale.zone[1], z0: m.finale.zone[2], z1: m.finale.zone[3] });
   m.goal = goal;

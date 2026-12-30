@@ -26,7 +26,7 @@ for (const id of MAP_IDS.flatMap(i => getMap(i).starts ? [i + '~0', i + '~4', i 
     for (const p of ob.survivors()) p.bot = null;
     for (const p of ob.survivors()) if (p !== v) { const h = far(tp, ob); p.x = h.x; p.z = h.z; p.y = h.y; }
     Object.assign(v, { x: tp.x, y: tp.y, z: tp.z, grounded: true, hp: 100 }); ob.fieldAt = 0;
-    const g = ob.node(tp.x, tp.y, tp.z); let start = g; for (const j of g.links) if (ob.base.flow[j] < Infinity && !Object.values(ob.map.nav.nodes[j].lb || {}).some(b => String(b).startsWith('closet'))) start = ob.map.nav.nodes[j];
+    const g = ob.node(tp.x, tp.y, tp.z); let start = g; for (const j of g.links) if (ob.base.flow[j] < Infinity && !ob.walls.has(ob.map.nav.nodes[j].dyn) && !Object.values(ob.map.nav.nodes[j].lb || {}).some(b => String(b).startsWith('closet'))) start = ob.map.nav.nodes[j];
     const e = ob.spawnInfected('common', start, {}); e.tgt = v.id;
     let hit = false; for (let i = 0; i < 30 * 12 && !hit; i++) { fake += 1000 / 30; ob.tick(1 / 30, fake / 1000); e.retarget = Infinity; e.tgt = v.id; hit = v.hp < 100; }
     if (!hit) { unreachable++; console.log(`  ✗ [${id}] infected can't reach a survivor on the prop at ${tp.x.toFixed(1)},${tp.y.toFixed(2)},${tp.z.toFixed(1)} (common ended at ${e.x.toFixed(1)},${e.y.toFixed(2)},${e.z.toFixed(1)})`); }

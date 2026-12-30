@@ -7,6 +7,7 @@
 //  * threats spawn in the Active Area Set around the team, out of every survivor's sight: mobs mostly from behind
 //    (75%), the slow Bloater ahead, wanderers along the route, bosses at shuffled points along the escape route;
 //  * the director also decides which of the designer's item spots actually hold items this run.
+import { inEnd } from '../shared/maps.js';
 import { findPath } from '../shared/nav.js';
 import { DIRECTOR, INF, SPECIALS, DIFFICULTY, VARIANTS } from '../shared/outbreak.js';
 import { raycast } from '../shared/physics.js';
@@ -102,7 +103,7 @@ export class Director {
       if (map.side && map.side[n.perch ? n.base : n.i]) continue;
       const f = map.flow[n.perch ? n.base : n.i];
       if (ob.inStartRoom(n) && !ob.director.started) continue;
-      if (map.end && n.x > map.end.x0 && n.x < map.end.x1 && n.z > map.end.z0 && n.z < map.end.z1) continue;   // never inside the safe room
+      if (inEnd(map, n.x, n.z)) continue;   // never inside the safe room
       if (pref === 'behind' && !(f < tf.min - 4)) continue;
       if (pref === 'ahead' && !(f > tf.max + 4)) continue;
       if (pref && pref.near) { const v = pref.near; if (Math.hypot(n.x - v.x, n.z - v.z) > 26) continue; }
@@ -128,7 +129,7 @@ export class Director {
     let d = 0; const c = [];
     for (let i = 1; i < path.length; i++) {
       const n = nav.nodes[path[i]], q = nav.nodes[path[i - 1]]; d += Math.hypot(n.x - q.x, n.z - q.z); if (d > 48) break;
-      if (d < 15 || n.y > 0.4 && n.links.length < 3 || m.end && n.x > m.end.x0 && n.x < m.end.x1 && n.z > m.end.z0 && n.z < m.end.z1) continue;
+      if (d < 15 || n.y > 0.4 && n.links.length < 3 || inEnd(m, n.x, n.z)) continue;
       if (!ob.visibleToSurvivors(n.x, n.y, n.z)) c.push(n);
     }
     return c.length ? pick(c) : null;

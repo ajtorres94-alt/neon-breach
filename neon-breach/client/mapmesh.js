@@ -405,9 +405,9 @@ export function buildMapMesh(map) {
       const col = PAINT[d.paint || d.mat] || PAINT.rust, yaw = d.alongZ === false ? Math.PI / 2 : 0, R = yawR(yaw);
       if (CAR) {
         const flip = hash(d.x, d.z) < 0.5 ? yawR(yaw + Math.PI) : R;                                  // half of them face the other way
-        ['carpaint', 'plain', 'carglass'].forEach((mat, c) => put(mat, carMesh(c, col), [d.x, 0, d.z], flip, [1, 1, 1], [1, 1, 1])); return;
+        ['carpaint', 'plain', 'carglass'].forEach((mat, c) => put(mat, carMesh(c, col), [d.x, d.y || 0, d.z], flip, [1, 1, 1], [1, 1, 1])); return;
       }
-      const L = (lx, ly, lz) => [d.x + R[0] * lx + R[6] * lz, ly, d.z + R[2] * lx + R[8] * lz];
+      const L = (lx, ly, lz) => [d.x + R[0] * lx + R[6] * lz, ly + (d.y || 0), d.z + R[2] * lx + R[8] * lz];
       put('plain', rbox(0.95, 0.42, 2.1, 0.22), L(0, 0.57, 0), R, [1, 1, 1], col);
       put('plain', rbox(0.84, 0.3, 1.05, 0.2), L(0, 1.25, -0.15), R, [1, 1, 1], [0.1, 0.14, 0.18]);          // glass band
       put('plain', rbox(0.8, 0.05, 0.95, 0.04), L(0, 1.58, -0.15), R, [1, 1, 1], col.map(c => c * 0.9));      // roof
@@ -450,7 +450,7 @@ export function buildMapMesh(map) {
     },
     lamp(d) {
       const h = d.h || 5;
-      if (prop('lamp', [d.x, 0, d.z], null, undefined, [1, h / 5, 1])) return;
+      if (prop('lamp', [d.x, d.y || 0, d.z], null, undefined, [1, h / 5, 1])) return;
       put('plain', U.cyl, [d.x, h / 2, d.z], null, [0.07, h, 0.07], [0.12, 0.13, 0.14]);
       put('plain', rbox(0.5, 0.045, 0.1, 0.03), [d.x + 0.45, h, d.z], null, [1, 1, 1], [0.12, 0.13, 0.14]);
       put('glow', rbox(0.18, 0.05, 0.12, 0.04), [d.x + 0.85, h - 0.07, d.z], null, [1, 1, 1], [1, 0.95, 0.8]);

@@ -36,8 +36,10 @@ Deploy anywhere that runs Node ≥ 18 (Railway, Fly, Render…): the start comma
 - **Numbers**: about 20 infected around you in quiet stretches, 100 or more at once in a horde (up to 160-200 on Hard and Expert, never above 200). Only a few can claw one survivor at a time.
 - **Height**: infected climb to windows, fire escapes, container tops and roofs and drop on the team from there; player infected can climb the same spots.
 - **Safe-room doors**: tap Use to open or close, hold it to lock or unlock (from inside). The infected pound on a shut door: a locked one holds far longer. A chapter ends when everyone is in and the door is shut.
+- **Blackout** (`shared/blackout.js`): semi-linear, on the same town grid as Harrow Creek (`shared/town.js`). Each run draws one of three starts (Sal's diner, the Meridian hotel, the fifth precinct), which meet at Mercer Square. The middle runs up through the flats, over the shops, across the car park and the roofs to Fifth & Mercer; its last alarm raises two barriers and the team picks one of two safe rooms, the metro stairs or the loading dock (`exits`). The chapter ends when everyone alive is in the same one with the door shut. Each note is tied to the street it was written in, so every start tells its own beginning.
+- **Upper floors** (`shared/places.js`): `arcade` (galleries round a hall), `parkade` (over the open top deck), `rooftops` (planks over an alley; whoever falls gets out through the cellar passage), `houses` (up the front stairs, down the back), `stacks` (over the containers) and `flats`. The ground floor is blocked in each, so the way on is upstairs: about 110-150 m of every run in the first three chapters. `test/validate-campaign.js` fails if that shrinks to almost nothing.
 - **Harrow Creek** (`shared/harrow.js`): a standalone, semi-linear mission in a rainy mill town. Each run draws one of six versions: three places to start (trailer court, rail sidings, motel) and one of two river crossings (covered bridge or weir). The ways in meet at Mill Square, the crossings meet at the sawmill, and there the team picks its way out: the helicopter on Signal Hill or the boat at the Landing. Five crescendos a run, of three kinds: hold until the gate opens, throw two switches, or run while a siren calls the horde until someone shuts it off. Alarms grow from 35% of a full horde to 75%. `getMap('harrow~k')` gives version k; `Town` in that file builds a map from a grid of cells, streets and links, for more maps like it.
-- **Length**: a chapter is a route of about 1,000 m through 17 lanes (Blackout 1,035, Underpass 1,052, Harbor 1,054, Harrow Creek 957-981 depending on the version).
+- **Length**: a chapter is a route of about 1,000 m (Blackout 1,011-1,022 depending on the start, Underpass 1,070, Harbor 1,086, Harrow Creek 957-981 depending on the version). Underpass and Harbor are 17 lanes.
 - **Places** (`shared/places.js`): flats with stairs up one side and down the other, houses, a market, an army checkpoint, a ward and an avenue. Dividers between lanes are rows of buildings; balconies, fire escapes and porches only go on a wall with a building behind it.
 - **Storytelling** (`shared/story.js`, drawn by `client/notes.js`): survivors' notes, flyers and wall paint tell what happened on each map, in route order. Look at a note from close up to read it in the HUD.
 - **Item outlines**: anything you can pick up gets an outline through its own shape within 3 m. The ammo point is a pile of loose ammunition.
@@ -48,7 +50,7 @@ Deploy anywhere that runs Node ≥ 18 (Railway, Fly, Render…): the start comma
 - **Downs**: three on Easy, two on Normal, one on Hard, none on Expert; the next one kills. The dead come back in a rescue closet further on, and the team has to open its door.
 - **Sprint**: hold Sprint for up to 5 seconds of stamina; it refills in 8 after a short pause.
 - **Gunsmith**: eight scopes, barrels, magazines, grips, stocks and attachments per gun, each with a drawback (`shared/gunsmith.js`). Head shots shorten every weapon's time to kill.
-- **Choke points and events**: every chapter is one route snaking through 17 lanes with narrow gaps, doorways, an overpass corridor and a stairwell. Each chapter has two places where the street splits, and **the Director may barricade one side of one of them**, a **crescendo** (an alarm gate / flood shutter: start it and hold out until it opens) and, in Harbor, a **finale** (radio the boat, survive the waves and two Brutes, then get everyone onto the pier).
+- **Choke points and events**: Underpass and Harbor are one route snaking through 17 lanes with narrow gaps, doorways, an overpass corridor and a stairwell. Each chapter has two places where the street splits, and **the Director may barricade one side of one of them**, a **crescendo** (an alarm gate / flood shutter: start it and hold out until it opens) and, in Harbor, a **finale** (radio the boat, survive the waves and two Brutes, then get everyone onto the pier).
 
 ## How the AI Director works
 
@@ -84,9 +86,11 @@ server/outbreak.js     Outbreak rules: survivors (downs, revives, items, closets
 server/director.js     the AI Director (intensity, pacing, spawns, bosses, items, crescendo, finale)
 server/fields.js       flow fields for the horde
 server/survivorbots.js survivor bots: follow the team, shoot (pinners first), shove, free pins, revive, heal, pick up
+shared/town.js         streets on a grid of 14 m cells: walls, links, balconies, alarms, shelters
+shared/blackout.js     Blackout: three starts, two safe rooms
 shared/harrow.js       Harrow Creek: grid-built town, versions, alarm kinds, two endings
 shared/places.js       buildings and set places used by the chapters; shared/story.js the notes, flyers and wall paint
-shared/campaign.js     the three chapters, authored in lane coordinates (barricades, gates, closets, item spots, lights)
+shared/campaign.js     Underpass and Harbor, authored in lane coordinates (barricades, gates, closets, item spots, lights)
 shared/outbreak.js     survivor rules, infected classes, items, director tuning, difficulty
 shared/gunsmith.js     gun parts and what they change; shared/maps.js map assembly, flow distance; shared/nav.js navigation (links tagged by the dynamic boxes that block them)
 client/outbreak.js     client side: snapshots, controls for both sides, HUD, audio cues, lights (flashlights, fires)

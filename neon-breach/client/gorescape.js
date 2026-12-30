@@ -2,6 +2,7 @@
 // bloody hands on walls and cars. Placed from the map itself with a fixed seed, so everyone in a room sees the same bodies in the
 // same places (and a Crawler can hide among them). Bodies are drawn by client/outbreak.js, the stains by client/gl.js.
 import { hitBox, floorAt, raycast } from '/shared/physics.js';
+import { inEnd } from '/shared/maps.js';
 import { carSpot } from './mapmesh.js';
 
 export const BODIES = [60, 70];
@@ -12,7 +13,7 @@ const inZ = (Z, x, z, p = 0) => Z && x > Z.x0 - p && x < Z.x1 + p && z > Z.z0 - 
 /** The bodies of a chapter: [{ k, rx, ry, rz, yaw, seed, hs }]. */
 export function bodiesOf(map) {
   if (!map.campaign && !map.lane) return []; const id = map.key || map.id; if (cache.has(id)) return cache.get(id);
-  const r = rng(id, 77), want = BODIES[0] + Math.floor(r() * (BODIES[1] - BODIES[0] + 1)), out = [], B = map.boxes, N = map.nav.nodes.filter(n => !n.perch && !n.dyn && n.links.length > 3 && map.flow[n.i] < Infinity && !inZ(map.start, n.x, n.z, 0.5) && !inZ(map.end, n.x, n.z, 0.5));
+  const r = rng(id, 77), want = BODIES[0] + Math.floor(r() * (BODIES[1] - BODIES[0] + 1)), out = [], B = map.boxes, N = map.nav.nodes.filter(n => !n.perch && !n.dyn && n.links.length > 3 && map.flow[n.i] < Infinity && !inZ(map.start, n.x, n.z, 0.5) && !inEnd(map, n.x, n.z, 0.5));
   const keep = [...map.pickups.filter(p => p.spot !== 'air').map(p => [p.x, p.z, 1.1]), ...map.dyn.map(d => [(d.box.x0 + d.box.x1) / 2, (d.box.z0 + d.box.z1) / 2, d.kind === 'oil' ? 1 : 2]), ...map.decor.filter(d => d.k === 'scene' && d.model !== 'medcab').map(d => [d.x, d.z, 0.9]), ...(map.crescendos || []).map(c => [c.x, c.z, 1.4]), ...(map.finale ? [[map.finale.radio.x, map.finale.radio.z, 1.5]] : [])];
   const fits = (x, y, z, yaw) => { for (const d of [-0.95, -0.5, 0, 0.5, 0.95]) { const px = x - Math.sin(yaw) * d, pz = z - Math.cos(yaw) * d; if (hitBox(B, px, y + 0.06, pz, 0.27, 0.5) || Math.abs(floorAt(B, px, pz, y + 0.4) - y) > 0.05) return false; } return true; };
   for (let g = 0; g < 9000 && out.length < want; g++) {

@@ -153,7 +153,8 @@ export function survivorBotThink(ob, p, dt, t) {
   else {
     if (p.pills && p.hp + p.tmp < 55 && calm) ob.onPills(p);
     // closets with a survivor inside
-    const cl = ob.base.closets.find(c => ob.closed.has(c.door) && ob.survivors().some(q => q.closet === c) && Math.hypot(c.out.x - p.x, c.out.z - p.z) < 22);
+    const shutAt = ob.cresc && !ob.cresc.opened ? ob.flowOf(ob.crescNow.x, 0, ob.crescNow.z) + 1.5 : Infinity;                             // not one behind a gate that has yet to be opened
+    const cl = ob.base.closets.find(c => ob.closed.has(c.door) && ob.flowOf(c.out.x, 0, c.out.z) < shutAt && ob.survivors().some(q => q.closet === c) && Math.hypot(c.out.x - p.x, c.out.z - p.z) < 22);
     if (cl) { goal = { x: cl.out.x, y: 0, z: cl.out.z, key: 'closet' }; stopAt = 1.2; act = 'use'; }
     // pick up what is useful within a few metres
     if (!goal && calm || !goal && nearCommons === 0) {

@@ -1,5 +1,6 @@
 // Client side of Outbreak: survivor states, the horde and specials (smoothed between snapshots), corpses, thrown
 // items, acid and fire, dynamic map pieces, the survivor / infected HUD, controls for both sides and the audio cues.
+import { roomOf } from '/shared/maps.js';
 import { bodiesOf } from './gorescape.js';
 import { drawHeli, heliAt, heliBeam } from './heli.js';
 import { drawUsables, drawBeacons, beaconLights, flips, resetUsables } from './usables.js';
@@ -342,7 +343,7 @@ export function drawWorld(R, t, cam) {
   for (const a of OB.ar) if (a[1] === 'pipe') drawObItem(R, 'pipe', a[2], a[3] + 0.05, a[4], 0, t);
   // closed dynamic pieces, the alarm panel, the radio
   if (map && map.props) drawUsables(R, map, OB.st, cam, t);
-  if (map && map.dyn) for (const d of map.dyn) { if (d.kind === 'oil' || d.kind === 'table' || d.kind === 'tableup') continue; if (d.kind === 'safedoor') { const q = map.safe.find(x => x.id === d.id), z = map[q.zone], b = d.box, ax = b.x1 - b.x0 > b.z1 - b.z0; drawDyn(R, { ...d, open: OB.doorK.get(d.id) ?? 0, locked: ((OB.st || {}).lk || '').split(',').includes(d.id), into: Math.sign(ax ? (z.z0 + z.z1) / 2 - q.z : (z.x0 + z.x1) / 2 - q.x) || 1 }, t); } else if (map.boxes.includes(d.box)) drawDyn(R, d, t); }
+  if (map && map.dyn) for (const d of map.dyn) { if (d.kind === 'oil' || d.kind === 'table' || d.kind === 'tableup') continue; if (d.kind === 'safedoor') { const q = map.safe.find(x => x.id === d.id), z = roomOf(map, q), b = d.box, ax = b.x1 - b.x0 > b.z1 - b.z0; drawDyn(R, { ...d, open: OB.doorK.get(d.id) ?? 0, locked: ((OB.st || {}).lk || '').split(',').includes(d.id), into: Math.sign(ax ? (z.z0 + z.z1) / 2 - q.z : (z.x0 + z.x1) / 2 - q.x) || 1 }, t); } else if (map.boxes.includes(d.box)) drawDyn(R, d, t); }
   const st = OB.st || {};
   if (map && map.crescendos) map.crescendos.forEach((c, i) => { if (Math.hypot(c.x - cam.x, c.z - cam.z) < 50) drawPanel(R, c, 'panel', i < (st.cn || 0) ? 2 : i > (st.cn || 0) ? 0 : st.cr > 0 ? st.cr : 0, t); });
   if (map && map.crescendos) { const c = map.crescendos[st.cn || 0], on = st.cs || ''; map.crescendos.forEach((q, i) => (q.sw || []).forEach((w, k) => { if (Math.hypot(w.x - cam.x, w.z - cam.z) < 50) drawPanel(R, w, 'panel', i < (st.cn || 0) || q === c && on.includes(k + 1) ? 2 : 0, t); })); for (const q of map.crescendos) if (q.off && Math.hypot(q.off.x - cam.x, q.off.z - cam.z) < 50) drawPanel(R, q.off, 'panel', st.si ? 1 : 2, t); }
@@ -553,7 +554,7 @@ function usePrompt() {
   { const fx0 = -Math.sin(s.yaw), fz0 = -Math.cos(s.yaw);
     for (const d of map.safe || []) {
       const b0 = map.dyn.find(x => x.id === d.id).box, x = clamp(b.x, b0.x0, b0.x1), z = clamp(b.z, b0.z0, b0.z1), l = Math.hypot(x - b.x, z - b.z); if (l > 2.3 || l > 0.7 && ((x - b.x) * fx0 + (z - b.z) * fz0) / l < 0.2) continue;
-      const Z = map[d.zone], inside = b.x > Z.x0 && b.x < Z.x1 && b.z > Z.z0 && b.z < Z.z1, shut = map.boxes.includes(b0), lk = ((OB.st || {}).lk || '').split(',').includes(d.id);
+      const Z = roomOf(map, d), inside = b.x > Z.x0 && b.x < Z.x1 && b.z > Z.z0 && b.z < Z.z1, shut = map.boxes.includes(b0), lk = ((OB.st || {}).lk || '').split(',').includes(d.id);
       return lk ? `HOLD ${key('use')}TO UNLOCK${inside ? '' : ' (3 SECONDS FROM OUTSIDE)'}` : `${key('use')}${shut ? 'OPEN' : 'CLOSE'}${inside ? ' · HOLD TO LOCK' : ''}`;
     } }
   for (const c of map.closets || []) if (map.boxes.includes((map.dyn.find(d => d.id === c.door) || {}).box) && Math.hypot(c.out.x - b.x, c.out.z - b.z) < 2.6) return `${key('use')}OPEN THE DOOR`;

@@ -13,7 +13,7 @@ function make(n = 0) {
 }
 // a straight, open lane with a wall at the end, found on the real map
 function lane(ob) {
-  for (const n of ob.map.nav.nodes) { if (n.y > 0.1 || ob.base.flow[n.i] < 60 || !isFinite(ob.base.flow[n.i])) continue;
+  for (const n of ob.map.nav.nodes) { if (n.y > 0.1 || ob.base.side && ob.base.side[n.i] || ob.base.flow[n.i] < 60 || !isFinite(ob.base.flow[n.i])) continue;
     for (const [ux, uz] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) { let d = 0; while (d < 26 && !hitBox(ob.map.boxes, n.x + ux * d, 0.6, n.z + uz * d, 0.6, 1.2)) d += 0.25; if (d > 12 && d < 22) return { n, ux, uz, d }; } }
 }
 const put = (p, x, z, y = 0) => Object.assign(p, { x, y, z, vx: 0, vz: 0, hp: 100, tmp: 0, down: false, dead: false, alive: true, pinBy: null });

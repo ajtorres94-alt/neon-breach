@@ -2,7 +2,7 @@
 // AI or player-controlled), the Director, chapter flow for Campaign and the two halves of Versus.
 import { P, raycast, rayAABB, hitBox, floorAt, norm3, dirFromAngles } from '../shared/physics.js';
 import { nearestNode, findPath } from '../shared/nav.js';
-import { getMap, drawMap } from '../shared/maps.js';
+import { getMap, drawMap, inEnd, roomOf } from '../shared/maps.js';
 import { WEAPONS } from '../shared/weapons.js';
 import { USABLES, SURV, INF, ITEMS, SPECIALS, DIRECTOR, HELI, DIFFICULTY, ST, KIND_IDS, BODY, isCommon } from '../shared/outbreak.js';
 import { Usables } from './usables.js';
@@ -42,7 +42,7 @@ export class Outbreak {
     this.endAt = 0; this.endTimer = 0;
     this.crN = 0; this.cresc = base.crescendos.length ? { started: false, openAt: 0 } : null;            // the alarm gates, one after the other
     this.fin = base.finale ? { started: false, rescue: false } : null;
-    this.finN = base.finales ? (Math.random() * base.finales.length) | 0 : 0;                            // which way out: until somebody makes the call, only the bots go by it
+    { const W = base.finales || base.exits; this.finN = W ? (Math.random() * W.length) | 0 : 0; }                            // which way out: until somebody makes the call, only the bots go by it
     this.siren = null;                   // an alarm that goes on until somebody shuts it off
     this.closetUsed = new Set();
     this.half = room.vsHalf || 1;
@@ -62,7 +62,12 @@ export class Outbreak {
   get crescNow() { return this.base.crescendos[this.crN]; }
   get finale() { return this.base.finales ? this.base.finales[this.finN] : this.base.finale; }
   /** Where this run ends. */
-  get goal() { return this.base.finales ? this.finale.box : this.base.goal; }
+  get goal() { return this.base.finales ? this.finale.box : this.base.exits ? this.base.exits[this.finN].box : this.base.goal; }
+  /** Two safe rooms to choose from: the team is going to the one its people are walking towards. Bots alone keep to the one they drew. */
+  pickExit() {
+    const m = this.base, near = (p) => { const n = this.node(p.x, p.y, p.z); if (!n || n.perch) return -1; const f = m.goalDist.map((d, i) => d[n.i] - d[m.forkI]), i = f[0] < f[1] ? 0 : 1; return f[i] < -4 ? i : -1; };
+    const up = this.survivorsUp().filter(p => !p.down), H = up.filter(p => !p.bot), v = H.sort((a, b) => (b.maxFlow || 0) - (a.maxFlow || 0)).map(near).filter(i => i >= 0); if (v.length) this.finN = v[0];
+  }
   setDyn(id, close) {
     const d = this.base.dyn.find(x => x.id === id); if (!d) return;
     const has = this.map.boxes.includes(d.box);
@@ -85,13 +90,14 @@ export class Outbreak {
     for (const d of this.doors.values()) { const b = d.dyn.box, x = Math.max(b.x0, Math.min(b.x1, p.x)), z = Math.max(b.z0, Math.min(b.z1, p.z)), dx = x - p.x, dz = z - p.z, l = Math.hypot(dx, dz); if (l < reach && Math.abs(p.y) < 2 && (l < 0.7 || (dx * fx + dz * fz) / l > 0.2)) return d; }
     return null;
   }
-  insideOf(d, p) { return inZone(this.base[d.zone], p.x, p.z); }
+  zoneOf(d) { return roomOf(this.base, d); }
+  insideOf(d, p) { return inZone(this.zoneOf(d), p.x, p.z); }
   shut(d) { return this.closed.has(d.id); }
   openDoor(d, by) { if (!this.shut(d) || d.locked) return false; d.pound = 0; this.setDyn(d.id, false); this.room.emit({ e: 'sdoor', id: d.id, open: 1, by: by ? by.id : 0 }); return true; }
   closeDoor(d, by) {
     if (this.shut(d)) return true;
     const b = d.dyn.box; for (const p of this.survivors()) if (p.alive && !p.dead && p.x > b.x0 - 0.4 && p.x < b.x1 + 0.4 && p.z > b.z0 - 0.4 && p.z < b.z1 + 0.4 && p.y < 2.4) { if (by) this.room.emit({ e: 'doorno', why: 'SOMEONE IS IN THE DOORWAY' }, by.id); return false; }
-    const alongX = b.x1 - b.x0 > b.z1 - b.z0, z = this.base[d.zone], mid = alongX ? (z.z0 + z.z1) / 2 : (z.x0 + z.x1) / 2, line = alongX ? (b.z0 + b.z1) / 2 : (b.x0 + b.x1) / 2, out = Math.sign(line - mid) || 1;
+    const alongX = b.x1 - b.x0 > b.z1 - b.z0, z = this.zoneOf(d), mid = alongX ? (z.z0 + z.z1) / 2 : (z.x0 + z.x1) / 2, line = alongX ? (b.z0 + b.z1) / 2 : (b.x0 + b.x1) / 2, out = Math.sign(line - mid) || 1;
     for (const e of [...this.ents, ...this.infectedPlayers()]) if (e.x > b.x0 - 0.5 && e.x < b.x1 + 0.5 && e.z > b.z0 - 0.5 && e.z < b.z1 + 0.5) { if (alongX) e.z = line + out * 0.75; else e.x = line + out * 0.75; if (!e.ent) this.room.send(e, { t: 'tp', x: e.x, y: e.y, z: e.z }); }     // whoever stands in the opening is shoved back out
     d.pound = 0; this.setDyn(d.id, true); this.room.emit({ e: 'sdoor', id: d.id, open: 0, by: by ? by.id : 0 }); return true;
   }
@@ -109,7 +115,7 @@ export class Outbreak {
       if (t - h.at >= h.dur) { p.doorHold = null; this.lockDoor(h.d, !h.d.locked, p); }
     }
     // bots: the last safe room is shut behind the team if nobody else does it
-    const d = [...this.doors.values()].find(x => x.zone === 'end'), up = this.survivorsUp();
+    const up = this.survivorsUp(), E = [...this.doors.values()].filter(x => x.zone === 'end'), d = E.find(x => up.length && this.insideOf(x, up[0])) || E[0];
     if (d && !this.shut(d) && up.length && up.every(p => this.insideOf(d, p)) && up.some(p => !p.down)) { d.wait = (d.wait || 0) + dt; const bot = up.find(p => p.bot && !p.down && !p.pinBy); if (bot && d.wait > (up.some(p => !p.bot) ? 5 : 0.8)) { this.closeDoor(d, bot); d.wait = 0; } } else if (d) d.wait = 0;
   }
 
@@ -164,7 +170,7 @@ export class Outbreak {
     const nav = this.map.nav, ix = Math.floor((x + nav.hx) / nav.cell), iz = Math.floor((z + nav.hz) / nav.cell), c = [];
     for (let dx = -2; dx <= 2; dx++) for (let dz = -2; dz <= 2; dz++) { const l = nav.grid.get((ix + dx) + ',' + (iz + dz)); if (l) for (const n of l) if (this.base.flow[n.i] < Infinity && !(n.dyn && this.walls.has(n.dyn))) c.push([(n.x - x) ** 2 + (n.z - z) ** 2 + 12 * (n.y - y) ** 2, n]); }
     c.sort((a, b) => a[0] - b[0]);
-    for (let k = 0; k < c.length && k < 8; k++) {
+    for (let k = 0; k < c.length && k < 26; k++) {                                                     // far enough down the list to get past the upper floor next door
       const n = c[k][1], dx = n.x - x, dz = n.z - z, L = Math.hypot(dx, dz);
       if (L < 0.2 || !raycast(this.map.boxes, [x, Math.max(y, n.y) + 0.7, z], [dx / L, 0, dz / L], L)) return n;
     }
@@ -1131,7 +1137,7 @@ export class Outbreak {
   canMaterialize(p) {
     for (const s of this.survivorsUp()) if (Math.hypot(s.x - p.x, s.z - p.z) < 9) return 0;
     if (this.visibleToSurvivors(p.x, p.y, p.z)) return false;
-    if (inZone(this.base.start, p.x, p.z) || inZone(this.base.end, p.x, p.z)) return 0;
+    if (inZone(this.base.start, p.x, p.z) || inEnd(this.base, p.x, p.z)) return 0;
     return true;
   }
   /** Primary attack of a player-controlled infected: claw (or the Brute's punch). */
@@ -1268,7 +1274,7 @@ export class Outbreak {
     if (this.heli && !this.heli.dropped && t >= this.heli.dropAt) { this.heli.dropped = true; this.airdrop(this.heli); }
     if (t < this.heliAt) return; this.heliAt = t + rnd(...H.every);
     const tf = this.teamFlow, slot = this.room.pickups.find(p => p.spot === 'air' && !p.active); if (!tf) return;
-    const spots = this.map.nav.nodes.filter(n => { const f = this.base.flow[n.i]; return f > tf.max + 4 && f < tf.max + 30 && !(this.base.side && this.base.side[n.i]) && !n.dyn && !n.perch && n.y < 1.3 && !inZone(this.base.end, n.x, n.z) && !raycast(this.map.boxes, [n.x, n.y + 0.5, n.z], [0, 1, 0], 30); });
+    const spots = this.map.nav.nodes.filter(n => { const f = this.base.flow[n.i]; return f > tf.max + 4 && f < tf.max + 30 && !(this.base.side && this.base.side[n.i]) && !n.dyn && !n.perch && n.y < 1.3 && !inEnd(this.base, n.x, n.z) && !raycast(this.map.boxes, [n.x, n.y + 0.5, n.z], [0, 1, 0], 30); });
     const n = spots[(Math.random() * spots.length) | 0]; if (!n) { this.heliAt = t + 8; return; }                                    // under a roof just now: try again shortly
     const a = Math.random() * Math.PI * 2, kind = slot ? pickHeli() : null; this.heli = { x: n.x, y: n.y, z: n.z, a, slot, kind, dropAt: t + H.reach / H.speed, dropped: !slot };
     this.room.emit({ e: 'heli', x: r2(n.x), y: r2(n.y), z: r2(n.z), a: r2(a), k: kind });
@@ -1314,7 +1320,7 @@ export class Outbreak {
       if (p.y < -12) this.die(p, null, 'fall');
     }
     // crescendo gate
-    if (this.cresc && this.cresc.started && !this.cresc.opened && t >= this.cresc.openAt) { const g = this.crescNow.gate; if (this.crN < this.base.crescendos.length - 1) { this.crN++; this.cresc = { started: false, openAt: 0 }; } else this.cresc.opened = true; this.setDyn(g, false); room.emit({ e: 'door', id: g, open: 1 }); if (!this.siren) room.emit({ e: 'banner', msg: 'THE GATE IS OPEN - MOVE!' }); }
+    if (this.cresc && this.cresc.started && !this.cresc.opened && t >= this.cresc.openAt) { const g = this.crescNow.gate, also = this.crescNow.also || []; if (this.crN < this.base.crescendos.length - 1) { this.crN++; this.cresc = { started: false, openAt: 0 }; } else this.cresc.opened = true; for (const q of [g, ...also]) { this.setDyn(q, false); room.emit({ e: 'door', id: q, open: 1 }); } if (!this.siren) room.emit({ e: 'banner', msg: 'THE GATE IS OPEN - MOVE!' }); }
     if (this.siren && !this.director.panic) this.siren = null;
     this.checkEnd(t);
   }
@@ -1325,6 +1331,7 @@ export class Outbreak {
       if (this.closetUsed.has(c.door) || !this.closed.has(c.door)) continue;
       const f = this.flowOf(c.out.x, 0, c.out.z);
       if (f < tf.max + 8) continue;
+      if (this.base.goalDist) { const m = this.base, n = this.node(c.out.x, 0, c.out.z), D = m.goalDist.map(d => d[n.i] - d[m.forkI]); if (D[this.finN] > 1 && Math.min(...D) < -1) continue; }      // not down the way out nobody is taking
       this.closetUsed.add(c.door);
       p.dead = false; p.alive = true; p.closet = c; p.down = false; p.hp = 50; p.tmp = 0; p.downs = 0;
       p.x = c.x; p.z = c.z; p.y = Math.max(0, floorAt(this.map.boxes, c.x, c.z, 1)); p.owned = new Set(['pistol']); p.wpn = 'pistol';
@@ -1343,8 +1350,9 @@ export class Outbreak {
     if (!live.length) return this.wipe();
     // reached the safe room: every surviving survivor inside (downed ones count)
     if (this.base.end) {
-      const inside = live.every(p => inZone(this.base.end, p.x, p.z));
-      const door = [...this.doors.values()].find(d => d.zone === 'end');
+      if (this.base.exits && t >= (this.exitAt || 0)) { this.exitAt = t + 0.5; this.pickExit(); }
+      const E = [...this.doors.values()].filter(d => d.zone === 'end'), door = E.find(d => this.insideOf(d, live[0])) || E[0], box = door ? this.zoneOf(door) : this.base.end;
+      const inside = live.every(p => inZone(box, p.x, p.z));                                          // all in the same one
       this.closeUp = inside && door && !this.shut(door);                                          // everyone is in: the door still has to be shut
       if (inside && live.some(p => !p.down) && (!door || this.shut(door))) { this.endTimer += 1 / 30; if (this.endTimer > 1.2) this.chapterDone(live); }
       else this.endTimer = 0;

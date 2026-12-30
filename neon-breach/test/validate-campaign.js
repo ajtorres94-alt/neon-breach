@@ -16,6 +16,12 @@ for (const id of ALL) {
   }
   const start = nearestNode(nav, m.spawns.t0[0].x, m.spawns.t0[0].y, m.spawns.t0[0].z);
   const g = m.goal, goal = nearestNode(nav, (g.x0 + g.x1) / 2, 0, (g.z0 + g.z1) / 2);
+  if (m.exits) {                                                                                         // two safe rooms: each one walkable, as far as the other, and shut off until the last alarm is done
+    const cl = new Set(m.dyn.filter(d => ['closet', 'oil', 'table'].includes(d.kind)).map(d => d.id)), len = m.exits.map(e => { const n = nearestNode(nav, (e.box.x0 + e.box.x1) / 2, 0, (e.box.z0 + e.box.z1) / 2);
+      if (!findPath(nav, start.i, n.i, cl)) bad(m, `no way to ${e.sign}`); if (!m.safe.some(q => q.id === e.door)) bad(m, `${e.sign} has no door`); for (const c of m.crescendos) if (findPath(nav, start.i, n.i, new Set([...cl, c.gate, ...(c.also || [])]))) bad(m, `${e.sign} can be reached with ${c.gate} shut`); return m.flow[n.i]; });
+    if (Math.abs(len[0] - len[1]) > 4) bad(m, 'progress is not the same at both exits: ' + len.map(v => v.toFixed(0)));
+  }
+  { const up = new Set(); const p = findPath(nav, start.i, goal.i, new Set(m.dyn.filter(d => ['closet', 'oil', 'table'].includes(d.kind)).map(d => d.id))) || []; for (const i of p) if (nav.nodes[i].y > 2.4) up.add(i); console.log(`  upstairs: ${up.size * 2} m of the way`); if (m.chapter < 4 && up.size < 20) bad(m, 'hardly any of the way is upstairs'); }
   if (m.finales) {                                                                                       // every way out: walkable, as long as the others, its radio in reach, and only once all the alarms are done
     const len = m.finales.map(f => { const n = nearestNode(nav, (f.box.x0 + f.box.x1) / 2, 0.5, (f.box.z0 + f.box.z1) / 2), r = nearestNode(nav, f.radio.x, 0.5, f.radio.z), cl = new Set(m.dyn.filter(d => ['closet', 'oil', 'table'].includes(d.kind)).map(d => d.id));
       if (!findPath(nav, start.i, n.i, cl)) bad(m, `no way to ${f.sign}`); if (Math.hypot(r.x - f.radio.x, r.z - f.radio.z) > 2.2 || !findPath(nav, start.i, r.i, cl)) bad(m, `the radio at ${f.sign} is out of reach`);
