@@ -205,7 +205,7 @@ game.on('match', () => { show('end', false); stopVote(); });
 game.on('end', (m) => {
   const mine = game.roster.get(game.myId) || {};
   let title = 'DRAW', cls = '', sub = '';
-  if (m.winner.campaign) { title = 'RESCUED'; cls = 'win'; sub = 'The boat pulls away from the pier. Campaign complete.'; }
+  if (m.winner.campaign) { title = 'RESCUED'; cls = 'win'; { const f = finaleOf((OB.st || {}).fw); sub = f.kind === 'heli' ? 'The helicopter lifts off the hill. You made it.' : f.kind === 'boat' ? 'The boat pulls away from the landing. You made it.' : 'The boat pulls away from the pier. Campaign complete.'; } }
   else if (m.winner.squads) { const ms = (game.roster.get(game.myId) || {}).sq; const won = ms === m.winner.id; title = won ? 'VICTORY' : 'DEFEAT'; cls = won ? 'win' : 'lose'; sub = `Squad ${'AB'[m.winner.id]} wins ${m.teamScore[m.winner.id]} to ${m.teamScore[1 - m.winner.id]}`; }
   else if (m.winner.type === 'team') { const won = mine.team === m.winner.id; title = won ? 'VICTORY' : 'DEFEAT'; cls = won ? 'win' : 'lose'; sub = teamInfo(m.winner.id).name + ' wins'; }
   else if (m.winner.type === 'player') { const won = m.winner.id === game.myId; title = won ? 'VICTORY' : 'DEFEAT'; cls = won ? 'win' : 'lose'; const w = m.players.find(p => p.id === m.winner.id); sub = w ? w.name + ' wins' : ''; }

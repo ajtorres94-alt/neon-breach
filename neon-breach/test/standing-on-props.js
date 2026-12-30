@@ -1,18 +1,18 @@
 // Regression: nobody may get stranded, or be safe, on top of a table, car or crate. Those tops are standable but linked to
 // nothing in the nav graph; bots used to freeze there and the horde lost its path to anyone standing on one.
-import { MAP_IDS } from '../shared/maps.js';
+import { MAP_IDS, getMap } from '../shared/maps.js';
 import { hitBox, P } from '../shared/physics.js';
 let fake = 1.8e12; Date.now = () => fake;
 { let a = 99; Math.random = () => { a = (a + 0x6D2B79F5) | 0; let t = Math.imul(a ^ (a >>> 15), 1 | a); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) / 4294967296; }; }
 const { Room } = await import('../server/room.js');
 let fails = 0;
-for (const id of MAP_IDS) {
+for (const id of MAP_IDS.flatMap(i => getMap(i).starts ? [i + '~0', i + '~4', i + '~2'] : [i])) {                // one version at a time: between them, every start and both crossings
   const mk = () => { const r = new Room('P', { settings: { map: id, mode: 'campaign' } }); clearInterval(r.interval); r.simulateEmpty = true; r.fillBots(true); r.startMatch(); for (let i = 0; i < 100; i++) { fake += 1000 / 30; r.update(); } return r; };
-  const base = mk(), boxes = base.ob.map.boxes, tops = [];
+  const HX = getMap(id).cells ? 76 : 27.5, HZ = getMap(id).cells ? 55 : 27.5, base = mk(), boxes = base.ob.map.boxes, tops = [];
   for (const b of boxes) {
     if (b.dyn || b.y1 < 0.7 || b.y1 > 3 || b.x1 - b.x0 > 7 || b.z1 - b.z0 > 7) continue;
     const x = (b.x0 + b.x1) / 2, z = (b.z0 + b.z1) / 2;
-    if (Math.abs(x) > 27.5 || Math.abs(z) > 27.5 || hitBox(boxes, x, b.y1 + 0.02, z, P.r, P.h)) continue;
+    if (Math.abs(x) > HX || Math.abs(z) > HZ || hitBox(boxes, x, b.y1 + 0.02, z, P.r, P.h)) continue;
     tops.push({ x, z, y: b.y1 });
   }
   let stranded = 0, unreachable = 0;

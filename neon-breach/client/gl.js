@@ -489,9 +489,9 @@ export function createRenderer(canvas, opts = {}) {
 
   // The map is cut into blocks one lane wide and 14 m long, so only what is near and in front of the camera is drawn.
   function chunk(arr, map) {
-    const T = G.STRIDE * 3, n = arr.length / T, cells = new Map(), hx = map.hx || 28, hz = map.hz || 28; if (!map.lane) return { data: arr, parts: null };
+    const T = G.STRIDE * 3, n = arr.length / T, cells = new Map(), hx = map.hx || 28, hz = map.hz || 28; if (!map.lane && !map.cells) return { data: arr, parts: null };
     const id = new Int32Array(n); for (let i = 0; i < n; i++) { const o = i * T, x = (arr[o] + arr[o + 11] + arr[o + 22]) / 3, z = (arr[o + 2] + arr[o + 13] + arr[o + 24]) / 3, k = Math.max(0, Math.min(63, Math.floor((x + hx) / 14))) * 64 + Math.max(0, Math.min(63, Math.floor((z + hz) / 14))); id[i] = k; const c = cells.get(k); if (c) c.n++; else cells.set(k, { n: 1, k }); }
-    let at = 0; const parts = [...cells.values()].sort((a, b) => a.k - b.k); for (const c of parts) { c.at = c.w = at; at += c.n; Object.assign(c, { x0: 1e9, x1: -1e9, y0: 1e9, y1: -1e9, z0: 1e9, z1: -1e9, lane: map.lane.swap ? c.k & 63 : c.k >> 6 }); }
+    let at = 0; const parts = [...cells.values()].sort((a, b) => a.k - b.k); for (const c of parts) { c.at = c.w = at; at += c.n; Object.assign(c, { x0: 1e9, x1: -1e9, y0: 1e9, y1: -1e9, z0: 1e9, z1: -1e9, lane: !map.lane ? 0 : map.lane.swap ? c.k & 63 : c.k >> 6 }); }
     const data = new Float32Array(arr.length); for (let i = 0; i < n; i++) { const c = cells.get(id[i]), o = i * T; data.set(arr.subarray(o, o + T), c.w++ * T); for (let v = 0; v < 3; v++) { const q = o + v * G.STRIDE; c.x0 = Math.min(c.x0, arr[q]); c.x1 = Math.max(c.x1, arr[q]); c.y0 = Math.min(c.y0, arr[q + 1]); c.y1 = Math.max(c.y1, arr[q + 1]); c.z0 = Math.min(c.z0, arr[q + 2]); c.z1 = Math.max(c.z1, arr[q + 2]); } }
     return { data, parts };
   }
@@ -499,7 +499,7 @@ export function createRenderer(canvas, opts = {}) {
   let stains = null, stainP = null;
   function setStains(map) {
     if (stains) gl.deleteBuffer(stains.buf); stains = null; const L = stainsOf(map); if (!L.length) return; const hx = map.hx, hz = map.hz, cells = new Map();
-    for (const q of L) { const i = Math.floor((q[1][0] + hx) / 14), j = Math.floor((q[1][2] + hz) / 14), k = i * 64 + j; let c = cells.get(k); if (!c) cells.set(k, c = { q: [], lane: map.lane.swap ? j : i, x0: 1e9, x1: -1e9, y0: 1e9, y1: -1e9, z0: 1e9, z1: -1e9 }); c.q.push(q); }
+    for (const q of L) { const i = Math.floor((q[1][0] + hx) / 14), j = Math.floor((q[1][2] + hz) / 14), k = i * 64 + j; let c = cells.get(k); if (!c) cells.set(k, c = { q: [], lane: !map.lane ? 0 : map.lane.swap ? j : i, x0: 1e9, x1: -1e9, y0: 1e9, y1: -1e9, z0: 1e9, z1: -1e9 }); c.q.push(q); }
     const d = new Float32Array(L.length * 66), parts = [...cells.values()]; let o = 0; for (const c of parts) { c.at = o / 33; c.n = c.q.length * 2; for (const [k, p, r, u, a, s] of c.q) for (const [x, y] of [[-1, -1], [1, -1], [1, 1], [-1, -1], [1, 1], [-1, 1]]) { const v = [0, 1, 2].map(i => p[i] + r[i] * x + u[i] * y); c.x0 = Math.min(c.x0, v[0]); c.x1 = Math.max(c.x1, v[0]); c.y0 = Math.min(c.y0, v[1]); c.y1 = Math.max(c.y1, v[1]); c.z0 = Math.min(c.z0, v[2]); c.z1 = Math.max(c.z1, v[2]); d.set([...v, x, y, k, s, 1, 1, 1, a], o); o += 11; } delete c.q; }
     const buf = gl.createBuffer(); gl.bindBuffer(gl.ARRAY_BUFFER, buf); gl.bufferData(gl.ARRAY_BUFFER, d, gl.STATIC_DRAW); stains = { buf, parts, count: L.length * 6 };
   }
@@ -673,7 +673,7 @@ void main(){ vec4 c = texture2D(uM, v), m = vec4(0.0); for (int i = 0; i < 12; i
     gl.uniform1f(U.uFogOn, 1); gl.uniform1f(U.uEmit, 0); gl.uniform1f(U.uAlpha, 1); gl.uniform1f(U.uUseTint, 0);
     gl.uniform1f(U.uShadowOn, shadowOk ? 1 : 0); gl.uniform1f(U.uShadowTexel, 1 / SHADOW_SIZE); gl.uniform1f(U.uShadowQ, state.shadowQ);
     setCommon(dim);
-    const see = state.mapRef && state.mapRef.lane ? viewTest(cam, state.theme.fogFar * state.fogScale + 3) : null;
+    const see = state.mapRef && (state.mapRef.lane || state.mapRef.cells) ? viewTest(cam, state.theme.fogFar * state.fogScale + 3) : null;
     for (const g of state.groups) {
       if (g.noShadow && state.hideCeil) continue;
       const h = texQ !== 'low' && hi[g.tex || g.mat], det = h && h.d ? 1 : 0;

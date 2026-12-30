@@ -158,8 +158,8 @@ export function buildMapMesh(map) {
   boxes.forEach((b, bi) => {
     if (b.vis === false || b.y1 - b.y0 < 0.001) return;
     const mat = b.roof ? 'ceil' : b.mat in TEX_SCALE ? b.mat : 'wall', arr = out(mat);
-    const vari = 0.95 + hash(bi, 7) * 0.1;
-    const rr = ROUNDED[mat], org = ORGANIC[mat];
+    const slab = b.y1 <= 0.001 && b.y1 > -0.01 && b.y0 < -0.5, vari = slab ? 1 : 0.95 + hash(bi, 7) * 0.1;                 // ground laid in pieces: flat, and no seams between them
+    const rr = slab ? 0 : ROUNDED[mat], org = slab ? null : ORGANIC[mat];
     if (isSandWall(b)) return;                                       // drawn as stacked sandbags in the detail pass below
     if (org && Math.min(b.x1 - b.x0, b.z1 - b.z0) > 0.8 && b.y1 - b.y0 > 0.5 && !b.roof) {      // soft materials become lumpy solids that stay inside their collision box
       const hx = (b.x1 - b.x0) / 2, hy = (b.y1 - b.y0) / 2, hz = (b.z1 - b.z0) / 2, c = [(b.x0 + b.x1) / 2, (b.y0 + b.y1) / 2, (b.z0 + b.z1) / 2];

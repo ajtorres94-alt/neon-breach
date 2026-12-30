@@ -36,6 +36,7 @@ Deploy anywhere that runs Node ≥ 18 (Railway, Fly, Render…): the start comma
 - **Numbers**: about 20 infected around you in quiet stretches, 100 or more at once in a horde (up to 160-200 on Hard and Expert, never above 200). Only a few can claw one survivor at a time.
 - **Height**: infected climb to windows, fire escapes, container tops and roofs and drop on the team from there; player infected can climb the same spots.
 - **Safe-room doors**: tap Use to open or close, hold it to lock or unlock (from inside). The infected pound on a shut door: a locked one holds far longer. A chapter ends when everyone is in and the door is shut.
+- **Harrow Creek** (`shared/harrow.js`): a standalone, semi-linear mission in a rainy mill town. Each run draws one of six versions: three places to start (trailer court, rail sidings, motel) and one of two river crossings (covered bridge or weir). The ways in meet at Mill Square, the crossings meet at the sawmill, and there the team picks its way out: the helicopter on Signal Hill or the boat at the Landing. Four crescendos a run, of three kinds: hold until the gate opens, throw two switches, or run while a siren calls the horde until someone shuts it off. Alarms grow from 35% of a full horde to 75%. `getMap('harrow~k')` gives version k; `Town` in that file builds a map from a grid of cells, streets and links, for more maps like it.
 - **Length**: a chapter is a route of about 600 m through ten lanes, roughly five minutes, with two alarm gates and four rescue closets.
 - **HUD by difficulty** (campaign only, `HUD_CUT` in `shared/outbreak.js`): Easy shows everything; Normal drops key reminders and the weapon numbers; Hard also drops the minimap; Expert has no team list and never shows a teammate's name (the outline round their body and HELP / PINNED stay). Your own card is never in the list: your health is in the corner.
 - **Ways** (`wayCosts` in `server/fields.js`): seven ways through every street (five strips from side to side, two that wander). Every infected gets one of them and closes in from its own side; each bot has its own too, and keeps a loose formation round the player it follows. At most one of the places where the street splits has a side barricaded in a run (60% of runs).
@@ -79,6 +80,7 @@ server/outbreak.js     Outbreak rules: survivors (downs, revives, items, closets
 server/director.js     the AI Director (intensity, pacing, spawns, bosses, items, crescendo, finale)
 server/fields.js       flow fields for the horde
 server/survivorbots.js survivor bots: follow the team, shoot (pinners first), shove, free pins, revive, heal, pick up
+shared/harrow.js       Harrow Creek: grid-built town, versions, alarm kinds, two endings
 shared/campaign.js     the three chapters, authored in lane coordinates (barricades, gates, closets, item spots, lights)
 shared/outbreak.js     survivor rules, infected classes, items, director tuning, difficulty
 shared/gunsmith.js     gun parts and what they change; shared/maps.js map assembly, flow distance; shared/nav.js navigation (links tagged by the dynamic boxes that block them)

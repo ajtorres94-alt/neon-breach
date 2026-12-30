@@ -220,8 +220,8 @@ export class Room {
 
   // ------------------------------------------------------------ match lifecycle
   matchMsg() {
-    return { t: 'match', map: this.settings.map, mode: this.settings.mode, settings: this.settings, pk: this.pickups.map(s => s.kind), phase: this.phase, cams: this.cams || [], camSeed: this.camSeed || 0,
-      ob: this.ob ? { half: this.vsHalf, vs: this.vsScore, sq: this.vsSurvSquad, chapter: this.ob.base.chapter, name: this.ob.base.name } : null };
+    return { t: 'match', map: this.ob ? this.ob.base.key || this.settings.map : this.settings.map, mode: this.settings.mode, settings: this.settings, pk: this.pickups.map(s => s.kind), phase: this.phase, cams: this.cams || [], camSeed: this.camSeed || 0,
+      ob: this.ob ? { half: this.vsHalf, vs: this.vsScore, sq: this.vsSurvSquad, chapter: this.ob.base.chapter, name: this.ob.base.name, from: this.ob.base.from } : null };
   }
 
   /** Outbreak chapter start. carry: survivor state from the last chapter; layout: same barricades/items/boss (Versus second half). */

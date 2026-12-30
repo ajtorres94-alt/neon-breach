@@ -11,7 +11,7 @@ const inZ = (Z, x, z, p = 0) => Z && x > Z.x0 - p && x < Z.x1 + p && z > Z.z0 - 
 
 /** The bodies of a chapter: [{ k, rx, ry, rz, yaw, seed, hs }]. */
 export function bodiesOf(map) {
-  if (!map.campaign && !map.lane) return []; const id = map.id; if (cache.has(id)) return cache.get(id);
+  if (!map.campaign && !map.lane) return []; const id = map.key || map.id; if (cache.has(id)) return cache.get(id);
   const r = rng(id, 77), want = BODIES[0] + Math.floor(r() * (BODIES[1] - BODIES[0] + 1)), out = [], B = map.boxes, N = map.nav.nodes.filter(n => !n.perch && !n.dyn && n.links.length > 3 && map.flow[n.i] < Infinity && !inZ(map.start, n.x, n.z, 0.5) && !inZ(map.end, n.x, n.z, 0.5));
   const keep = [...map.pickups.filter(p => p.spot !== 'air').map(p => [p.x, p.z, 1.1]), ...map.dyn.map(d => [(d.box.x0 + d.box.x1) / 2, (d.box.z0 + d.box.z1) / 2, d.kind === 'oil' ? 1 : 2]), ...map.decor.filter(d => d.k === 'scene' && d.model !== 'medcab').map(d => [d.x, d.z, 0.9]), ...(map.crescendos || []).map(c => [c.x, c.z, 1.4]), ...(map.finale ? [[map.finale.radio.x, map.finale.radio.z, 1.5]] : [])];
   const fits = (x, y, z, yaw) => { for (const d of [-0.95, -0.5, 0, 0.5, 0.95]) { const px = x - Math.sin(yaw) * d, pz = z - Math.cos(yaw) * d; if (hitBox(B, px, y + 0.06, pz, 0.27, 0.5) || Math.abs(floorAt(B, px, pz, y + 0.4) - y) > 0.05) return false; } return true; };
@@ -27,7 +27,7 @@ export function bodiesOf(map) {
 
 /** The stains: [kind, centre, half-right, half-up, strength, seed]. Kinds: 0 pool, 1 streak (heaviest at -up), 2 hand, 3 spatter. */
 export function stainsOf(map) {
-  const out = []; if (!map.lane) return out; const r = rng(map.id, 131), B = map.boxes, bodies = bodiesOf(map), rr = (a, b) => a + (b - a) * r(); let n = 0;
+  const out = []; if (!map.lane && !map.cells) return out; const r = rng(map.key || map.id, 131), B = map.boxes, bodies = bodiesOf(map), rr = (a, b) => a + (b - a) * r(); let n = 0;
   const lift = () => 0.006 + (n++ % 24) * 0.0006;
   const flat = (kind, x, y, z, hw, hl, a, s = 1) => { const c = Math.cos(a), q = Math.sin(a); out.push([kind, [x, y + lift(), z], [c * hw, 0, -q * hw], [-q * hl, 0, -c * hl], s, r()]); };                                    // a = the way "up" points on the floor
   const level = (x, z, y) => Math.abs(floorAt(B, x, z, y + 0.4) - y) < 0.03 && !hitBox(B, x, y + 0.05, z, 0.12, 0.3);

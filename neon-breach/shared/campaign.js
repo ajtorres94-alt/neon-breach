@@ -23,7 +23,7 @@ const TF = {
 /** Builder in lane coordinates with a world transform. */
 /** Natural size (width, height, length) of each set piece modelled in art/bigprops.py; one collision box holds one or more of them. */
 export const SET_PIECES = { container: [2.5, 2.6, 5.4], dumpster: [2.1, 1.4, 3], bus: [2.94, 3.06, 9], truck: [2.7, 2.98, 5.4], train: [3.44, 3.32, 15], generator: [2.5, 1.95, 2.9], boat: [1.66, 1, 6.1] };
-class Lanes {
+export class Lanes {
   constructor(tf) { this.mb = new MB(); this.tf = TF[tf]; this.swap = tf === 'rot'; this.lights = []; this.dyn = []; this.items = []; this.weapons = []; this.closets = []; this.holes = []; this.perches = []; this.clips = []; this.safe = []; this.crescendos = []; this.routes = []; this.props = []; this.beacons = []; this.exts = []; this.nOil = 0; this.nTable = 0; }
   base(l, u, v) { return [LANE_C[l] + u, DIR[l] > 0 ? -W + v : W - v]; }
   pt(l, u, v) { const [x, z] = this.base(l, u, v); return this.tf(x, z); }
@@ -154,7 +154,7 @@ class Lanes {
 
 // ---------------------------------------------------------------- the stretch in the middle: six kinds of place, dressed by each chapter. f = 1 or -1 mirrors one across its lane.
 /** Rescue closet at the side of a lane, 3.6 m long from v: a survivor who has died waits here for the team to open the door. */
-function closet(L, id, l, f, v, wall, door) {
+export function closet(L, id, l, f, v, wall, door) {
   const a = Math.min(3.8 * f, LW * f), b = Math.max(3.8 * f, LW * f);
   L.along(l, 3.8 * f, v, v + 3.6, 3, wall, [[v + 0.5, v + 3.1]]); L.across(l, v, 3, wall, [], 0.5, a, b); L.across(l, v + 3.6, 3, wall, [], 0.5, a, b); L.roof(l, a, b, v, v + 3.6, 3);
   L.dynBox(id, 'closet', l, 3.8 * f, v + 1.8, 0.5, 2.6, 2.6, door);
@@ -240,7 +240,7 @@ function cutHoles(L) {
 /** Each kind of supply lies by something that explains it. A spot that could hold several kinds gets one of them: whichever is owed most, so the mix over a chapter stays what the lists say. */
 const HOSTS = { med: ['medbag', 0.3], ammo: ['ammobox', 0.42], molotov: ['jerry', 0.42], pipe: ['tools', 0.42], bile: ['biocase', 0.38] };
 const groupOf = (k) => k === 'medkit' || k === 'pills' ? 'med' : k;
-function furnish(L, boxes, fy, o) {
+export function furnish(L, boxes, fy, o) {
   const solid = boxes.filter(b => !b.roof), owed = { med: 0, molotov: 0, pipe: 0, bile: 0 }, ray = (x, z, dx, dz, max) => raycast(solid, [x, 1.45, z], [dx, 0, dz], max);
   for (const it of L.items) {
     const g = [...new Set(it.kinds.map(groupOf))]; if (g.length > 1) { for (const k of it.kinds) owed[groupOf(k)] += 1 / it.kinds.length; const w = g.sort((a, b) => owed[b] - owed[a])[0]; owed[w]--; it.kinds = it.kinds.filter(k => groupOf(k) === w); }
@@ -262,7 +262,7 @@ function furnish(L, boxes, fy, o) {
 }
 
 /** What no lamp reaches is this much of what a chapter's theme says. 0.67 measures as 30% darker on screen; the lamps themselves are set in client/lights.js. */
-const DARK = 0.67, darker = (t) => ({ ...t, light: t.light * DARK, sky: t.sky.map(v => v * DARK), fog: t.fog.map(v => v * DARK) });
+const DARK = 0.67; export const darker = (t) => ({ ...t, light: t.light * DARK, sky: t.sky.map(v => v * DARK), fog: t.fog.map(v => v * DARK) });
 function finish(L, o) {
   cutHoles(L);
   const mb = L.mb, boxes = mb.boxes;

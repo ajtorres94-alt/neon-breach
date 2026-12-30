@@ -5,8 +5,9 @@ import { hitBox, floorAt, P } from '../shared/physics.js';
 import { nearestNode, findPath } from '../shared/nav.js';
 
 let problems = 0;
-const bad = (m, msg) => { problems++; console.log(`  ✗ [${m.id}] ${msg}`); };
-for (const id of MAP_IDS) {
+const bad = (m, msg) => { problems++; console.log(`  ✗ [${m.key || m.id}] ${msg}`); };
+const ALL = MAP_IDS.flatMap(id => Array.from({ length: getMap(id).starts || 1 }, (_, k) => getMap(id).starts ? id + '~' + k : id));       // every version of a map that has several
+for (const id of ALL) {
   const m = getMap(id), nav = m.nav;
   console.log(`${m.name} (chapter ${m.chapter}): ${m.boxes.length} boxes, ${nav.nodes.length} nav nodes, route ${m.routeLen.toFixed(0)} m`);
   for (const [i, s] of m.spawns.t0.entries()) {
@@ -15,6 +16,13 @@ for (const id of MAP_IDS) {
   }
   const start = nearestNode(nav, m.spawns.t0[0].x, m.spawns.t0[0].y, m.spawns.t0[0].z);
   const g = m.goal, goal = nearestNode(nav, (g.x0 + g.x1) / 2, 0, (g.z0 + g.z1) / 2);
+  if (m.finales) {                                                                                       // every way out: walkable, as long as the others, its radio in reach, and only once all the alarms are done
+    const len = m.finales.map(f => { const n = nearestNode(nav, (f.box.x0 + f.box.x1) / 2, 0.5, (f.box.z0 + f.box.z1) / 2), r = nearestNode(nav, f.radio.x, 0.5, f.radio.z), cl = new Set(m.dyn.filter(d => ['closet', 'oil', 'table'].includes(d.kind)).map(d => d.id));
+      if (!findPath(nav, start.i, n.i, cl)) bad(m, `no way to ${f.sign}`); if (Math.hypot(r.x - f.radio.x, r.z - f.radio.z) > 2.2 || !findPath(nav, start.i, r.i, cl)) bad(m, `the radio at ${f.sign} is out of reach`);
+      for (const c of m.crescendos) if (findPath(nav, start.i, r.i, new Set([...cl, c.gate]))) bad(m, `${f.sign} can be reached with ${c.gate} shut`); return m.flow[n.i]; });
+    if (Math.max(...len) - Math.min(...len) > 4) bad(m, 'progress is not the same at both ways out: ' + len.map(v => v.toFixed(0)));
+    for (const c of m.crescendos) { const cl = new Set([c.gate]); for (const q of c.sw || []) { const n = nearestNode(nav, q.x, 0, q.z); if (Math.hypot(n.x - q.x, n.z - q.z) > 2.2 || !findPath(nav, start.i, n.i, cl)) bad(m, `a switch of ${c.gate} is out of reach`); } if (c.off) { const n = nearestNode(nav, c.off.x, 0, c.off.z); if (!findPath(nav, start.i, n.i, new Set())) bad(m, 'the siren switch is out of reach'); } }
+  }
   // every combination of barricades, and every alarm gate really holds the team up
   let variants = [[]]; for (const pair of m.routes) variants = variants.flatMap(v => [v, ...pair.map(x => [...v, x])]);
   for (const v of variants) {
@@ -28,7 +36,7 @@ for (const id of MAP_IDS) {
       if (i && m.flow[panel.i] < m.flow[nearestNode(nav, m.crescendos[i - 1].x, 0, m.crescendos[i - 1].z).i]) bad(m, 'alarm gates out of order');
     });
   }
-  if (m.routeLen < 520) bad(m, `the route is only ${m.routeLen.toFixed(0)} m`);
+  if (m.routeLen < (m.finales ? 450 : 520)) bad(m, `the route is only ${m.routeLen.toFixed(0)} m`);
   if (m.closets.length < 3) bad(m, 'too few rescue closets');
   if (m.finale) { const r = nearestNode(nav, m.finale.radio.x, 0, m.finale.radio.z); if (!findPath(nav, start.i, r.i)) bad(m, 'the finale radio is unreachable'); }
   // every pickup: some reachable ground node within use range

@@ -5,6 +5,7 @@ const mix = (a, b, k) => a + (b - a) * k, ease = (v) => { v = Math.max(0, Math.m
 
 /** Where it is now: [x, y, z, yaw, seconds until it is overhead]. */
 export function heliAt(e, t) {
+  if (e.land) { const k = ease((t - e.t0) / 9), far = (1 - k) * 60; return [e.x - Math.sin(e.a) * -far + Math.sin(t * 0.8) * 0.12, e.y + 1.35 + (1 - k) * 15 + Math.sin(t * 1.3) * 0.06, e.z + Math.cos(e.a) * far, e.a, 9]; }          // the one that comes for you: in over the trees, and down
   const s = (t - e.t0) * HELI.speed - HELI.reach, w = Math.sin(t * 0.9) * 0.5;
   return [e.x - Math.sin(e.a) * s + Math.cos(e.a) * w, HELI.height + Math.sin(t * 0.7) * 0.35 + Math.abs(s) * 0.05, e.z - Math.cos(e.a) * s - Math.sin(e.a) * w, e.a, -s / HELI.speed];
 }

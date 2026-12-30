@@ -74,15 +74,17 @@ function goTo(ob, p, b, goal, t) {
 
 /** Where the team is heading: a node a little further along the route than the bot. */
 function advanceGoal(ob, p) {
-  const m = ob.base, goal = m.goal, gx = (goal.x0 + goal.x1) / 2, gz = (goal.z0 + goal.z1) / 2;
+  const goal = ob.goal, gx = (goal.x0 + goal.x1) / 2, gz = (goal.z0 + goal.z1) / 2;
   // finale before the rescue arrives: hold near the radio
-  if (ob.fin && ob.fin.started && !ob.fin.rescue) { const r = m.finale.radio; return { x: r.x, y: r.y, z: r.z, key: 'radio' }; }
+  if (ob.fin && ob.fin.started && !ob.fin.rescue) { const r = ob.finale.radio; return { x: r.x, y: r.y, z: r.z, key: 'radio' }; }
   if (ob.cresc && !ob.cresc.opened) {                           // the route is shut until the gate opens: head for the panel and hold there
-    const cr = ob.crescNow, humans = ob.survivorsUp().filter(q => !q.bot);
-    return { x: cr.x, y: 0, z: cr.z, key: 'panel', panel: !ob.cresc.started && !humans.length };
+    const cr = ob.crescNow, humans = ob.survivorsUp().filter(q => !q.bot), all = [cr, ...(cr.sw || [])], left = all.find((q, i) => !(ob.cresc.on || []).includes(i));
+    if (cr.sw && cr.sw.length && left && ob.cresc.started && !humans.length) return { x: left.x, y: 0, z: left.z, key: 'panel' + all.indexOf(left), panel: true };
+    if (!(ob.siren && !ob.cresc.started)) return { x: cr.x, y: 0, z: cr.z, key: 'panel', panel: !ob.cresc.started && !humans.length };
   }
+  if (ob.siren && !ob.survivorsUp().some(q => !q.bot)) return { x: ob.siren.x, y: 0, z: ob.siren.z, key: 'siren', panel: true };
   if (ob.fin && !ob.fin.started) {
-    const r = m.finale.radio, f = ob.flowOf(r.x, 0, r.z), myF = ob.flowOf(p.x, p.y, p.z);
+    const r = ob.finale.radio, f = ob.flowOf(r.x, 0, r.z), myF = ob.flowOf(p.x, p.y, p.z);
     if (myF > f - 25) return { x: r.x, y: 0, z: r.z, key: 'radio', radio: !ob.survivorsUp().some(q => !q.bot) };
   }
   return { x: gx, y: 0, z: gz, key: 'goal' };
@@ -183,7 +185,7 @@ export function survivorBotThink(ob, p, dt, t) {
         // keep the group together: wait for the rearmost teammate
         const myF = ob.flowOf(p.x, p.y, p.z), minF = Math.min(myF, ...mates.map(q => ob.flowOf(q.x, q.y, q.z)));
         if (myF - minF > 9 && goal.key === 'goal') stopAt = 99;
-        if (goal.key === 'panel' || goal.key === 'radio') stopAt = (goal.panel || goal.radio) ? 1.3 : 3 + (p.id % 3);
+        if (goal.key.startsWith('panel') || goal.key === 'siren' || goal.key === 'radio') stopAt = (goal.panel || goal.radio) ? 1.3 : 3 + (p.id % 3);
       }
     }
   }

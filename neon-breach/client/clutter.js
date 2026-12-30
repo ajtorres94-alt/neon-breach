@@ -31,6 +31,9 @@ Object.assign(PROFILES, {
   harbor:    { floor: { pallet: 11, tire: 10, bucket: 8, cardboard: 11, trashbag: 11, rubble: 6, cone: 7, toolbox: 4, papers: 10, can: 12, oil: 4, stripe: 8 },
                wall: { sign: 10, vent: 10, ext: 6, poster: 5, graffiti: 6 }, rubble: 'concrete' },
 });
+// a mill town on a river
+Object.assign(PROFILES, { harrow: { floor: { trashbag: 20, papers: 18, can: 20, bottle: 14, cardboard: 14, rubble: 8, tire: 12, cone: 5, pallet: 12, bucket: 8, toolbox: 4, drain: 6 },
+  wall: { poster: 12, vent: 8, graffiti: 8, sign: 8, ext: 2 }, rubble: 'brick' } });
 /** clutter kind -> Blender prop (client/models/props.bin) */
 const PROP = { tire: 'tire', cone: 'cone', bucket: 'bucket', cardboard: 'carton', pallet: 'pallet', toolbox: 'toolbox', rubble: 'rubble', trashbag: 'trashbag' };
 
@@ -63,7 +66,7 @@ export function scatterClutter(map, H) {
 
   /** ground height at x,z, or null when a solid sits there (overhead catwalks are fine). */
   function floorAt(x, z, pad) {
-    let y = 0;
+    let y = 0; if (map.cells && !boxes.some(b => b.y1 <= 0.001 && b.y1 > -0.01 && x > b.x0 && x < b.x1 && z > b.z0 && z < b.z1)) return null;          // nothing floats on the river
     for (const bi of near(x, z)) {
       const b = boxes[bi];
       if (x > b.x0 - pad && x < b.x1 + pad && z > b.z0 - pad && z < b.z1 + pad) {

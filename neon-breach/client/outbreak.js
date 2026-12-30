@@ -190,7 +190,8 @@ export function onEvent(ev) {
     case 'slam': C.spark([ev.x, ev.y, ev.z], 18, [0.6, 0.56, 0.5], 6); audio.play('punch', sp(ev.x, ev.y, ev.z, 1.6)); { const d = Math.hypot(ev.x - s.body.x, ev.z - s.body.z); if (d < 9) s.shake = Math.min(1, s.shake + 0.7 * (1 - d / 9)); } return true;
     case 'shove': { const p = s.players.get(ev.id); if (p) p.meleeAt = t; if (ev.id === myId) s.meleeAt = t; audio.play(ev.hit ? 'meleehit' : 'melee', ev.id === myId ? { vol: 0.8 } : (p ? sp(p.rx, p.ry, p.rz, 0.6) : {})); return true; }
     case 'alarm': audio.play('alarm'); return true;
-    case 'radio': audio.play('radio'); C.banner('YOU CALLED THE BOAT · HOLD OUT', '#9fd', 2600); return true;
+    case 'radio': audio.play('radio'); C.banner(`YOU CALLED ${finaleOf(ev.n).leaves || 'THE BOAT'} · HOLD OUT`, '#9fd', 2600); return true;
+    case 'switch': audio.play('radio'); return true;
     case 'rescue': audio.play('rescue'); return true;
     case 'banner': C.banner(ev.msg, '#ffd9a0', 2600); return true;
     case 'door': audio.play('door'); return true;
@@ -341,7 +342,9 @@ export function drawWorld(R, t, cam) {
   if (map && map.dyn) for (const d of map.dyn) { if (d.kind === 'oil' || d.kind === 'table' || d.kind === 'tableup') continue; if (d.kind === 'safedoor') { const q = map.safe.find(x => x.id === d.id), z = map[q.zone], b = d.box, ax = b.x1 - b.x0 > b.z1 - b.z0; drawDyn(R, { ...d, open: OB.doorK.get(d.id) ?? 0, locked: ((OB.st || {}).lk || '').split(',').includes(d.id), into: Math.sign(ax ? (z.z0 + z.z1) / 2 - q.z : (z.x0 + z.x1) / 2 - q.x) || 1 }, t); } else if (map.boxes.includes(d.box)) drawDyn(R, d, t); }
   const st = OB.st || {};
   if (map && map.crescendos) map.crescendos.forEach((c, i) => { if (Math.hypot(c.x - cam.x, c.z - cam.z) < 50) drawPanel(R, c, 'panel', i < (st.cn || 0) ? 2 : i > (st.cn || 0) ? 0 : st.cr > 0 ? st.cr : 0, t); });
-  if (map && map.finale) drawPanel(R, map.finale.radio, 'radio', st.fn > 0 ? 1 : 0, t);
+  if (map && map.crescendos) { const c = map.crescendos[st.cn || 0], on = st.cs || ''; map.crescendos.forEach((q, i) => (q.sw || []).forEach((w, k) => { if (Math.hypot(w.x - cam.x, w.z - cam.z) < 50) drawPanel(R, w, 'panel', i < (st.cn || 0) || q === c && on.includes(k + 1) ? 2 : 0, t); })); for (const q of map.crescendos) if (q.off && Math.hypot(q.off.x - cam.x, q.off.z - cam.z) < 50) drawPanel(R, q.off, 'panel', st.si ? 1 : 2, t); }
+  if (map && map.finale) (map.finales || [map.finale]).forEach((f, i) => { if (Math.hypot(f.radio.x - cam.x, f.radio.z - cam.z) < 50) drawPanel(R, f.radio, 'radio', st.fn > 0 && (!map.finales || i === st.fw) ? 1 : 0, t); });
+  if (map && map.finales && st.fn === 3 && map.finales[st.fw].kind === 'heli') { const z = map.finales[st.fw].box, e = OB.lift ||= { land: true, x: (z.x0 + z.x1) / 2, z: (z.z0 + z.z1) / 2 + 1, y: 1.2, a: 0, t0: t }; drawHeli(R, e, t); } else OB.lift = null;
   R.style();
 }
 /** Can any part of it be seen from the camera? Head, chest and either side. */
@@ -523,6 +526,9 @@ function drawInfectedHud(h, W, H, t) {
   if (abl) { h.font = '800 14px system-ui'; h.fillStyle = o.ab > 0 ? '#999' : '#7dff9b'; h.fillText(o.ab > 0 ? `${abl} READY IN ${o.ab}s` : `RIGHT-CLICK · ${abl}`, cx, H - 120); }
 }
 
+/** The way out the team took (maps with several), or the map's only one. */
+export const finaleOf = (i) => { const m = C.game.map || {}; return m.finales ? m.finales[i || 0] : m.finale || {}; };
+
 /** How much of the HUD this match hides (see HUD_CUT). Versus always shows all of it. */
 export const hudCut = () => active() && C.game.mode === 'campaign' ? HUD_CUT[(C.game.match && C.game.match.difficulty) || 'normal'] ?? 1 : 0;
 /** The bound key for an action as shown on the HUD, or '' where the difficulty hides key reminders. */
@@ -533,8 +539,10 @@ function usePrompt() {
   if (s.team !== 0 || !s.alive || o.st !== ST.OK || o.u != null) return '';
   const key = (a) => { const k = keyHint(a); return k ? `[${k}] ` : ''; };
   for (const p of s.players.values()) if (p.id !== C.game.myId && p.o && p.o.st === ST.DOWN && Math.hypot(p.rx - b.x, p.rz - b.z) < SURV.useRange) return `${key('use')}HOLD TO REVIVE${hudCut() >= 3 ? '' : ' ' + p.name.toUpperCase()}`;
-  { const st = OB.st || {}, c = map.crescendos && map.crescendos[st.cn || 0]; if (c && st.cr === 0 && Math.hypot(c.x - b.x, c.z - b.z) < 2.4) return `${key('use')}${c.label} (THIS WILL BE LOUD)`; }
-  if (map.finale && (OB.st || {}).fn === 0 && Math.hypot(map.finale.radio.x - b.x, map.finale.radio.z - b.z) < 2.4) return `${key('use')}${map.finale.label}`;
+  { const st = OB.st || {}, c = map.crescendos && map.crescendos[st.cn || 0]; if (c && st.cr === 0 && Math.hypot(c.x - b.x, c.z - b.z) < 2.4) return `${key('use')}${c.label} (THIS WILL BE LOUD)`;
+    if (c && (c.sw || []).length && (st.cr === 0 || st.cro < 0)) { const i = [c, ...c.sw].findIndex((q, k) => !(st.cs || '').includes(k) && Math.hypot(q.x - b.x, q.z - b.z) < 2.4); if (i >= 0) return `${key('use')}${st.cs ? c.label.replace('1 OF', '2 OF') : c.label + ' (THIS WILL BE LOUD)'}`; }
+    if (st.si) for (const q of map.crescendos) if (q.off && Math.hypot(q.off.x - b.x, q.off.z - b.z) < 2.4) return `${key('use')}${q.off.label}`; }
+  if (map.finale && (OB.st || {}).fn === 0) for (const f of map.finales || [map.finale]) if (Math.hypot(f.radio.x - b.x, f.radio.z - b.z) < 2.4) return `${key('use')}${f.label}`;
   { const fx0 = -Math.sin(s.yaw), fz0 = -Math.cos(s.yaw);
     for (const d of map.safe || []) {
       const b0 = map.dyn.find(x => x.id === d.id).box, x = clamp(b.x, b0.x0, b0.x1), z = clamp(b.z, b0.z0, b0.z1), l = Math.hypot(x - b.x, z - b.z); if (l > 2.3 || l > 0.7 && ((x - b.x) * fx0 + (z - b.z) * fz0) / l < 0.2) continue;
@@ -580,9 +588,10 @@ export function updateHUD(t) {
   const pr = clamp(st.pr || 0, 0, 100); $('ob-prog').firstChild.style.width = pr + '%';
   if (vs) { const sq = st.sq || 0, myS = (me() && me().sq != null) ? me().sq : null; setH('ob-vs', `<b>SQUAD A ${st.vs ? st.vs[0] : 0}</b> · <b>SQUAD B ${st.vs ? st.vs[1] : 0}</b> <em>${sq === 0 ? 'A' : 'B'} SURVIVING</em>`); } else setH('ob-vs', '');
   let note = '';
-  if (st.cr === 1) note = `ALARM · GATE OPENS IN ${st.cro}s`;
+  if (st.cr === 1) note = st.cro < 0 ? 'ALARM · THROW THE OTHER SWITCH' : `ALARM · GATE OPENS IN ${st.cro}s`;
+  else if (st.si) note = 'SIREN · FIND THE SWITCH AND SHUT IT OFF';
   else if (st.fn === 1) note = 'FINALE · HOLD OUT';
-  else if (st.fn === 3) note = `THE BOAT LEAVES IN ${st.fl}s · GET TO THE PIER`;
+  else if (st.fn === 3) note = `${finaleOf(st.fw).leaves || 'THE BOAT'} LEAVES IN ${st.fl}s · GET TO ${finaleOf(st.fw).to || 'THE PIER'}`;
   else if (st.cu && s.team === 0) note = 'EVERYONE IS IN · SHUT THE DOOR';
   else if (!st.st) note = s.team === 0 ? 'LEAVE THE SAFE ROOM WHEN READY' : 'WAITING FOR THE SURVIVORS';
   else if (OB.bruteOn && [...OB.ents.values()].some(e => e.k === 'brute')) note = 'BRUTE!';
@@ -657,7 +666,7 @@ function ambientAudio(t) {
   const o = myO(), hp = s.hp + (o.tp || 0), hurt = s.team === 0 && s.alive && (o.st === ST.DOWN || hp < 30);
   let heli = 0, hp2 = 0; if (OB.heli) { const q = heliAt(OB.heli, t), dx = q[0] - b.x, dz = q[2] - b.z, d = Math.hypot(dx, dz); heli = Math.pow(clamp(1 - d / 112, 0, 1), 1.6) * (OB.roof ? 0.45 : 1); hp2 = (dx * cy - dz * sy) / (d + 12); }
   // sirens a few streets away, coming and going
-  const wind = 0.5 + 0.5 * Math.sin(t * 0.11 + 1) * Math.sin(t * 0.047), siren = ({ blackout: 0.34, harbor: 0.22, underpass: 0.12 }[map.id] || 0) * (0.35 + 0.65 * wind) * (OB.roof && map.id !== 'underpass' ? 0.5 : 1) * (1 - 0.45 * OB.tension);
+  const wind = 0.5 + 0.5 * Math.sin(t * 0.11 + 1) * Math.sin(t * 0.047), siren = ({ blackout: 0.34, harbor: 0.22, underpass: 0.12, harrow: 0.08 }[map.id] || 0) * (0.35 + 0.65 * wind) * (OB.roof && map.id !== 'underpass' ? 0.5 : 1) * (1 - 0.45 * OB.tension);
   audio.setBeds({ heli, heliPan: hp2, siren, sirenPan: Math.sin(t * 0.05) * 0.7, horde: clamp((run - 1.5) / 13, 0, 1), hordePan: pan, feet: clamp((run - 1) / 11, 0, 1), fire: fire * fire, firePan: fp, heart: hurt ? 0.55 + 0.45 * (1 - clamp(hp / 30, 0, 1)) : 0 });
   // now and then something a long way off
   if (t > (OB.farAt || 0)) { if (OB.farAt && OB.tension < 0.3) audio.play(OB.roof || map.id === 'underpass' ? 'farin' : 'far', { vol: 0.22 + Math.random() * 0.2, pan: Math.random() * 1.6 - 0.8 }); OB.farAt = t + 11 + Math.random() * 22; }

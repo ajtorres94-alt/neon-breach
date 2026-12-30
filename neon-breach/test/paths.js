@@ -13,7 +13,7 @@ const laneOf = (m, q) => { const v = m.lane.swap ? q.z : q.x; let b = 0; m.lane.
 
 console.log('Starting and walking the whole map with a real client\'s messages');
 for (const id of MAP_IDS) {
-  const { r, me, ob, got, step } = make(id), m = getMap(id), sp = got.filter(x => x.t === 'spawn').pop(); let c = { x: sp.x, y: sp.y, z: sp.z };
+  const { r, me, ob, got, step } = make(id), m = ob.base, sp = got.filter(x => x.t === 'spawn').pop(); let c = { x: sp.x, y: sp.y, z: sp.z };
   const say = () => r.onInput(me, { x: c.x, y: c.y, z: c.z, a: 0, p: 0, w: 'pistol', l: 0 }); got.length = 0; step(150, say);
   ok(inZ(me, m.start) && Math.hypot(me.x - sp.x, me.z - sp.z) < 0.1 && !got.some(x => x.t === 'tp'), `${id}: you start in the safe room and stay there`);
   ok(ob.survivors().every(p => inZ(p, m.start)), `${id}: so does the rest of the team`);
@@ -23,8 +23,9 @@ for (const id of MAP_IDS) {
   const S = spread.map(x => x[0]).sort((a, b) => a - b), F = spread.map(x => x[1]).sort((a, b) => a - b); ok(S[S.length >> 1] > 3 && F[F.length >> 1] < 9 && F[Math.floor(F.length * 0.95)] < 20, `${id}: the bots stay ${S[S.length >> 1].toFixed(1)} m apart, usually within ${F[F.length >> 1].toFixed(1)} m of you (worst 5%: ${F[Math.floor(F.length * 0.95)].toFixed(0)} m)`);
 }
 
-console.log('The horde comes by several ways');
+console.log('The horde comes by several ways'); a0 = 4242;
 for (const id of MAP_IDS) {
+  if (!getMap(id).lane) continue;                                                  // the split square is a piece of the lane maps
   const { ob } = make(id), m = ob.base; for (const d of m.dyn) if (d.kind !== 'closet') ob.setDyn(d.id, false); for (const p of ob.survivors()) p.bot = null;
   // survivors stand at the end of lane 2 (the square, split in two); the horde comes from the start of it
   const bar = m.dyn.find(d => d.id === 'bar2a').box, L2 = laneOf(m, { x: (bar.x0 + bar.x1) / 2, z: (bar.z0 + bar.z1) / 2 }), N = m.nav.nodes.filter(n => !n.perch && m.flow[n.i] < Infinity && laneOf(m, n) === L2), lo = Math.min(...N.map(n => m.flow[n.i])), hi = Math.max(...N.map(n => m.flow[n.i])), T = N.find(n => m.flow[n.i] > hi - 4), F = N.filter(n => m.flow[n.i] < lo + 4)[0];

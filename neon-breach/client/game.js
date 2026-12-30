@@ -204,7 +204,8 @@ function onRoom(m) {
 function onMatch(m) {
   setMapById(m.map);
   setTeamNames(m.settings.teamNames);
-  game.mode = m.mode; game.match = m.settings; S.weather = m.settings.weather || 'clear';
+  game.mode = m.mode; game.match = m.settings; S.weather = game.map && game.map.rain ? 'rain' : m.settings.weather || 'clear';
+  S.roofs = game.map && game.map.rain ? game.map.boxes.filter(b => b.y0 > 2 && b.y1 - b.y0 < 0.9 && (b.x1 - b.x0) * (b.z1 - b.z0) > 12) : [];
   S.pkKinds = m.pk || []; S.tracers = []; S.sparks = []; S.booms = []; S.dmgInd = [];
   S.calls = []; closeWheel(false); resetStreaks();
   S.flags = null; S.tokens = []; S.teamScore = [0, 0]; S.inv = { pistol: { mag: WEAPONS.pistol.mag, reserve: Infinity } };
@@ -1106,8 +1107,8 @@ function drawTransparent(t, cam) {
       arr[o + 3] = x; arr[o + 4] = y; arr[o + 5] = z;
     }
     // line list needs absolute vertices: build [start,end] pairs
-    const out = new Float32Array(n * 6);
-    for (let i = 0; i < n; i++) { const o = i * 6; out[o] = arr[o + 3]; out[o + 1] = arr[o + 4]; out[o + 2] = arr[o + 5]; out[o + 3] = arr[o + 3] - 0.12; out[o + 4] = arr[o + 4] + 0.9; out[o + 5] = arr[o + 5] - 0.05; }
+    const out = new Float32Array(n * 6), roofs = S.roofs.filter(b => b.x1 > cx - 21 && b.x0 < cx + 21 && b.z1 > cz - 21 && b.z0 < cz + 21);
+    for (let i = 0; i < n; i++) { const o = i * 6; if (roofs.some(b => arr[o + 4] < b.y1 && arr[o + 3] > b.x0 && arr[o + 3] < b.x1 && arr[o + 5] > b.z0 && arr[o + 5] < b.z1)) continue; out[o] = arr[o + 3]; out[o + 1] = arr[o + 4]; out[o + 2] = arr[o + 5]; out[o + 3] = arr[o + 3] - 0.12; out[o + 4] = arr[o + 4] + 0.9; out[o + 5] = arr[o + 5] - 0.05; }
     R.lines(out, n, [0.7, 0.8, 0.95], 0.45);
   }
   R.transparent(false);
