@@ -11,6 +11,7 @@ import { inEnd } from '../shared/maps.js';
 import { findPath } from '../shared/nav.js';
 import { DIRECTOR, INF, SPECIALS, DIFFICULTY, VARIANTS } from '../shared/outbreak.js';
 import { raycast } from '../shared/physics.js';
+import { VERSUS_SQUAD } from '../shared/weapons.js';
 import { nearestNode } from '../shared/nav.js';
 
 const rnd = (a, b) => a + Math.random() * (b - a);
@@ -29,6 +30,10 @@ export class Director {
     this.log = [];                     // phase history (tests + debug)
     this.peakAt = 0;
   }
+  /** Special infected at once: by the size of the team. */
+  get maxSpecials() { const M = DIRECTOR.maxSpecials; return M[Math.max(4, Math.min(6, this.ob.survivors().length))]; }
+  /** While the team is split up: the group that can take another special (always fewer than it has people, so somebody is free to help). undefined: none can. */
+  groupFor() { const ob = this.ob; if (ob.groups.size < 2) return null; const open = [...ob.groups].filter(([w, g]) => ob.ents.filter(e => INF[e.k].kind === 'special' && e.hw === w && !e.dead).length < g.n - 1); return open.length ? pick(open)[0] : undefined; }
   get panic() { return this.panics[0] || null; } set panic(v) { this.panics = v ? [v] : []; }
   get horde() { return this.hordes[0] || null; } set horde(v) { this.hordes = v ? [v] : []; }
   /** How much of a horde made for four comes for this many: a pair on its own gets a third of it, five and six people together a little more. */
@@ -131,10 +136,11 @@ export class Director {
   /** Where a Crawler lies down: right on the way the team has to walk, a little ahead and out of sight. */
   ambushSpot() {
     const ob = this.ob, m = ob.base, nav = ob.map.nav, lead = ob.survivorsUp().sort((a, b) => (ob.flowOf(b.x, b.y, b.z) || 0) - (ob.flowOf(a.x, a.y, a.z) || 0))[0]; if (!lead) return null;
-    const a = ob.node(lead.x, lead.y, lead.z), g = ob.node((ob.goal.x0 + ob.goal.x1) / 2, 0, (ob.goal.z0 + ob.goal.z1) / 2), path = a && g ? findPath(nav, a.i, g.i, ob.closed) : null; if (!path) return null;
+    const a = ob.node(lead.x, lead.y, lead.z), g = ob.node((ob.goal.x0 + ob.goal.x1) / 2, ob.goal.y || 0, (ob.goal.z0 + ob.goal.z1) / 2), path = a && g ? findPath(nav, a.i, g.i) : null; if (!path) return null;
     let d = 0; const c = [];
     for (let i = 1; i < path.length; i++) {
       const n = nav.nodes[path[i]], q = nav.nodes[path[i - 1]]; d += Math.hypot(n.x - q.x, n.z - q.z); if (d > 48) break;
+      if (ob.field && !(ob.field[n.i] < 60)) break;                                                  // behind a gate that is still shut
       if (d < 15 || n.y > 0.4 && n.links.length < 3 || inEnd(m, n.x, n.z)) continue;
       if (!ob.visibleToSurvivors(n.x, n.y, n.z)) c.push(n);
     }
@@ -191,16 +197,19 @@ export class Director {
     }
     // special infected: individual randomised timers, class-appropriate spots, never in sight
     const humansInf = ob.infectedHumans().length;
-    const maxSp = Math.max(0, (ob.versus ? 4 - humansInf : ob.groups.size > 1 ? Math.min(2, D.maxSpecials) : D.maxSpecials + (ob.survivors().length > 4 ? 1 : 0)));
-    if (this.fullPopulation) {
+    const maxSp = Math.max(0, ob.versus ? VERSUS_SQUAD - humansInf : this.maxSpecials), quick = !ob.versus && maxSp > 4 ? (maxSp > 6 ? 0.5 : 0.7) : 1;
+    // against six they come as a pack: whoever is ready waits a few seconds for the rest, and then they all go in together
+    let hold = false; if (quick < 0.7 && ob.groups.size < 2) { const L = SPECIALS.filter(c => !ob.classTaken(c)), ready = L.filter(c => t >= this.specAt[c]).length; if (!ready) this.packT = 0; else { this.packT ||= t + 9; hold = ready < L.length && t < this.packT; } }
+    if (this.fullPopulation && !hold) {
       for (const c of [...SPECIALS].sort((a, b) => this.specAt[a] - this.specAt[b])) {                  // whoever has waited longest goes first
         if (t < this.specAt[c]) continue;
         if (ob.specialsAlive() >= maxSp || ob.classTaken(c)) { this.specAt[c] = t + 3; continue; }
-        const lie = c === 'crawler' && !this.finale && !this.panic ? this.ambushSpot() : null;
-        if (c === 'crawler' && !lie) { this.specAt[c] = t + 5; continue; }                          // no good spot to play dead right now
-        const node = lie || (c === 'bloater' || c === 'rammer' || c === 'vanguard') ? lie || this.spawnAnywhere('ahead') : ['tether', 'spitter', 'lurker'].includes(c) && Math.random() < 0.6 ? (this.pickSpawn('any', { high: true, min: 12, max: 60 }) || this.spawnAnywhere('any')) : this.spawnAnywhere(Math.random() < 0.5 ? 'ahead' : 'any');
-        if (node) { const e = ob.spawnInfected(c, node, { lie: !!lie }); if (node.perch) e.holdUntil = t + 25; if (c === 'vanguard') { this.escort(e, node); this.mobAt = Math.max(this.mobAt, t + 40); for (const o of SPECIALS) if (o !== c) this.specAt[o] = Math.max(this.specAt[o] || 0, t + rnd(12, 26)); } }        // his column is that stretch's horde
-        this.specAt[c] = t + (c === 'vanguard' ? 3 : 1) * rnd(D.specialEvery[0], D.specialEvery[1]) * diff.spec;
+        const way = this.groupFor(); if (way === undefined) { this.specAt[c] = t + 3; continue; } const near = way == null ? {} : { way };
+        const lie = c === 'crawler' && way == null && !this.finale ? this.ambushSpot() : null;
+        if (c === 'crawler' && !lie && !this.finale) { this.specAt[c] = t + 5; continue; }                          // no good spot to play dead right now
+        const node = lie || (c === 'bloater' || c === 'rammer' || c === 'vanguard') ? lie || this.spawnAnywhere('ahead', near) : ['tether', 'spitter', 'lurker'].includes(c) && Math.random() < 0.6 ? (this.pickSpawn('any', { high: true, min: 12, max: 60, ...near }) || this.spawnAnywhere('any', near)) : this.spawnAnywhere(Math.random() < 0.5 ? 'ahead' : 'any', near);
+        if (node) { const e = ob.spawnInfected(c, node, { lie: !!lie }); if (way != null) e.hw = way; if (node.perch) e.holdUntil = t + 25; if (c === 'vanguard') { this.escort(e, node); this.mobAt = Math.max(this.mobAt, t + 40); for (const o of SPECIALS) if (o !== c) this.specAt[o] = Math.max(this.specAt[o] || 0, t + rnd(12, 26) * quick * quick); } }        // his column is that stretch's horde
+        this.specAt[c] = t + (c === 'vanguard' ? 3 : 1) * rnd(D.specialEvery[0], D.specialEvery[1]) * diff.spec * quick;
       }
     }
     // boss on the escape route (low frequency; not affected by pacing)

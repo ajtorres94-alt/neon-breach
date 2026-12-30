@@ -16,7 +16,7 @@ room.handleTeam(me, 1);
 ok(me.team === 1, 'the human can pick the infected squad in the lobby');
 room.startMatch();
 ok(room.ob && room.ob.versus, 'versus chapter started');
-ok(room.ob.survivors().length === 4 && room.ob.survivors().every(p => p.bot), 'four survivor bots');
+ok(room.ob.survivors().length === 6 && room.ob.survivors().every(p => p.bot), 'six survivor bots');
 const step = (secs) => { for (let i = 0; i < secs * 30; i++) { fake += 1000 / 30; room.update(); } };
 const used = new Set(), events = new Map();
 const count = (e) => sent.filter(m => m.t === 'ev' && m.e === e).length;

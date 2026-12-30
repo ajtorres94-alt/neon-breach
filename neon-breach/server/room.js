@@ -5,7 +5,7 @@ import { P, raycast, rayAABB, norm3, newBody } from '../shared/physics.js';
 import { getMap, MAP_IDS } from '../shared/maps.js';
 import { buildCameras, camsSee, CAM } from '../shared/cameras.js';
 import {
-  WEAPON_IDS,  WEAPONS, PRIMARY, SIDEARMS, GADGETS, PICKUP_VARIANTS, MODES, PICKUP_RESPAWN, DEFAULT_SETTINGS, MAX_PLAYERS, CAMPAIGN_MAX, TICK_RATE, RESPAWN_TIME, PROTECT_TIME,
+  WEAPON_IDS,  WEAPONS, PRIMARY, SIDEARMS, GADGETS, PICKUP_VARIANTS, MODES, PICKUP_RESPAWN, DEFAULT_SETTINGS, roomMax, VERSUS_SQUAD, TICK_RATE, RESPAWN_TIME, PROTECT_TIME,
 } from '../shared/weapons.js';
 import { makeBot, botThink, BOT_NAMES } from './bots.js';
 import { Streaks, UNIT_WIDS } from './streaks.js';
@@ -82,18 +82,18 @@ export class Room {
     return {
       t: 'room', code: this.code, host: this.hostId, phase: this.phase, settings: this.settings, public: this.isPublic,
       players: [...this.players.values()].map(p => ({ id: p.id, name: p.name, team: p.team, bot: !!p.bot, op: p.op, sq: p.squad })),
-      max: this.settings.mode === 'campaign' ? CAMPAIGN_MAX : MAX_PLAYERS,
+      max: roomMax(this.settings.mode),
     };
   }
   pushRoom() { this.broadcast(this.roomInfo()); }
 
   join(ws, name, op) {
-    if (this.players.size >= MAX_PLAYERS) {
+    if (this.players.size >= roomMax(this.settings.mode)) {
       const bots = this.bots;
       if (!bots.length) return null;
       this.removePlayer(bots[bots.length - 1], true); // bots step aside for people
     }
-    if (this.outbreak && this.settings.mode === 'campaign' && this.humans.length >= CAMPAIGN_MAX) return null;
+    if (this.outbreak && this.humans.length >= roomMax(this.settings.mode)) return null;
     const p = this.newPlayer(name, ws, false);
     p.op = op | 0; p.team = this.outbreak ? this.outbreakTeamFor() : this.smallerTeam();
     p.squad = p.team === 0 ? this.vsSurvSquad : 1 - this.vsSurvSquad;
@@ -149,12 +149,13 @@ export class Room {
   }
 
   fillBots(silent) {
-    if (this.outbreak) {                                               // Outbreak: always four survivors; bots fill the empty survivor slots
+    if (this.outbreak) {                                               // Outbreak: four survivors at least (Versus: a full squad); bots fill the empty slots
+      const want = this.settings.mode === 'versus' ? VERSUS_SQUAD : 4;
       let changed = false;
       for (const b of this.bots) if (b.team !== 0) { this.players.delete(b.id); changed = true; }
       let surv = [...this.players.values()].filter(p => p.team === 0);
-      while (surv.length > 4) { const b = surv.filter(p => p.bot).pop(); if (!b) break; this.players.delete(b.id); surv = surv.filter(p => p !== b); changed = true; }
-      while (surv.length < 4 && this.players.size < MAX_PLAYERS) {
+      while (surv.length > want) { const b = surv.filter(p => p.bot).pop(); if (!b) break; this.players.delete(b.id); surv = surv.filter(p => p !== b); changed = true; }
+      while (surv.length < want && this.players.size < roomMax(this.settings.mode)) {
         const used = new Set([...this.players.values()].map(p => p.name));
         const name = SURVIVOR_NAMES.filter(n => !used.has(n))[0] || 'Bot' + this.nextId;
         const b = this.newPlayer(name, null, true); b.op = (Math.random() * 6) | 0; b.team = 0; b.squad = this.vsSurvSquad;
@@ -175,7 +176,7 @@ export class Room {
       const victim = [...bots].reverse().find(b => b.team === big) || bots[bots.length - 1];
       this.players.delete(victim.id); bots = this.bots; changed = true;
     }
-    while (bots.length < want && this.players.size < MAX_PLAYERS) {
+    while (bots.length < want && this.players.size < roomMax(this.settings.mode)) {
       const used = new Set([...this.players.values()].map(p => p.name));
       const name = (BOT_NAMES.filter(n => !used.has(n))[0] || 'Bot' + this.nextId);
       const b = this.newPlayer(name, null, true);
@@ -212,7 +213,7 @@ export class Room {
   handleTeam(p, team) {
     if (this.phase !== 'lobby' || (team !== 0 && team !== 1)) return;
     if (this.outbreak && this.settings.mode !== 'versus') return;
-    if (this.settings.mode === 'versus') { const c = [0, 0]; for (const q of this.humans) if (q !== p) c[q.team]++; if (c[team] >= 4) return; p.team = team; p.squad = team; this.fillBots(true); this.pushRoom(); return; }
+    if (this.settings.mode === 'versus') { const c = [0, 0]; for (const q of this.humans) if (q !== p) c[q.team]++; if (c[team] >= VERSUS_SQUAD) return; p.team = team; p.squad = team; this.fillBots(true); this.pushRoom(); return; }
     const c = [0, 0]; for (const q of this.players.values()) if (q !== p) c[q.team]++;
     if (c[team] > c[1 - team]) return; // keep squads within one player of each other
     p.team = team; this.pushRoom();
@@ -937,7 +938,7 @@ export class Room {
   }
 
   info() {
-    return { code: this.code, map: this.settings.map, mode: this.settings.mode, players: this.humans.length, total: this.players.size, max: this.settings.mode === 'campaign' ? CAMPAIGN_MAX : MAX_PLAYERS, phase: this.phase, time: Math.ceil(this.timeLeft), public: this.isPublic, chapter: this.ob ? this.ob.base.chapter : 0, diff: this.settings.difficulty };
+    return { code: this.code, map: this.settings.map, mode: this.settings.mode, players: this.humans.length, total: this.players.size, max: roomMax(this.settings.mode), phase: this.phase, time: Math.ceil(this.timeLeft), public: this.isPublic, chapter: this.ob ? this.ob.base.chapter : 0, diff: this.settings.difficulty };
   }
 
   destroy() { clearInterval(this.interval); }

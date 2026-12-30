@@ -185,7 +185,7 @@ function renderLobby(m) {
     teams.classList.toggle('two', vs);
     teams.innerHTML = groups.map(([t, label, css]) => {
       const list = m.players.filter(p => vs ? (p.sq ?? p.team) === t && !p.bot : p.team === 0), mine = (m.players.find(p => p.id === game.myId) || {}).team === t;
-      return `<div class="squad" style="--tc:${css}"><header><b>${label}</b><span class="dim">${list.length} / ${vs ? 4 : m.max}</span>${vs && !mine ? `<button class="btn" data-team="${t}">Join ${label}</button>` : ''}</header>${list.map(member).join('')}${!vs ? '<p class="hint">Up to 6 players, dealt out evenly over the places to start. With fewer than four, bots make up the team.</p>' : '<p class="hint">Squads swap sides at half time. Bots only play survivors.</p>'}</div>`;
+      return `<div class="squad" style="--tc:${css}"><header><b>${label}</b><span class="dim">${list.length} / ${vs ? m.max / 2 : m.max}</span>${vs && !mine ? `<button class="btn" data-team="${t}">Join ${label}</button>` : ''}</header>${list.map(member).join('')}${!vs ? '<p class="hint">Up to 6 players, dealt out evenly over the places to start. With fewer than four, bots make up the team.</p>' : '<p class="hint">Six against six. Squads swap sides at half time. Bots fill the surviving squad; the Director plays any special infected nobody has taken.</p>'}</div>`;
     }).join('');
   } else if (mode.team) {
     teams.innerHTML = [0, 1].map(t => {

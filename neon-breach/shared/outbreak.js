@@ -91,7 +91,7 @@ export const DIRECTOR = {
   clump: 26,                        // how many come from one spot
   mobBehind: 0.75,                  // share of mobs that come from behind the team
   specialEvery: [26, 46],           // per-class respawn timer
-  maxSpecials: 3,
+  maxSpecials: { 4: 3, 5: 5, 6: 7 },    // special infected alive at once, by the number of survivors: with six of them, one of every kind
   maxCommons: 200,
   wanderDensity: 1 / 7,             // wandering infected per metre of route
   spawnMin: 14, spawnMax: 42,       // spawn distance from the nearest survivor (out of sight)

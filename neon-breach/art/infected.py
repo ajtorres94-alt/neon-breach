@@ -198,6 +198,25 @@ def build(name, S):
         cover |= (v[:, 1] < J['ftL'][1] + 0.04) & (arm < 0.3)
     OPEN = S['open'](J, mouth, hs) if S.get('open') else []                                                       # the places where a body has come apart: (centre, radii, what shows). Clothes tear over them
     for q, r, kind in OPEN: cover &= ~(np.linalg.norm((v - q) / (r + 0.03), axis=1) < 1.25)
+    def cuts(key, o, p):
+        """Which points of a garment are torn away: the ragged hem and cuffs, and the holes over a wound."""
+        low = p[:, 1] < (hem + 0.14 if key == 'shirt' else ank + 0.17 if key == 'pants' else J['caL'][1] + 0.12); sleeve = (key == 'shirt') & (np.abs(p[:, 0]) > abs(J['uaL'][0]) + 0.03)
+        rag = S.get('rag', 0.05); raw = noise(p, 16, 40) * 0.6 + noise(p, 45, 41) * 0.4; lim = {'shirt': hem, 'pants': ank, 'dress': p[:, 1].min()}[key]
+        cut = (low & ~sleeve & (p[:, 1] < lim + rag * sst(0.35, 0.75, raw) * 1.6))
+        if key == 'shirt': aT = np.where(p[:, 0] > 0, along(p, 'uaR', 'haR'), along(p, 'uaL', 'haL')); cut |= sleeve & (aT > sl - rag * 2.2 * sst(0.35, 0.75, raw))
+        for i, (q, r, kind) in enumerate(OPEN):
+            if kind not in ('jaw', 'skull'): cut |= np.linalg.norm((p - q) / (r + 0.012), axis=1) < 0.78 + 0.62 * noise(p, 19, 401 + i) - 0.10 * noise(p * C(1, 0.15, 1), 90, 411)
+        return cut
+    # skin may only go where whole cloth really lies over it: not near a tear or an edge, and not where the cloth hangs somewhere else
+    if S.get('solid'):
+        from mathutils.kdtree import KDTree
+        def tree(P): kd = KDTree(max(1, len(P))); [kd.insert(q, i) for i, q in enumerate(P)]; kd.balance(); return kd
+        whole, gone = [], []
+        for key in ('shirt', 'pants', 'dress'):
+            if key in parts: o = parts[key]; p = co(o); c = cuts(key, o, p) | (boundary(o) < 1.5); whole.append(p[~c]); gone.append(p[c])
+        A, B = tree(np.concatenate(whole)), tree(np.concatenate(gone))
+        for i in np.nonzero(cover & (v[:, 1] > J['ftL'][1] + 0.05))[0]:
+            if A.find(v[i])[2] > S['solid'] or B.find(v[i])[2] < S['solid']: cover[i] = False
     # eyes, teeth, tongue
     parts['eyes'] = mesh_obj('eyes', v, G['helper-l-eye'] + G['helper-r-eye'], W, OTHER)
     parts['mouth'] = mesh_obj('mouth', v, G['helper-upper-teeth'] + G['helper-lower-teeth'] + G['helper-tongue'], W, OTHER)
@@ -260,16 +279,7 @@ def build(name, S):
         if key == 'body': mod(o, 'SUBSURF', levels=3, render_levels=3)
         elif key in ('shirt', 'pants', 'dress'):
             mod(o, 'SUBSURF', levels=2, render_levels=2); p = co(o)
-            e = boundary(o); low = p[:, 1] < (hem + 0.14 if key == 'shirt' else ank + 0.17 if key == 'pants' else J['caL'][1] + 0.12)
-            sleeve = (key == 'shirt') & (np.abs(p[:, 0]) > abs(J['uaL'][0]) + 0.03)
-            rag = S.get('rag', 0.05); raw = noise(p, 16, 40) * 0.6 + noise(p, 45, 41) * 0.4
-            lim = {'shirt': hem, 'pants': ank, 'dress': p[:, 1].min()}[key]
-            cut = (low & ~sleeve & (p[:, 1] < lim + rag * sst(0.35, 0.75, raw) * 1.6))
-            if key == 'shirt': aT = np.where(p[:, 0] > 0, along(p, 'uaR', 'haR'), along(p, 'uaL', 'haL')); cut |= sleeve & (aT > sl - rag * 2.2 * sst(0.35, 0.75, raw))
-            holes = np.zeros(len(p), bool)
-            for i, (q, r, kind) in enumerate(OPEN):
-                if kind not in ('jaw', 'skull'): holes |= np.linalg.norm((p - q) / (r + 0.012), axis=1) < 0.78 + 0.62 * noise(p, 19, 401 + i) - 0.10 * noise(p * C(1, 0.15, 1), 90, 411)
-            drop(o, cut | holes); mod(o, 'SOLIDIFY', thickness=0.004, offset=-1, use_rim_only=True)
+            drop(o, cuts(key, o, p)); mod(o, 'SOLIDIFY', thickness=0.004, offset=-1, use_rim_only=True)
         elif key in ('eyes', 'mouth'): mod(o, 'SUBSURF', levels=2, render_levels=2)
         p = co(o); n = nor(o); w = wts(o); N = len(p); disp = np.zeros(N); reg = o['region']; spec = np.zeros(N); emit = np.zeros(N); tint = np.ones(N)
         dirt = sst(0.45, 0.75, fbm(p, 7, 4, 60)) * 0.5 + 0.5 * (1 - sst(0.05, 0.5, p[:, 1])) * sst(0.3, 0.6, fbm(p, 14, 3, 61))

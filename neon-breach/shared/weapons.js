@@ -104,6 +104,9 @@ export const DEFAULT_SETTINGS = {
 export const MAX_PLAYERS = 8;
 /** People in one campaign. Bots make up the numbers to four. */
 export const CAMPAIGN_MAX = 6;
+/** People in a Versus squad. Bots fill the squad that is surviving, the Director's own specials the other. */
+export const VERSUS_SQUAD = 6;
+export const roomMax = (mode) => mode === 'campaign' ? CAMPAIGN_MAX : mode === 'versus' ? VERSUS_SQUAD * 2 : MAX_PLAYERS;
 export const TICK_RATE = 30;
 export const RESPAWN_TIME = 3;
 export const PROTECT_TIME = 1.5;

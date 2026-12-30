@@ -15,7 +15,14 @@ for (const map of MAP_IDS) for (let n = 1; n <= 6; n++) {
   ok(all.length === Math.max(4, n) && ob.base.starts.length === want && even(g) && even(h) && Math.min(...g) >= 2 && home, `${map}, ${n} ${n > 1 ? 'people' : 'person'}: ${g.join(' + ')}${n < 4 ? ` (people ${h.join(' + ')})` : ''}`);
   if (map === 'blackout' && n === 6) { ok(r.join({ readyState: 1, send() {} }, 'seventh', 0) === null, 'a seventh is turned away'); ok(r.roomInfo().max === 6, 'the lobby says 6'); ok(new Set(all.map(p => p.x.toFixed(1) + p.z.toFixed(1))).size === 6, 'nobody stands in anybody'); }
 }
-{ const { ob } = make('blackout', 6, 'versus'); ok(ob.base.starts.length === 1 && ob.survivors().length === 4, 'Versus keeps one squad of four at one start'); }
+{ const { ob } = make('blackout', 6, 'versus'); ok(ob.base.starts.length === 1 && ob.survivors().length === 6, 'Versus keeps one squad of six at one start'); }
+{ const r = new Room('V12', { settings: { map: 'blackout', mode: 'versus' } }); clearInterval(r.interval); const j = () => r.join({ readyState: 1, send() {} }, 'v', 0), L = Array.from({ length: 12 }, j); ok(L.every(Boolean) && j() === null && r.roomInfo().max === 12, 'Versus seats twelve and turns the thirteenth away');
+  for (const p of L) r.handleTeam(p, 0); const a = L.filter(p => p.team === 0).length; ok(a === 6, `no more than six on a squad (${a})`); r.startMatch(); for (let i = 0; i < 300; i++) { fake += 1000 / 30; r.update(); } ok(r.ob.survivors().length === 6 && r.ob.infectedHumans().length === 6, 'six against six'); ok(new Set(r.ob.infectedHumans().map(p => p.ghost && p.cls)).size === 6, 'and no two infected players are the same kind'); r.destroy(); }
+
+console.log('Specials by the size of the team');
+for (const [n, want] of [[1, 3], [4, 3], [5, 5], [6, 7]]) { const { ob } = make('blackout', n); ok(ob.director.maxSpecials === want, `${Math.max(4, n)} survivors: up to ${want}`); }
+{ const { ob, tick } = make('blackout', 6), D = ob.director; for (const p of ob.survivors()) put(p, ob.base.meet); tick(1); ok(D.groupFor() === null, 'one team: no limit of its own'); }
+{ const { ob } = make('blackout', 6), D = ob.director, S = ob.base.starts; const n = ob.map.nav.nodes[0]; for (const w of ob.groups.keys()) { ob.spawnInfected('lurker', n).hw = w; } ok(ob.groups.size === 3 && D.groupFor() === undefined, 'a pair on its own never has two on it'); }
 
 console.log('Each group its own way');
 for (const map of MAP_IDS) {

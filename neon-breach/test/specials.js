@@ -42,7 +42,7 @@ console.log('Crawler');
   put(v, me.x - L.ux * 1.5, me.z - L.uz * 1.5); ob.ability(me, [-L.ux, 0, -L.uz]); ok(v.pinBy === me, 'a player can grab too'); r.destroy(); }
 console.log('Steering a common while waiting');
 { const { r, ob, me, tick, got, V } = make(4), L = lane(ob); for (const p of V) { put(p, L.n.x, L.n.z); p.hp = 1e6; } ob.director.started = true; ob.now = fake / 1000; ob.fieldAt = 0; tick(0.1);
-  Object.assign(me, { alive: true, ghost: false, body: false, cls: 'spitter', hp: 1, x: L.n.x + 3, y: 0, z: L.n.z }); const n = ob.director.spawnAnywhere('any'); ob.spawnInfected('common', n); const count = ob.ents.length; got.length = 0;
+  Object.assign(me, { alive: true, ghost: false, body: false, cls: 'spitter', hp: 1, x: L.n.x + 3, y: 0, z: L.n.z }); const n = ob.director.spawnAnywhere('any', { min: 14, max: 40 }); ob.spawnInfected('common', n); const count = ob.ents.length; got.length = 0;
   ob.damagePlayer(me, 99, V[0], 'rifle'); const ready = me.respawnAt; ok(!me.alive, 'the special dies'); tick(BODY.after + 0.3); ok(me.alive && me.body && me.cls === 'common' && ob.ents.length === count - 1, 'two seconds later they are one of the horde (it left the AI)');
   ok(got.some(m => m.t === 'materialized' && m.body), 'the client is moved into it'); const ex = ob.playerExtra(me, ob.now); ok(ex.bd === 1 && ex.rs > 5 && KIND_IDS[ex.cl] === 'common', `the wait keeps running (${ex.rs}s)`);
   Object.assign(me, { x: V[0].x + 0.8, z: V[0].z, yaw: Math.PI / 2 }); const h = V.reduce((s, p) => s + p.hp, 0); ob.claw(me); ok(V.reduce((s, p) => s + p.hp, 0) === h - BODY.dmg, 'and can claw survivors');

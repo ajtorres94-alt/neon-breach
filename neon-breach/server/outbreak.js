@@ -145,6 +145,7 @@ export class Outbreak {
   begin() {
     const room = this.room;
     room.pickups = this.base.pickups.map((p, i) => ({ id: i, x: p.x, y: p.y, z: p.z, kind: this.layout.items.kinds[i], active: this.layout.items.active[i], at: 0, spot: p.spot, left: p.spot === 'weapon' ? 99 : 1 }));
+    if (this.survivors().length > 4 * this.base.starts.length) for (const s of room.pickups) if (s.kind === 'medkit' && this.inStartRoom(s)) s.left = 2;                                   // four kits in a shelter, and more than four people in it
     this.layout.boss = this.director.setup(this.layout.boss ?? room.lastBoss);
     room.lastBoss = this.layout.boss;
     this.director.populateWanderers();
@@ -1053,8 +1054,7 @@ export class Outbreak {
     else if (slot === 'pills') { if (p.pills) return false; p.pills = true; }
     else if (slot === 'throw') { if (p.thr === k) return false; if (p.thr) { s.kind = p.thr; p.thr = k; room.emit({ e: 'pick', kind: 'item', k }, p.id); room.emit({ e: 'pkk', id: s.id, k: s.kind }); return true; } p.thr = k; }
     else return false;
-    s.active = false;
-    room.emit({ e: 'pu', id: s.id, by: p.id });
+    s.left = (s.left || 1) - 1; s.active = s.left > 0; if (!s.active) room.emit({ e: 'pu', id: s.id, by: p.id });
     room.emit({ e: 'pick', kind: 'item', k }, p.id);
     return true;
   }
