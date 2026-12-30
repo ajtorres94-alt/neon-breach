@@ -3,7 +3,7 @@
 // Team 0 (CIPHER) defends z=+22, team 1 (EMBER) defends z=-22. Maps are 56x56 (x,z in [-28,28]).
 
 import { floorAt } from './physics.js';
-import { buildNav, Heap, nearestNode, addPerches } from './nav.js';
+import { buildNav, Heap, nearestNode, addPerches, findPath } from './nav.js';
 
 import { MB, W } from './mb.js';
 import { BLACKOUT } from './blackout.js';
@@ -314,6 +314,13 @@ const MULTI = { blackout: 3, underpass: 2, harbor: 2, harrow: 6 }, LINKED = new 
 /** One version of a map: the start the last chapter's way out leads to (from = which one), or one drawn at random. */
 export const drawMap = (id, from = null) => from !== null && from !== undefined && LINKED.has(id) ? id + '~' + from % MULTI[id] : MULTI[id] ? id + '~' + ((Math.random() * MULTI[id]) | 0) : id;
 
+/** Places to start on each map. A team of n is dealt out over several of them in one run, never fewer than two people to a place. */
+export const STARTS = { blackout: 3, underpass: 2, harbor: 2, harrow: 3 };
+export const drawSplit = (id, n) => {
+  const S = STARTS[id]; if (!S) return drawMap(id); const all = Array.from({ length: S }, (_, i) => i).sort(() => Math.random() - 0.5), use = all.slice(0, Math.max(1, Math.min(S, n >> 1)));
+  return id + '~m' + use.reduce((a, i) => a | 1 << i, 0) + (MULTI[id] > S ? '.' + ((Math.random() * MULTI[id] / S) | 0) : '');       // 'name~m<bits of the starts in use>.<other choices>'
+};
+
 function spawnAt(boxes, x, z, yawFrom) {
   const y = Math.max(0, floorAt(boxes, x, z, 0.7));
   return { x, y, z, yaw: Math.atan2(x - yawFrom[0], z - yawFrom[1]) };
@@ -376,10 +383,10 @@ function raiseCover(m) {
 }
 
 /** Flow distance (Valve's term): travel distance from the start safe room to every nav node, following the route. */
-function computeFlow(m) {
+function computeFlow(m, start = m.start) {
   const nav = m.nav, n = nav.nodes.length, flow = new Float64Array(n).fill(Infinity);
-  const sx = (m.start.x0 + m.start.x1) / 2, sz = (m.start.z0 + m.start.z1) / 2;
-  const s = nearestNode(nav, sx, m.start.y || 0, sz); if (!s) return flow;
+  const sx = (start.x0 + start.x1) / 2, sz = (start.z0 + start.z1) / 2;
+  const s = nearestNode(nav, sx, start.y || 0, sz); if (!s) return flow;
   const open = new Heap(), done = new Uint8Array(n); open.push(s.i, 0); flow[s.i] = 0;
   while (open.size) {
     const i = open.pop(), d = flow[i]; if (done[i]) continue; done[i] = 1;
@@ -394,20 +401,24 @@ function computeFlow(m) {
 function goalFlow(m) {
   const nav = m.nav, rev = nav.nodes.map(() => []); for (const a of nav.nodes) for (const j of a.links) rev[j].push(a.i);
   const from = (i) => { const d = new Float64Array(nav.nodes.length).fill(Infinity), open = new Heap(), done = new Uint8Array(d.length); d[i] = 0; open.push(i, 0); while (open.size) { const k = open.pop(); if (done[k]) continue; done[k] = 1; const a = nav.nodes[k]; for (const j of rev[k]) { const b = nav.nodes[j], q = d[k] + Math.hypot(a.x - b.x, a.z - b.z); if (q < d[j]) { d[j] = q; open.push(j, q); } } } return d; };
-  const reach = computeFlow(m), near = (x, z, y = 0) => nearestNode(nav, x, y, z), D = (m.finales || m.exits).map(f => from(near((f.box.x0 + f.box.x1) / 2, (f.box.z0 + f.box.z1) / 2, (f.box.y || 0) + 0.5).i)), fork = near(m.fork.x, m.fork.z, m.fork.y || 0).i, far = Math.max(...D.map(d => d[fork])), at = near((m.start.x0 + m.start.x1) / 2, (m.start.z0 + m.start.z1) / 2, m.start.y || 0).i;
-  m.goalDist = D; m.forkI = fork; const best = (i) => Math.min(...D.map(d => d[i] < d[fork] ? d[i] * far / d[fork] : d[i] - d[fork] + far)), S = best(at);
-  m.side = Uint8Array.from(reach, (v, i) => v < Infinity && v - (S - best(i)) > 26 && S - best(i) < S - best(fork) ? 1 : 0);          // streets that lead nowhere this run: the ways in from the other shelters
+  const reaches = m.starts.map(s => computeFlow(m, s.zone)), reach = reaches[0].map((_, i) => Math.min(...reaches.map(r => r[i]))), near = (x, z, y = 0) => nearestNode(nav, x, y, z), D = (m.finales || m.exits).map(f => from(near((f.box.x0 + f.box.x1) / 2, (f.box.z0 + f.box.z1) / 2, (f.box.y || 0) + 0.5).i)), fork = near(m.fork.x, m.fork.z, m.fork.y || 0).i, far = Math.max(...D.map(d => d[fork])), at = m.starts.map(({ zone: z }) => near((z.x0 + z.x1) / 2, (z.z0 + z.z1) / 2, z.y || 0).i);
+  m.goalDist = D; m.forkI = fork; const best = (i) => Math.min(...D.map(d => d[i] < d[fork] ? d[i] * far / d[fork] : d[i] - d[fork] + far)), So = at.map(best), S = Math.max(...So);
+  // whose street it is: k = only the way in from place k, -1 = everybody's, -2 = leads nowhere this run (the way in from a shelter that is not in use)
+  m.way = Int8Array.from(reach, (v, i) => { if (!(v < Infinity) || best(i) <= best(fork)) return -1; const on = m.starts.filter((_, k) => reaches[k][i] - (So[k] - best(i)) <= 26); return !on.length ? -2 : on.length === 1 && m.starts.length > 1 ? on[0].way : -1; });
+  m.side = Uint8Array.from(m.way, v => v === -2 ? 1 : 0);
+  if (m.starts.length > 1 && !m.meet) { const p = findPath(nav, at[0], fork), k = p.findIndex(i => m.way[i] === -1), n = nav.nodes[p.slice(k + 5, k + 13).reverse().find(i => nav.nodes[i].links.length > 6 && Math.abs(nav.nodes[i].y) < 0.6) ?? p[k + 7]]; m.meet = { x: n.x, y: n.y, z: n.z }; }                                   // where the groups find each other
   return reach.map((v, i) => v < Infinity ? S - best(i) : Infinity);
 }
 
 /** Is (x, z) in one of the safe rooms a map can end in? */
 export const inEnd = (m, x, z, pad = 0) => (m.exits ? m.exits.map(e => e.box) : m.end ? [m.end] : []).some(b => x > b.x0 - pad && x < b.x1 + pad && z > b.z0 - pad && z < b.z1 + pad);
 /** The room a safe-room door belongs to. */
-export const roomOf = (m, d) => { const e = (m.exits || []).find(q => q.door === d.id); return e ? e.box : m[d.zone]; };
+export const roomOf = (m, d) => { const e = (m.exits || []).find(q => q.door === d.id); return e ? e.box : ((m.starts || []).find(q => q.door === d.id) || {}).zone || m[d.zone]; };
 
 function finishCampaign(m) {
   m.nav = buildNav(m);
   m.flow = m.finales || m.exits ? goalFlow(m) : computeFlow(m);
+  { const way = (q, y) => m.way ? m.way[nearestNode(m.nav, q.x, y, q.z).i] : -1; for (const c of m.crescendos) c.way = Math.max(-1, way(c, c.y - 1.3)); for (const c of m.closets) c.way = way(c.out, c.y || 0); }
   addPerches(m); { const f = new Float64Array(m.nav.nodes.length).fill(Infinity); f.set(m.flow); m.flow = f; }
   const goal = m.end || (m.finale && { x0: m.finale.zone[0], x1: m.finale.zone[1], z0: m.finale.zone[2], z1: m.finale.zone[3], y: m.finale.y || 0 });
   m.goal = goal;
@@ -418,9 +429,10 @@ function finishCampaign(m) {
 
 export function getMap(id) {
   let [name, k] = String(id).split('~'); if (!Object.hasOwn(BUILDERS, name)) name = MAP_IDS[0], k = undefined;
-  id = MULTI[name] ? name + '~' + (Math.abs(k | 0) % MULTI[name]) : name; if (cache[id]) return cache[id];
-  const m = BUILDERS[name](k === undefined ? 0 : Math.abs(k | 0) % (MULTI[name] || 1));
-  if (m.campaign) { cache[id] = finishCampaign(m); return m; }
+  const S = STARTS[name], q = S && /^m(\d+)(?:\.(\d+))?$/.exec(k || ''), mask = q ? q[1] & (1 << S) - 1 : 0, o = q ? (q[2] | 0) % (MULTI[name] / S) : 0; if (q) k = 0;
+  id = mask ? `${name}~m${mask}` + (MULTI[name] > S ? '.' + o : '') : MULTI[name] ? name + '~' + (Math.abs(k | 0) % MULTI[name]) : name; if (cache[id]) return cache[id];
+  const m = BUILDERS[name](mask ? o * S : Math.abs(k | 0) % (MULTI[name] || 1), mask);
+  if (m.campaign) { m.key = id; m.versions = MULTI[name]; cache[id] = finishCampaign(m); return m; }
   enclose(m);
   raiseCover(m);
   m.desc = (m.open ? 'Open-air. ' : 'Indoor hall. ') + m.desc;

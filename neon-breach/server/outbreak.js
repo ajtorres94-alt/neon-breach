@@ -2,7 +2,7 @@
 // AI or player-controlled), the Director, chapter flow for Campaign and the two halves of Versus.
 import { P, raycast, rayAABB, hitBox, floorAt, norm3, dirFromAngles } from '../shared/physics.js';
 import { nearestNode, findPath } from '../shared/nav.js';
-import { getMap, drawMap, inEnd, roomOf } from '../shared/maps.js';
+import { getMap, drawMap, drawSplit, inEnd, roomOf } from '../shared/maps.js';
 import { WEAPONS } from '../shared/weapons.js';
 import { USABLES, SURV, INF, ITEMS, SPECIALS, DIRECTOR, HELI, DIFFICULTY, ST, KIND_IDS, BODY, isCommon } from '../shared/outbreak.js';
 import { Usables } from './usables.js';
@@ -22,7 +22,7 @@ export class Outbreak {
   /** carry: per-player state kept between chapters (hp, weapons, items). layout: fixed choices to replay (Versus second half). */
   constructor(room, carry = new Map(), layout = null) {
     this.room = room;
-    const base = getMap((layout && layout.key) || drawMap(room.settings.map, room.arrive));
+    const base = getMap((layout && layout.key) || (room.settings.mode === 'campaign' ? drawSplit(room.settings.map, [...room.players.values()].filter(p => p.team === 0).length) : drawMap(room.settings.map, room.arrive)));
     this.base = base;
     this.map = Object.create(base);
     this.map.boxes = base.boxes.slice();
@@ -40,10 +40,10 @@ export class Outbreak {
     this.field = null; this.wayFields = []; this.wayN = 0; this.wayAt = 0; this.fieldAt = 0; this.lureField = null; this.teamFlow = null;
     this.state = 'play';                 // play | done | wipe
     this.endAt = 0; this.endTimer = 0;
-    this.crN = 0; this.cresc = base.crescendos.length ? { started: false, openAt: 0 } : null;            // the alarm gates, one after the other
+    this.alarms = base.crescendos.map((c, i) => ({ i, c, started: false, opened: false, openAt: 0, on: [], siren: false }));            // the alarm gates: each way in has its own, the rest come one after the other. siren: it goes on until somebody shuts it off
+    this.groups = new Map(); this.meetAt = 0; this.humanLeft = false; this.deal();
     this.fin = base.finale ? { started: false, rescue: false } : null;
     { const W = base.finales || base.exits; this.finN = W ? (Math.random() * W.length) | 0 : 0; }                            // which way out: until somebody makes the call, only the bots go by it
-    this.siren = null;                   // an alarm that goes on until somebody shuts it off
     this.closetUsed = new Set();
     this.half = room.vsHalf || 1;
     for (const d of base.safe) this.doors.set(d.id, { ...d, dyn: base.dyn.find(x => x.id === d.id), locked: false, pound: 0, soundAt: 0 });
@@ -59,7 +59,29 @@ export class Outbreak {
     return { closed, items, boss: null, key: base.key || base.id };
   }
 
-  get crescNow() { return this.base.crescendos[this.crN]; }
+  /** Deal the team out over the places to start: people first, so that friends are spread as evenly as the bots are. */
+  deal() {
+    const S = this.base.starts, mix = (a) => { for (let i = a.length - 1; i > 0; i--) { const j = Math.random() * (i + 1) | 0; [a[i], a[j]] = [a[j], a[i]]; } return a; }, T = [...this.room.players.values()].filter(p => p.team === 0), order = mix(S.map((_, i) => i));
+    this.plan = new Map([...mix(T.filter(p => !p.bot)), ...T.filter(p => p.bot)].map((p, i) => [p.id, order[i % S.length]]));
+  }
+  // ---- several groups at once. A way in is numbered like the place it starts from; -1 is the part everybody shares.
+  get split() { return this.base.starts.length > 1; }
+  streetAt(x, y, z) { if (!this.split) return -1; const n = this.node(x, y, z); return n ? Math.max(-1, this.base.way[n.perch ? n.base : n.i]) : -1; }
+  wayOpen(w) { return this.alarms.every(a => a.c.way !== w || a.opened); }
+  /** Where everybody is: `way` = the street they are on, `grp` = the group they can walk to (a way in whose gate is open belongs to everybody). */
+  sortGroups() {
+    if (!this.split) return; const G = new Map();
+    for (const p of this.survivorsUp()) { p.way = this.streetAt(p.x, p.y, p.z); p.grp = p.way >= 0 && !this.wayOpen(p.way) ? p.way : -1; const f = this.flowOf(p.x, p.y, p.z); if (!isFinite(f)) continue; const g = G.get(p.way); if (g) { g.n++; g.min = Math.min(g.min, f); g.max = Math.max(g.max, f); } else G.set(p.way, { n: 1, min: f, max: f }); }
+    this.groups = G;
+  }
+  /** Standing survivors who have not come out of their way in yet. */
+  away() { return this.split ? this.survivorsUp().filter(p => p.way >= 0) : []; }
+  /** The alarm this one has to deal with next. */
+  alarmOf(p) { const own = p && p.way >= 0 ? this.alarms.find(a => a.c.way === p.way && !a.opened) : null; return own || this.alarms.find(a => a.c.way < 0 && !a.opened) || null; }
+  sirenOf(p) { return this.alarms.find(a => a.siren && (a.c.way < 0 || a.c.way === p.from)) || null; }
+  get sirens() { return this.alarms.filter(a => a.siren); }
+  /** An event only one group should get (way -1: everybody). */
+  tell(way, ev) { if (way == null || way < 0 || !this.split) return this.room.emit(ev); for (const p of this.room.humans) if (p.team !== 0 || (p.way ?? p.from) === way || p.from === way) this.room.emit(ev, p.id); }
   get finale() { return this.base.finales ? this.base.finales[this.finN] : this.base.finale; }
   /** Where this run ends. */
   get goal() { return this.base.finales ? this.finale.box : this.base.exits ? this.base.exits[this.finN].box : this.base.goal; }
@@ -87,7 +109,7 @@ export class Outbreak {
   /** Shut doors can be opened by either side; a locked one only from inside, or by holding on for 3 s from outside so nobody is left out for good. Infected push an unlocked door open; a locked one holds. */
   doorNear(p, reach = 2.3) {
     const fx = -Math.sin(p.yaw), fz = -Math.cos(p.yaw);
-    for (const d of this.doors.values()) { const b = d.dyn.box, x = Math.max(b.x0, Math.min(b.x1, p.x)), z = Math.max(b.z0, Math.min(b.z1, p.z)), dx = x - p.x, dz = z - p.z, l = Math.hypot(dx, dz); if (l < reach && Math.abs(p.y) < 2 && (l < 0.7 || (dx * fx + dz * fz) / l > 0.2)) return d; }
+    for (const d of this.doors.values()) { const b = d.dyn.box, x = Math.max(b.x0, Math.min(b.x1, p.x)), z = Math.max(b.z0, Math.min(b.z1, p.z)), dx = x - p.x, dz = z - p.z, l = Math.hypot(dx, dz); if (l < reach && p.y > b.y0 - 2 && p.y < b.y0 + 2 && (l < 0.7 || (dx * fx + dz * fz) / l > 0.2)) return d; }
     return null;
   }
   zoneOf(d) { return roomOf(this.base, d); }
@@ -139,12 +161,12 @@ export class Outbreak {
   countCommons() { let n = 0; for (const e of this.ents) if (e.k === 'common') n++; return n; }
   /** commons within `far` metres (walking) of the team */
   commonsNear(far) { let n = 0; const f = this.field; if (!f) return this.countCommons(); for (const e of this.ents) if (e.k === 'common' && f[e.node] < far) n++; return n; }
-  commonsChasing() { let n = 0; for (const e of this.ents) if (e.k === 'common' && e.st !== 'idle') n++; return n; }
+  commonsChasing(way = -1) { let n = 0; for (const e of this.ents) if (e.k === 'common' && e.st !== 'idle' && (way < 0 || e.hw === way)) n++; return n; }
   bossAlive(k) { return this.ents.some(e => e.k === k) || this.infectedPlayers().some(p => p.alive && p.cls === k); }
   infectedEngaging() { let n = 0; for (const e of this.ents) if (e.st === 'attack' || e.st === 'pin') n++; return n; }
-  inStartRoom(n) { return inZone(this.base.start, n.x, n.z); }
+  inStartRoom(n) { return this.base.starts.some(s => inZone(s.zone, n.x, n.z)); }
   anyoneLeftStart() {
-    for (const p of this.survivorsUp()) if (!inZone(this.base.start, p.x, p.z)) return true;
+    for (const p of this.survivorsUp()) if (!this.inStartRoom(p)) return true;
     return false;
   }
   visibleToSurvivors(x, y, z) {
@@ -186,8 +208,9 @@ export class Outbreak {
     const room = this.room, t = this.now;
     Object.assign(p, { down: false, dead: false, closet: null, pinBy: null, pinV: null, use: null, lock: false, bileUntil: 0, int: 0, engagedAt: 0, ghost: false, cls: null, maxFlow: 0, stam: SURV.stamina, sprinting: false, sprintAt: 0, doorHold: null, lastShove: 0, pounceUntil: 0, tongueAt: 0, ab: 0, charge: null, body: false, bodyAt: t + BODY.after });
     if (p.team === 0) {
-      const used = new Set(this.survivors().filter(q => q !== p && q.alive).map(q => q.spawnI));
-      const list = this.base.spawns.t0; let i = 0; while (used.has(i) && i < list.length - 1) i++;
+      const S = this.base.starts, count = (k) => this.survivors().filter(q => q !== p && q.alive && q.startK === k).length, K = this.plan.get(p.id) ?? S.map((_, k) => k).sort((a, b) => count(a) - count(b))[0];
+      const used = new Set(this.survivors().filter(q => q !== p && q.alive && q.startK === K).map(q => q.spawnI)); p.startK = K; p.from = p.way = p.grp = S.length > 1 ? S[K].way : -1;
+      const list = S[K].spawns; let i = 0; while (used.has(i) && i < list.length - 1) i++;
       const sp = list[i]; p.spawnI = i;
       p.x = sp.x + (Math.random() - 0.5) * 0.3; p.y = sp.y; p.z = sp.z; p.yaw = sp.yaw; p.pitch = 0; p.vx = p.vy = p.vz = 0; p.crouch = false; p.grounded = true;
       const c = this.carry.get(p.carryKey || p.id) || {};
@@ -201,6 +224,13 @@ export class Outbreak {
       const sp = this.base.spawns.t0[0]; p.x = sp.x; p.y = sp.y + 3.2; p.z = sp.z;
       room.send(p, { t: 'ghostwait', at: 18 });
     }
+  }
+
+  /** A fifth or sixth joins while the chapter is running: beside somebody who is on their feet, or in the next rescue closet. */
+  dropIn(p) {
+    const mate = this.survivorsUp().filter(q => q !== p && !q.down && !q.pinBy).sort((a, b) => (a.bot ? 1 : 0) - (b.bot ? 1 : 0))[0]; this.spawn(p);
+    if (!mate) { this.die(p, null, 'late'); p.deadAt = Date.now() / 1000 - 30; return; }
+    Object.assign(p, { x: mate.x, y: mate.y, z: mate.z, yaw: mate.yaw, from: mate.from, way: mate.way, grp: mate.grp }); this.room.send(p, { t: 'spawn', x: p.x, y: p.y, z: p.z, yaw: p.yaw, mines: 0, ob: { primary: null, ammo: null } });
   }
 
   /** Movement from a client: locked states ignore the position, ghosts move freely. Returns true if the room should keep processing it. */
@@ -983,9 +1013,12 @@ export class Outbreak {
       }
     }
     // crescendo panel
-    const cr = this.crescNow;
-    if (cr && this.cresc && !this.cresc.opened) { const i = [cr, ...(cr.sw || [])].findIndex((q, k) => !(this.cresc.on || []).includes(k) && Math.hypot(q.x - p.x, q.z - p.z) < 2.4); if (i >= 0 && (!this.cresc.started || (cr.sw || []).length)) { this.startCrescendo(p, i); return; } }
-    if (this.siren && Math.hypot(this.siren.x - p.x, this.siren.z - p.z) < 2.4) { this.sirenOff(p); return; }
+    const by = (q) => Math.hypot(q.x - p.x, q.z - p.z) < 2.4 && Math.abs(q.y - 1.3 - p.y) < 2.5, next = this.alarms.find(a => a.c.way < 0 && !a.opened);
+    for (const a of this.alarms) {
+      if (a.opened || a.c.way < 0 && a !== next) continue; const i = [a.c, ...(a.c.sw || [])].findIndex((q, k) => !a.on.includes(k) && by(q)); if (i < 0 || a.started && !(a.c.sw || []).length) continue;
+      if (a.c.way < 0 && !a.started && !this.gathered(p)) return; this.startCrescendo(p, a, i); return;
+    }
+    const sn = this.alarms.find(a => a.siren && by(a.c.off)); if (sn) { this.sirenOff(p, sn); return; }
     if (this.fin && !this.fin.started) for (const [i, fi] of (this.base.finales || [this.base.finale]).entries()) if (Math.hypot(fi.radio.x - p.x, fi.radio.z - p.z) < 2.4) { this.finN = i; this.startFinale(p); return; }
     // pickups: the nearest one in reach (prefer what the player is looking at)
     const room = this.room, fx = -Math.sin(p.yaw), fz = -Math.cos(p.yaw);
@@ -1069,14 +1102,19 @@ export class Outbreak {
   }
 
   /** i: which of the alarm's switches was thrown (0 = the panel). The clock to the gate starts when all of them are on. */
-  startCrescendo(p, i = 0) {
-    const cr = this.crescNow, c = this.cresc, all = 1 + (cr.sw || []).length, first = !c.started; c.started = true; (c.on ||= []).push(i); const ready = c.on.length >= all; c.openAt = ready ? this.now + cr.open : Infinity;
-    if (first || ready) this.director.startPanic(ready ? Math.max(cr.panic, cr.open + 12) : 90, first ? 0.2 : 0.35, cr.mob || 1);
-    if (first) { this.room.emit({ e: 'alarm', by: p.id, secs: cr.open }); this.room.emit({ e: 'banner', msg: cr.note || 'ALARM! HOLD OUT UNTIL THE GATE OPENS' }); if (cr.off) this.siren = cr.off; }
-    else { this.room.emit({ e: 'switch', by: p.id }); this.room.emit({ e: 'banner', msg: ready ? 'THAT WAS THE LAST ONE! HOLD OUT' : 'ONE MORE TO GO' }); }
+  /** The first alarm on the common way waits for the other groups, but not for ever. */
+  gathered(p) {
+    const out = this.away(); if (!out.length) return true; this.meetAt ||= this.now; const left = Math.ceil(this.meetAt + 75 - this.now); if (left <= 0) return true;
+    this.room.emit({ e: 'doorno', why: `WAIT FOR ${out.map(q => q.name.toUpperCase()).join(', ')} · ${left}s` }, p.id); return false;
+  }
+  startCrescendo(p, a, i = 0) {
+    const cr = a.c, c = a, all = 1 + (cr.sw || []).length, first = !c.started; c.started = true; c.on.push(i); const ready = c.on.length >= all; c.openAt = ready ? this.now + cr.open : Infinity;
+    if (first || ready) this.director.startPanic(ready ? Math.max(cr.panic, cr.open + 12) : 90, first ? 0.2 : 0.35, cr.mob || 1, cr.way);
+    if (first) { this.tell(cr.way, { e: 'alarm', by: p.id, secs: cr.open }); this.tell(cr.way, { e: 'banner', msg: cr.note || 'ALARM! HOLD OUT UNTIL THE GATE OPENS' }); if (cr.off) a.siren = true; }
+    else { this.tell(cr.way, { e: 'switch', by: p.id }); this.tell(cr.way, { e: 'banner', msg: ready ? 'THAT WAS THE LAST ONE! HOLD OUT' : 'ONE MORE TO GO' }); }
   }
   /** Somebody reached the switch: the noise stops, and with it the horde it was calling. */
-  sirenOff(p) { this.siren = null; if (this.director.panic) this.director.panic.until = Math.min(this.director.panic.until, this.now + 3); if (this.director.horde) this.director.horde.until = this.now; this.room.emit({ e: 'switch', by: p.id }); this.room.emit({ e: 'banner', msg: 'SILENCE. KEEP MOVING' }); }
+  sirenOff(p, a) { a.siren = false; const w = a.c.way, D = this.director, P = D.panics.find(q => q.way === w), h = D.hordes.find(q => q.way === w); if (P) P.until = Math.min(P.until, this.now + 3); if (h) h.until = this.now; this.tell(w, { e: 'switch', by: p.id }); this.tell(w, { e: 'banner', msg: 'SILENCE. KEEP MOVING' }); }
   startFinale(p) {
     this.fin.started = true; this.director.startFinale();
     this.room.emit({ e: 'radio', by: p.id, n: this.finN });
@@ -1139,7 +1177,7 @@ export class Outbreak {
   canMaterialize(p) {
     for (const s of this.survivorsUp()) if (Math.hypot(s.x - p.x, s.z - p.z) < 9) return 0;
     if (this.visibleToSurvivors(p.x, p.y, p.z)) return false;
-    if (inZone(this.base.start, p.x, p.z) || inEnd(this.base, p.x, p.z)) return 0;
+    if (this.inStartRoom(p) || inEnd(this.base, p.x, p.z)) return 0;
     return true;
   }
   /** Primary attack of a player-controlled infected: claw (or the Brute's punch). */
@@ -1299,9 +1337,10 @@ export class Outbreak {
       // team flow (how far along the route the team is)
       let mn = Infinity, mx = -Infinity, sum = 0, k = 0;
       for (const p of this.survivorsUp()) { const f = this.flowOf(p.x, p.y, p.z); if (isFinite(f)) { mn = Math.min(mn, f); mx = Math.max(mx, f); sum += f; k++; p.maxFlow = Math.max(p.maxFlow || 0, f); } }
-      this.teamFlow = k ? { min: mn, max: mx, avg: sum / k } : this.teamFlow;
+      this.teamFlow = k ? { min: mn, max: mx, avg: sum / k } : this.teamFlow; this.sortGroups();
     }
     if (t >= this.wayAt && this.fieldSrc) { this.wayAt = t + 0.06; const W = wayCosts(this.map), k = this.wayN++ % W.length; this.wayFields[k] = buildField(this.map.nav, this.fieldSrc, this.walls, 380, W[k]); }      // one of the seven ways at a time
+    this.humanLeft ||= this.survivors().some(p => !p.bot && (p.dead || !this.inStartRoom(p)));
     this.director.tick(dt, t); this.tickHeli(t);
     this.tickEnts(dt);
     this.tickInfectedPlayers(dt, t);
@@ -1322,20 +1361,21 @@ export class Outbreak {
       if (p.y < -12) this.die(p, null, 'fall');
     }
     // crescendo gate
-    if (this.cresc && this.cresc.started && !this.cresc.opened && t >= this.cresc.openAt) { const g = this.crescNow.gate, also = this.crescNow.also || []; if (this.crN < this.base.crescendos.length - 1) { this.crN++; this.cresc = { started: false, openAt: 0 }; } else this.cresc.opened = true; for (const q of [g, ...also]) { this.setDyn(q, false); room.emit({ e: 'door', id: q, open: 1 }); } if (!this.siren) room.emit({ e: 'banner', msg: 'THE GATE IS OPEN - MOVE!' }); }
-    if (this.siren && !this.director.panic) this.siren = null;
+    for (const a of this.alarms) if (a.started && !a.opened && t >= a.openAt) { a.opened = true; for (const q of [a.c.gate, ...(a.c.also || [])]) { this.setDyn(q, false); room.emit({ e: 'door', id: q, open: 1 }); } if (!a.siren) this.tell(a.c.way, { e: 'banner', msg: 'THE GATE IS OPEN - MOVE!' }); this.sortGroups(); }
+    for (const a of this.alarms) if (a.siren && !this.director.panics.some(q => q.way === a.c.way)) a.siren = false;
     this.checkEnd(t);
   }
 
   toCloset(p) {
-    const tf = this.teamFlow; if (!tf) return;
+    const team = this.teamFlow; if (!team) return;
     for (const c of this.base.closets) {
+      const w = this.split ? c.way : -1, tf = w >= 0 ? this.groups.get(w) : team; if (!tf || w === -2) continue;                                    // on a way in: only for the group that is coming along it
       if (this.closetUsed.has(c.door) || !this.closed.has(c.door)) continue;
       const f = this.flowOf(c.out.x, c.y || 0, c.out.z);
       if (f < tf.max + 8) continue;
       if (this.base.goalDist) { const m = this.base, n = this.node(c.out.x, c.y || 0, c.out.z), D = m.goalDist.map(d => d[n.i] - d[m.forkI]); if (D[this.finN] > 1 && Math.min(...D) < -1) continue; }      // not down the way out nobody is taking
       this.closetUsed.add(c.door);
-      p.dead = false; p.alive = true; p.closet = c; p.down = false; p.hp = 50; p.tmp = 0; p.downs = 0;
+      p.dead = false; p.alive = true; p.closet = c; p.from = p.way = w; p.grp = w >= 0 && !this.wayOpen(w) ? w : -1; p.down = false; p.hp = 50; p.tmp = 0; p.downs = 0;
       p.x = c.x; p.z = c.z; p.y = Math.max(c.y || 0, floorAt(this.map.boxes, c.x, c.z, (c.y || 0) + 1)); p.owned = new Set(['pistol']); p.wpn = 'pistol';
       this.room.send(p, { t: 'spawn', x: p.x, y: p.y, z: p.z, yaw: p.yaw, mines: 0, ob: { closet: 1 } });
       this.room.emit({ e: 'closet', id: p.id });
@@ -1397,7 +1437,7 @@ export class Outbreak {
   playerExtra(p, t) {
     const st = p.dead ? ST.DEAD : p.closet ? ST.CLOSET : p.ghost ? ST.GHOST : p.pinBy ? ST.PINNED : p.down ? ST.DOWN : ST.OK;
     const o = { st, tp: Math.round(p.tmp || 0), dn: p.downs || 0, bw: p.team === 0 && this.maxDowns > 0 && (p.downs || 0) >= this.maxDowns ? 1 : 0, dh: Math.round(p.downHp || 0), lk: (p.lock || p.down || p.pinBy || (p.team === 1 && (p.pinV || p.charge))) ? 1 : 0 };
-    if (p.team === 0) { if (!p.bot && p.lampOff) o.nl = 1; o.sm = Math.round((p.stam ?? SURV.stamina) / SURV.stamina * 100); if (p.doorHold) o.dq = Math.round(Math.min(1, (t - p.doorHold.at) / p.doorHold.dur) * 100); const kt = p.kits && p.kits[p.wpn]; if (kt && kt !== '000000') o.kt = kt; o.it = (p.kit ? 'k' : '') + (p.pills ? 'p' : '') + (p.thr ? p.thr[0] : ''); if (p.bileUntil > t) o.bl = 1; if (p.use) { o.u = Math.round(Math.min(1, (t - p.use.start) / p.use.dur) * 100); o.uk = p.use.kind === 'heal' ? 'h' : 'r'; o.ut = p.use.tgt.id; } if (p.pinBy) o.pb = p.pinBy.id; }
+    if (p.team === 0) { if (this.split && p.way >= 0) o.wy = p.way; if (!p.bot && p.lampOff) o.nl = 1; o.sm = Math.round((p.stam ?? SURV.stamina) / SURV.stamina * 100); if (p.doorHold) o.dq = Math.round(Math.min(1, (t - p.doorHold.at) / p.doorHold.dur) * 100); const kt = p.kits && p.kits[p.wpn]; if (kt && kt !== '000000') o.kt = kt; o.it = (p.kit ? 'k' : '') + (p.pills ? 'p' : '') + (p.thr ? p.thr[0] : ''); if (p.bileUntil > t) o.bl = 1; if (p.use) { o.u = Math.round(Math.min(1, (t - p.use.start) / p.use.dur) * 100); o.uk = p.use.kind === 'heal' ? 'h' : 'r'; o.ut = p.use.tgt.id; } if (p.pinBy) o.pb = p.pinBy.id; }
     else { o.cl = p.cls ? KIND_IDS.indexOf(p.cls) : -1; if (p.pinV) o.pv = p.pinV.id; o.ab = Math.max(0, Math.ceil((p.abAt || 0) - t)); if (p.ghost) o.gw = p.spotWhy || ''; if (p.body) o.bd = 1; if (p.lying) o.li = 1; if (p.charge) o.ch = t < p.charge.at ? 1 : 2; if (p.body || !p.alive && !p.ghost) o.rs = Math.max(0, Math.ceil(p.respawnAt - t)); }
     o.ck = p.ck || 0; o.sk = p.sk || 0;
     return o;
@@ -1409,7 +1449,7 @@ export class Outbreak {
     s.ar = this.areas.map(a => [a.id, a.kind === 'lure' ? (a.boom ? 'pipe' : 'bile') : a.kind, r2(a.x), r2(a.y), r2(a.z), a.r, Math.max(0, Math.round((a.until - t) * 10) / 10)]);
     const d = this.director;
     s.ob = {
-      dyn: [...this.closed].join(','), px: this.use.ext.filter(p => p.used).map(p => p.id).join(','), lk: [...this.doors.values()].filter(d => d.locked).map(d => d.id).join(','), cu: this.closeUp ? 1 : 0, ph: d.phase, st: d.started ? 1 : 0, cr: this.cresc ? (this.cresc.opened ? 2 : this.cresc.started ? 1 : 0) : -1, cn: this.crN, cro: this.cresc && this.cresc.started && !this.cresc.opened ? (this.cresc.openAt === Infinity ? -1 : Math.ceil(this.cresc.openAt - t)) : 0, cs: this.cresc && this.cresc.on ? this.cresc.on.join('') : '', si: this.siren ? 1 : 0, fw: this.finN,
+      dyn: [...this.closed].join(','), px: this.use.ext.filter(p => p.used).map(p => p.id).join(','), lk: [...this.doors.values()].filter(d => d.locked).map(d => d.id).join(','), cu: this.closeUp ? 1 : 0, ph: d.phase, st: d.started ? 1 : 0, al: this.alarms.map(a => [a.opened ? 2 : a.started ? 1 : 0, a.started && !a.opened ? (a.openAt === Infinity ? -1 : Math.ceil(a.openAt - t)) : 0, a.on.join(''), a.siren ? 1 : 0]), fw: this.finN,
       fn: this.fin ? (this.fin.rescue ? 3 : this.fin.started ? 1 : 0) : -1, fs: d.finale ? d.finale.stage : -1, fl: Math.max(0, Math.ceil((this.fin && this.fin.leaveAt ? this.fin.leaveAt : 0) - t)),
       pr: this.teamFlow ? Math.min(100, Math.round(this.teamFlow.max / (this.base.routeLen || 1) * 100)) : 0, half: this.half, vs: this.room.vsScore || [0, 0], sq: this.room.vsSurvSquad || 0,
       ai: this.room.pickups.filter(p => p.spot === 'air' && p.active).map(p => [p.id, r2(p.x), r2(p.y), r2(p.z), p.kind]),

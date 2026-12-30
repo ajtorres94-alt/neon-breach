@@ -8,18 +8,17 @@
 // The town is a 19 x 8 grid of 14 m cells. A cell is street, river or building; walls go up by themselves along every edge that is not
 // opened with `link`. Streets are authored in the same (u, v) coordinates as the campaign's lanes: u across (-6.5 .. 6.5), v along.
 // A version of the map is 'harrow~k': k % 3 = where the team starts, k / 3 = which crossing is open. The server draws one per run.
-import { closet, furnish, darker, write } from './campaign.js';
+import { closet } from './campaign.js';
 import { Town } from './town.js';
 import { put, porch, post, MORE } from './places.js';
-import { floorAt } from './physics.js';
 
 const C = 14, COLS = 19, ROWS = 8, HX = COLS * 7, HZ = ROWS * 7, LW = 6.5;
 const E = (c) => -HX + c * C, cx = (c) => -HX + 7 + c * C, cz = (r) => -HZ + 7 + r * C;
 
 const street = [1, 0.74, 0.44], cold = [0.85, 0.95, 1], warm = [1, 0.8, 0.5];
 
-function harrow(k = 0) {
-  const from = k % 3, weir = k >= 3, L = new Town(COLS, ROWS);
+function harrow(k = 0, mask = 0) {
+  const on = (i) => mask ? !!(mask >> i & 1) : k % 3 === i, weir = k >= 3, L = new Town(COLS, ROWS);
   const A = [[0, 0], [1, 0], [2, 0], [2, 1], [1, 1], [0, 1], [0, 2], [1, 2], [2, 2]], R = [[5, 0], [4, 0], [3, 0], [3, 1], [4, 1], [5, 1], [5, 2], [4, 2], [3, 2]], M = [[0, 7], [1, 7], [2, 7], [2, 6], [1, 6], [0, 6], [0, 5], [1, 5], [2, 5]];
   L.cell(A, 'dirt', 'wood', 4.4); L.cell(R, 'dirt', 'metal', 5); L.cell(M, 'asphalt', 'brick', 6);
   L.cell([[2, 3], [3, 3], [2, 4], [3, 4]], 'concrete', 'brick', 7); L.cell([[3, 5], [3, 6], [3, 7], [4, 7], [5, 7]], 'asphalt', 'brick', 7); L.cell([[5, 6], [4, 6], [4, 5], [5, 5], [5, 4], [4, 4], [4, 3], [5, 3]], 'concrete', 'brick', 7);
@@ -42,11 +41,11 @@ function harrow(k = 0) {
   // ================================================================ three ways into town (f: the side each street turns off to)
   // ---- Pinewood trailer court
   const A1 = L.street(E(0), cz(0), 'e'), A2 = L.street(E(3), cz(1), 'w'), A3 = L.street(E(0), cz(2), 'e');
-  L.shelter(A1, from === 0, 'wood', ['smg', 'mossberg', 'mp5', 'shotgun']);
+  L.shelter(A1, on(0), 'wood', ['smg', 'mossberg', 'mp5', 'shotgun']);
   L.trailer(A1, -4.6, 16.5, true, [0.42, 0.46, 0.42]); L.trailer(A1, 4.5, 24, true, [0.5, 0.42, 0.34]); L.trailer(A1, -1.8, 34, false, [0.36, 0.42, 0.5]); L.car(A1, 3.8, 14, true, 'olive'); L.fire(A1, 0.4, 28.6); L.lamp(A1, 5.8, 17.6, 5, street, 12); L.lamp(A1, -5.8, 30, 5, street, 12);
   L.item(A1, -5.6, 23.4, ['pills', 'medkit']); L.item(A1, -5.8, 39.6, ['pipe', 'molotov']); L.oil(A1, 5.9, 30.6); L.oil(A1, -1.9, 21.9);
   L.trailer(A2, 3.4, 10.5, false, [0.46, 0.36, 0.33]); L.trailer(A2, -4.6, 21, true, [0.44, 0.45, 0.38]); L.box(A2, 3.4, 18, 2, 1.2, 0, 1.2, 'wood'); L.fire(A2, 1.2, 15.4); L.lamp(A2, 5.8, 21, 5, street, 12); L.item(A2, 5.7, 14.4, ['molotov', 'bile']); L.item(A2, -5.8, 14, ['ammo']); L.oil(A2, 5.9, 23.6);
-  if (from === 0) L.alarm(A2, 26, 'wood', 4.4, 'gateA', [A2, 4.2, 25.2], { mob: 0.35, open: 3, panic: 55, label: 'OPEN THE PARK GATE', off: [A3, -3.2, 25.4], offLabel: 'SHUT OFF THE STORM SIREN', note: 'THE STORM SIREN IS ON! FIND THE SWITCH AND SHUT IT OFF' }); else L.across(A2, 26, 4.4, 'wood', [[-2, 2]], 0.8);
+  if (on(0)) L.alarm(A2, 26, 'wood', 4.4, 'gateA', [A2, 4.2, 25.2], { mob: 0.35, open: 3, panic: 55, label: 'OPEN THE PARK GATE', off: [A3, -3.2, 25.4], offLabel: 'SHUT OFF THE STORM SIREN', note: 'THE STORM SIREN IS ON! FIND THE SWITCH AND SHUT IT OFF' }); else L.across(A2, 26, 4.4, 'wood', [[-2, 2]], 0.8);
   L.car(A2, -3.8, 32, true, 'blue'); L.trailer(A2, -3.6, 38, false, [0.5, 0.48, 0.42]); L.lamp(A2, -5.8, 29, 5, street, 11); L.oil(A2, 1.6, 30.4); L.item(A2, 5.6, 29, ['pills', 'medkit']);
   L.trailer(A3, 4.6, 9.5, true, [0.38, 0.44, 0.46]); L.trailer(A3, -3.2, 18.4, false, [0.48, 0.4, 0.36]); L.box(A3, -3.2, 26.2, 0.6, 0.6, 0, 6.5, 'metal'); L.shape(A3, -3.2, 26.2, 1.5, 1.5, 6.4, 7.2, [0.6, 0.5, 0.1], 0.3);
   L.police(A3, -1, 34.4, [1, 1]); L.fire(A3, 2.4, 22.4); L.lamp(A3, 5.8, 20, 5, street, 12); L.lamp(A3, 5.8, 31, 5, street, 11); L.item(A3, 5.6, 16.6, ['pipe', 'pills']); L.oil(A3, 5.9, 26); L.balcony(A3, 1, 24);
@@ -54,24 +53,24 @@ function harrow(k = 0) {
 
   // ---- the rail sidings
   const R1 = L.street(E(6), cz(0), 'w'), R2 = L.street(E(3), cz(1), 'e'), R3 = L.street(E(6), cz(2), 'w');
-  L.shelter(R1, from === 1, 'metal', ['mp5', 'shotgun', 'smg', 'mossberg']);
+  L.shelter(R1, on(1), 'metal', ['mp5', 'shotgun', 'smg', 'mossberg']);
   for (const [l, u] of [[R1, 0], [R2, 0], [R3, 0]]) for (const s of [-0.75, 0.75]) L.shape(l, u + s, 25.5, 0.1, 33, 0, 0.09, [0.3, 0.27, 0.24], 0.01, 'metal');
   L.boxcar(R1, -4.4, 18, 11, [0.4, 0.2, 0.14]); L.boxcar(R1, 2.6, 28, 11, [0.24, 0.3, 0.26]); L.block(R1, 4.6, 14, 2.5, 3, 1.95, 'rust', null, 'generator'); L.lamp(R1, 5.8, 20, 6, cold, 14); L.lamp(R1, -5.8, 27.5, 6, cold, 14); L.item(R1, -5.7, 26, ['pills', 'medkit']); L.item(R1, 5.8, 17.6, ['pipe', 'molotov']); L.oil(R1, -2, 25.6); L.oil(R1, -1.4, 26.3); L.fire(R1, -3.4, 36);
   L.boxcar(R2, 4.3, 14, 11, [0.3, 0.28, 0.26]); L.boxcar(R2, -1, 19.4, 8, [0.42, 0.22, 0.13]); L.lamp(R2, -5.8, 12, 6, cold, 14); L.item(R2, -5.7, 17, ['ammo']); L.item(R2, 5.6, 21.6, ['bile', 'molotov']); L.oil(R2, -5.9, 22.4);
-  if (from === 1) L.alarm(R2, 28, 'metal', 5, 'gateR', [R2, 4.4, 27.2], { mob: 0.4, open: 24, panic: 40, label: 'RELEASE THE YARD GATE' }); else L.across(R2, 28, 5, 'metal', [[-2, 2]], 0.8);
+  if (on(1)) L.alarm(R2, 28, 'metal', 5, 'gateR', [R2, 4.4, 27.2], { mob: 0.4, open: 24, panic: 40, label: 'RELEASE THE YARD GATE' }); else L.across(R2, 28, 5, 'metal', [[-2, 2]], 0.8);
   L.block(R2, -3.6, 33.6, 5.4, 2.5, 2.6, 'rust'); L.lamp(R2, 5.8, 31.4, 6, cold, 12); L.item(R2, -5.7, 30.6, ['pills', 'medkit']); L.oil(R2, 5.9, 25);
   L.boxcar(R3, -4.3, 21, 13, [0.26, 0.3, 0.34]); L.boxcar(R3, 3.6, 12, 11, [0.4, 0.21, 0.14]); L.locker(R3, 1, 23.4, [1, 1]); L.lamp(R3, 5.8, 28, 6, cold, 14); L.fire(R3, 1.2, 30.6); L.item(R3, -5.8, 30, ['pipe', 'pills']); L.oil(R3, -5.9, 11); L.balcony(R3, -1, 35);
   L.perch(R1, -4.4, 18, 3.32, [[-2, 18]]); L.perch(R1, 2.6, 28, 3.32, [[0.2, 28]]); L.perch(R2, 4.3, 14, 3.32, [[1.9, 14]]); L.perch(R2, -1, 19.4, 3.32, [[-3.4, 19.4]]); L.perch(R3, -4.3, 21, 3.32, [[-1.9, 21]]); L.perch(R3, 3.6, 12, 3.32, [[1.2, 12]]);
 
   // ---- the Wayside motel
   const M1 = L.street(E(0), cz(7), 'e'), M2 = L.street(E(3), cz(6), 'w'), M3 = L.street(E(0), cz(5), 'e');
-  L.shelter(M1, from === 2, 'brick', ['shotgun', 'smg', 'mossberg', 'mp5']);
+  L.shelter(M1, on(2), 'brick', ['shotgun', 'smg', 'mossberg', 'mp5']);
   L.along(M1, 2.6, 12, 27, 3.2, 'concrete', [[13.4, 15.4], [18.4, 20.4], [23.6, 25.6]], 0.3); for (const v of [12, 17, 22, 27]) L.across(M1, v, 3.2, 'concrete', [], 0.3, 2.6, LW); L.roof(M1, 1.2, LW, 11.6, 27.4, 3.2, 'wood');       // a row of rooms, doors open
   for (const v of [14.4, 19.4, 24.6]) { L.box(M1, 5.3, v, 1.9, 1.6, 0, 0.55, 'plain', { vis: false }); L.shape(M1, 5.3, v, 1.9, 1.6, 0, 0.5, [0.34, 0.24, 0.24], 0.12); L.bulb(M1, 4.4, v, 2.8, warm, 5, 1); }
   L.car(M1, -3.6, 14, true, 'red'); L.car(M1, -4.2, 22, true, 'blue'); L.lamp(M1, -5.8, 18, 5, street, 13); L.box(M1, -2, 30.6, 0.5, 0.5, 0, 6, 'metal'); L.shape(M1, -2, 30.6, 3.4, 0.4, 4.6, 6.4, [0.5, 0.1, 0.09], 0.1); L.bulb(M1, -2, 29.9, 5, [1, 0.3, 0.25], 10, 1);
   L.item(M1, 5.8, 21, ['medkit', 'pills']); L.item(M1, 3.7, 16.2, ['pills', 'bile']); L.oil(M1, -5.9, 26.6); L.car(M1, 2.6, 33.4, false, 'olive'); L.item(M1, 5.8, 39.8, ['pipe', 'molotov']);
   L.along(M2, -1.6, 14, 22, 1.1, 'concrete'); L.car(M2, 3.8, 11, true, 'rust'); L.block(M2, -4.6, 18, 2.1, 3, 1.4, 'olive', null, 'dumpster'); L.lamp(M2, 5.8, 17, 5, street, 13); L.fire(M2, 1.4, 20.4); L.item(M2, 5.8, 21, ['ammo']); L.item(M2, -5.7, 21, ['molotov', 'bile']); L.oil(M2, 5.9, 23.6);
-  if (from === 2) L.alarm(M2, 27, 'brick', 4.6, 'gateM', [M2, 4.4, 26.2], { mob: 0.4, open: 10, panic: 45, label: 'THROW THE BREAKER (1 OF 2)', sw: [[M2, -5.9, 15.4]], note: 'BOTH BREAKERS HAVE TO BE ON! ONE BY THE GATE, ONE BEHIND THE DUMPSTER' }); else L.across(M2, 27, 4.6, 'brick', [[-2, 2]], 0.8);
+  if (on(2)) L.alarm(M2, 27, 'brick', 4.6, 'gateM', [M2, 4.4, 26.2], { mob: 0.4, open: 10, panic: 45, label: 'THROW THE BREAKER (1 OF 2)', sw: [[M2, -5.9, 15.4]], note: 'BOTH BREAKERS HAVE TO BE ON! ONE BY THE GATE, ONE BEHIND THE DUMPSTER' }); else L.across(M2, 27, 4.6, 'brick', [[-2, 2]], 0.8);
   L.car(M2, -3.8, 33.6, true, 'olive'); L.lamp(M2, -5.8, 30, 5, street, 12); L.item(M2, 5.6, 30.4, ['pills', 'medkit']); L.oil(M2, 1.8, 36);
   L.across(M3, 14, 3.4, 'brick', [[-5.2, -1.8]]); L.across(M3, 25, 3.4, 'brick', [[1.8, 5.2]]); L.roof(M3, -LW, LW, 14, 25, 3.4); L.box(M3, 1.6, 17.6, 7.6, 1, 0, 1.1, 'wood'); L.box(M3, -4.8, 21.6, 2.4, 1.4, 0, 0.9, 'wood'); L.bulb(M3, 0, 19.4, 3, warm, 9, 1);      // the diner
   L.table(M3, -5.2, -1.8, 14, 0.6, 15.3); L.ext(M3, 5, 20.6, 1); L.item(M3, 5.7, 20.8, ['pills', 'medkit']); L.item(M3, -5.8, 23.6, ['pipe', 'molotov']); L.police(M3, 1, 31.4, [1, 1]); L.lamp(M3, -5.8, 29, 5, street, 12); L.fire(M3, -3.6, 33); L.balcony(M3, -1, 36);
@@ -203,26 +202,19 @@ function harrow(k = 0) {
   put(L, 'desk', H, -12.6, 6.4, 1, 0); put(L, 'memorial', H, 6, 20.4, 0, -1); put(L, 'bodybag', H, -6, 8, 0.2, 1); put(L, 'bodybag', H, -5, 9, 0, 1); put(L, 'suitcases', H, 11.8, 5.6, -1, 0); put(L, 'bed', H, 12.4, 1.4, -1, 0); L.tale(H, -11, 4.4, -1, 0); L.tale(H, 5, 23, 0, -1); L.tale(H, 9, 19.6, 0, 1, 'paint'); L.tale(H, 11, 7, 1, 0, 'flyer');
 
   // ================================================================ assembly
-  const mb = L.mb, boxes = mb.boxes, fy = (x, z) => Math.max(0, floorAt(boxes.filter(b => !b.dyn && !b.clip), x, z, 2.2)), zone = (r) => ({ x0: r[0], x1: r[1], z0: r[2], z1: r[3] }), s = L.startAt;
-  const spawns = [[-3, 3.6], [3, 3.6], [-1.2, 5.4], [1.2, 5.4]].map(([u, v]) => { const [x, z] = L.pt(s, u, v), [fx, fz] = L.pt(s, u, v + 3); return { x, z, y: 0, yaw: Math.atan2(-(fx - x), -(fz - z)) }; });
-  const start = L.lrect(s, -LW, LW, 0, 8.5); furnish(L, boxes, fy, { start, end: null });
-  const pickups = []; for (const w of L.weapons) pickups.push({ x: w.x, z: w.z, y: fy(w.x, w.z), kind: w.tier === 2 ? 'rifle' : 'smg', tier: w.tier, fixed: w.fixed, spot: 'weapon' });
-  for (const it of L.items) pickups.push({ x: it.x, z: it.z, y: it.y ?? fy(it.x, it.z), kind: it.kinds[0], kinds: it.kinds, spot: 'item' });
-  for (let i = 0; i < 5; i++) pickups.push({ x: spawns[0].x, z: spawns[0].z, y: 0, kind: 'pills', kinds: ['pills'], spot: 'air' }); pickups.forEach((p, i) => { p.id = i; });
+  const zone = (r) => ({ x0: r[0], x1: r[1], z0: r[2], z1: r[3] });
   const radio = (l, u, v) => { const [x, z] = L.pt(l, u, v); return { x, y: 1.3, z }; };
   const finales = [
     { id: 'hill', kind: 'heli', mob: 0.6, radio: radio(N4, 5.8, 8.2), label: 'CALL THE HELICOPTER', zone: L.lrect(N4, -LW, LW, 15.6, 28), sign: 'SIGNAL HILL', coming: 'HOLD OUT! THE HELICOPTER IS ON ITS WAY', here: 'THE HELICOPTER IS DOWN! GET TO THE MAST!', leaves: 'THE HELICOPTER', to: 'THE MAST' },
     { id: 'landing', kind: 'boat', mob: 0.6, radio: radio(F3, 5.8, 6), label: 'CALL THE BOAT', zone: L.lrect(F4, -LW, LW, 0, 14), sign: 'THE LANDING', coming: 'HOLD OUT! THE BOAT IS ON ITS WAY', here: 'THE BOAT IS HERE! GET TO THE LANDING!', leaves: 'THE BOAT', to: 'THE LANDING' },
   ];
   const [sx, sz] = L.pt(H, 0, 24.6);
-  return {
-    notes: write(L, boxes, 'harrow'), id: 'harrow', key: 'harrow~' + k, starts: 6, name: 'Harrow Creek', campaign: true, chapter: 4, next: null, open: true,
+  return L.assemble({
+    id: 'harrow', name: 'Harrow Creek', chapter: 4, next: null, open: true, navTop: 8, rain: true,
     desc: 'A mill town in the rain. Start at the trailer court, the rail sidings or the motel, fight across the river, then choose: the helicopter on Signal Hill or the boat at the landing.',
-    from: ['PINEWOOD TRAILER COURT', 'THE RAIL SIDINGS', 'THE WAYSIDE MOTEL'][from], crossing: weir ? 'weir' : 'bridge',
-    perches: L.perches, clips: L.clips, safe: L.safe, props: L.props, beacons: L.beacons, boxes, decor: mb.decor, pickups, lights: L.lights, dyn: L.dyn, rain: true,
-    theme: darker({ sky: [0.075, 0.085, 0.10], fog: [0.075, 0.085, 0.095], fogNear: 6, fogFar: 46, sun: [0.35, 0.8, 0.3], light: 0.52 }),
-    start: zone(start), end: null, closets: L.closets, crescendos: L.crescendos, hx: HX, hz: HZ, lane: null, cells: true, finale: { ...finales[0], zone: finales[0].zone }, finales: finales.map(f => ({ ...f, box: zone(f.zone) })), fork: { x: sx, z: sz }, routes: [], roofY: 9,
-    spawns: { t0: spawns, t1: spawns, ffa: spawns }, base: { x: 0, z: 0 }, spawnX: [], ffa: [], golden: { x: 0, z: 0, y: 0 }, hill: { x: 0, z: 0, r: 1, y: 0 }, flags: [],
-  };
+    names: ['PINEWOOD TRAILER COURT', 'THE RAIL SIDINGS', 'THE WAYSIDE MOTEL'], meetName: 'MILL SQUARE', crossing: weir ? 'weir' : 'bridge',
+    theme: { sky: [0.075, 0.085, 0.10], fog: [0.075, 0.085, 0.095], fogNear: 6, fogFar: 46, sun: [0.35, 0.8, 0.3], light: 0.52 },
+    finale: { ...finales[0], zone: finales[0].zone }, finales: finales.map(f => ({ ...f, box: zone(f.zone) })), fork: { x: sx, z: sz },
+  });
 }
 export const HARROW = { harrow };

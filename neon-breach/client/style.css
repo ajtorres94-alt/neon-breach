@@ -264,6 +264,7 @@ body.outbreak #h-vitals { bottom: 18px; }
 #ob-team .mate.dead { opacity: 0.45; }
 #ob-team .nm { font-size: 11px; font-weight: 700; letter-spacing: 0.08em; color: #eee; display: flex; align-items: center; gap: 6px; }
 #ob-team .nm em { font-style: normal; color: #998; font-size: 9px; }
+#ob-team .nm .far { margin-left: auto; color: #ffcf8a; letter-spacing: 0.04em; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 120px; }
 #ob-team .bd { margin-left: auto; font-size: 9px; letter-spacing: 0.14em; color: #ff6a5a; }
 #ob-team .bar { position: relative; height: 6px; background: rgba(255, 255, 255, 0.1); border-radius: 3px; margin-top: 4px; overflow: hidden; }
 #ob-team .bar i { position: absolute; left: 0; top: 0; bottom: 0; border-radius: 3px; }

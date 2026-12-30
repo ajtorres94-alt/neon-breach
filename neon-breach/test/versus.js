@@ -24,7 +24,7 @@ let spawns = 0;
 /** What everyone was doing when a half failed to finish. */
 function dump(label) {
   const ob = room.ob;
-  console.log(`    stalled in ${label}: state ${ob.state}, closed ${[...ob.closed].join(',')}, crescendo ${JSON.stringify(ob.cresc)}`);
+  console.log(`    stalled in ${label}: state ${ob.state}, closed ${[...ob.closed].join(',')}, alarms ${ob.alarms.map(a => a.opened ? 2 : a.started ? 1 : 0)}`);
   for (const p of ob.survivors()) {
     const n = ob.node(p.x, p.y, p.z), b = p.sb || {};
     console.log(`      ${p.name}${p.bot ? '' : ' (human)'} ${p.dead ? 'dead' : p.down ? 'down' : p.pinBy ? 'pinned' : Math.round(p.hp)} at ${p.x.toFixed(1)},${p.y.toFixed(2)},${p.z.toFixed(1)} · node ${n && n.i} y ${n && n.y.toFixed(2)} links ${n && n.links.length} flow ${n && ob.base.flow[n.i].toFixed(0)} · goal ${b.goalKey} path ${b.path ? b.path.length : 'none'}`);

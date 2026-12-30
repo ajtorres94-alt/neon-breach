@@ -4,7 +4,7 @@ Math.random = () => { a0 = (a0 + 0x6D2B79F5) | 0; let t = Math.imul(a0 ^ (a0 >>>
 const { Room } = await import('../server/room.js'); const { getMap, MAP_IDS } = await import('../shared/maps.js'); const { findPath, nearestNode } = await import('../shared/nav.js'); const { INF } = await import('../shared/outbreak.js');
 let fails = 0; const ok = (c, m) => { console.log(`  ${c ? '✓' : '✗'} ${m}`); if (!c) fails++; };
 const make = (map, quiet = true) => {
-  const got = [], r = new Room('P' + map, { settings: { map, mode: 'campaign', difficulty: 'normal' } }); clearInterval(r.interval);
+  const got = [], r = new Room('P' + map, { settings: { map, mode: 'campaign', difficulty: 'normal' } }); clearInterval(r.interval); r.settings.map = map + '~0';                 // one start: this is about a team that walks together
   const me = r.join({ readyState: 1, send: (s) => got.push(JSON.parse(s)) }, 'Tester', 0); r.startMatch(); const ob = r.ob; if (quiet) { ob.director.tick = () => {}; ob.checkEnd = () => {}; ob.ents.length = 0; }
   const step = (n = 1, f) => { for (let i = 0; i < n; i++) { fake += 1000 / 30; r.update(); if (f) f(i); } }; return { r, me, ob, got, step };
 };

@@ -4,7 +4,7 @@ import { Lanes, furnish, write, darker } from './campaign.js';
 import { floorAt } from './physics.js';
 const LW = 6.5;
 export class Town extends Lanes {
-  constructor(cols, rows, looks = {}) { super('id'); this.cols = cols; this.rows = rows; this.hx = cols * 7; this.hz = rows * 7; this.looks = looks; this.frames = []; this.cells = new Map(); this.links = new Map(); this.raised = []; }
+  constructor(cols, rows, looks = {}) { super('id'); this.cols = cols; this.rows = rows; this.hx = cols * 7; this.hz = rows * 7; this.looks = looks; this.frames = []; this.cells = new Map(); this.links = new Map(); this.raised = []; this.starts = []; this.shelters = 0; }
   /** World x of the west edge of column c, its middle, and the middle of row r. */
   E(c) { return -this.hx + c * 14; } cx(c) { return -this.hx + 7 + c * 14; } cz(r) { return -this.hz + 7 + r * 14; }
   /** A street: starts at (x, z), heads 'e' 'w' 'n' or 's'. u points south for e/w and east for n/s. */
@@ -87,23 +87,24 @@ export class Town extends Lanes {
   }
   /** One of the three places a run can begin. If it isn't this run's, its door is welded shut. */
   shelter(l, live, wall, guns) {
+    const way = this.shelters++, id = 'doorS' + (this.starts.length || '');
     this.roof(l, -LW, LW, 0, 8.5, 3.2); if (!live) { this.across(l, 8.5, 3.2, wall); this.box(l, 0, 8.16, 3, 0.1, 0, 2.5, 'metal'); this.box(l, 0, 8.86, 3, 0.1, 0, 2.5, 'metal'); return; }
-    this.across(l, 8.5, 3.2, wall, [[-1.7, 1.7]]); this.safeDoor('doorS', l, 8.5, 'start'); this.bulb(l, 0, 4, 2.8, [0.95, 1, 0.9], 9);
+    this.across(l, 8.5, 3.2, wall, [[-1.7, 1.7]]); this.safeDoor(id, l, 8.5, 'start'); this.bulb(l, 0, 4, 2.8, [0.95, 1, 0.9], 9);
     this.box(l, -4.5, 2.5, 3, 1, 0, 0.9, 'wood'); this.box(l, 4.1, 2.4, 3, 1, 0, 0.9, 'wood'); [[-5.2, 2.5], [-3.8, 2.5], [4.8, 2.4], [3.4, 2.4]].forEach(([u, v], i) => this.weapon(l, u, v, 1, guns[i]));
-    for (const u of [-5, -3.4, 3.4, 5]) this.item(l, u, 6.6, ['medkit']); this.item(l, 0, 1.4, ['ammo']); this.startAt = l;
+    for (const u of [-5, -3.4, 3.4, 5]) this.item(l, u, 6.6, ['medkit']); this.item(l, 0, 1.4, ['ammo']); this.starts.push({ l, way, door: id });
   }
-  /** Everything a finished map needs. s: the frame the team starts in; o.ends: lane rectangles of the safe rooms; the rest of o goes into the map as it is. */
-  assemble(s, o) {
-    const mb = this.mb, boxes = mb.boxes, y0 = o.startY || 0, plain = boxes.filter(b => !b.dyn && !b.clip && !b.roof), fy = (x, z, h = 0) => Math.max(h || 0, floorAt(plain, x, z, (h || 0) + 2.2)), zone = (r, y = 0) => ({ x0: r[0], x1: r[1], z0: r[2], z1: r[3], y });
-    const spawns = [[-3, 3.6], [3, 3.6], [-1.2, 5.4], [1.2, 5.4]].map(([u, v]) => { const [x, z] = this.pt(s, u, v), [fx, fz] = this.pt(s, u, v + 3); return { x, z, y: y0, yaw: Math.atan2(-(fx - x), -(fz - z)) }; });
-    const start = this.lrect(s, -LW, LW, 0, 8.5); furnish(this, boxes, fy, { start, ends: o.ends || [] });
+  /** Everything a finished map needs. o.names: what each place to start is called; o.ys: how high its ground is; o.ends: lane rectangles of the safe rooms; the rest of o goes into the map as it is. */
+  assemble(o) {
+    const mb = this.mb, boxes = mb.boxes, ys = o.ys || [], plain = boxes.filter(b => !b.dyn && !b.clip && !b.roof), fy = (x, z, h = 0) => Math.max(h || 0, floorAt(plain, x, z, (h || 0) + 2.2)), zone = (r, y = 0) => ({ x0: r[0], x1: r[1], z0: r[2], z1: r[3], y });
+    const rects = this.starts.map(q => this.lrect(q.l, -LW, LW, 0, 8.5)), starts = this.starts.map((q, i) => { const y = ys[q.way] || 0; return { way: q.way, door: q.door, name: o.names[q.way], zone: zone(rects[i], y), spawns: [[-3, 3.6], [3, 3.6], [-1.2, 5.4], [1.2, 5.4]].map(([u, v]) => { const [x, z] = this.pt(q.l, u, v), [fx, fz] = this.pt(q.l, u, v + 3); return { x, z, y, yaw: Math.atan2(-(fx - x), -(fz - z)) }; }) }; });
+    const spawns = starts[0].spawns, y0 = spawns[0].y; furnish(this, boxes, fy, { ends: [...rects, ...(o.ends || [])] });
     const pickups = []; for (const w of this.weapons) pickups.push({ x: w.x, z: w.z, y: fy(w.x, w.z, w.h0), kind: w.tier === 2 ? 'rifle' : 'smg', tier: w.tier, fixed: w.fixed, spot: 'weapon' });
     for (const it of this.items) pickups.push({ x: it.x, z: it.z, y: it.y ?? fy(it.x, it.z, it.h0), kind: it.kinds[0], kinds: it.kinds, spot: 'item' });
     if (o.open) for (let i = 0; i < 5; i++) pickups.push({ x: spawns[0].x, z: spawns[0].z, y: y0, kind: 'pills', kinds: ['pills'], spot: 'air' }); pickups.forEach((p, i) => { p.id = i; });
-    const { ends, startY, theme, ...rest } = o;
+    const { ends, ys: _, names, theme, ...rest } = o;
     return {
       notes: write(this, boxes, o.id), campaign: true, perches: this.perches, clips: this.clips, safe: this.safe, props: this.props, beacons: this.beacons, boxes, decor: mb.decor, pickups, lights: this.lights, dyn: this.dyn, raised: this.raised, deep: [...this.cells].filter(([, q]) => q.roof).map(([k]) => { const [c, r] = k.split(','), x = this.cx(+c), z = this.cz(+r); return { x0: x - 7, x1: x + 7, z0: z - 7, z1: z + 7 }; }), navTop: 10, theme: darker(theme),
-      start: zone(start, y0), end: ends && ends[0] ? zone(ends[0]) : null, closets: this.closets, crescendos: this.crescendos, hx: this.hx, hz: this.hz, lane: null, cells: true, finale: null, routes: this.routes, roofY: 9,
+      starts, from: starts.map(q => q.name).join(' + '), start: starts[0].zone, end: ends && ends[0] ? zone(ends[0]) : null, closets: this.closets, crescendos: this.crescendos, hx: this.hx, hz: this.hz, lane: null, cells: true, finale: null, routes: this.routes, roofY: 9,
       spawns: { t0: spawns, t1: spawns, ffa: spawns }, base: { x: 0, z: 0 }, spawnX: [], ffa: [], golden: { x: 0, z: 0, y: 0 }, hill: { x: 0, z: 0, r: 1, y: 0 }, flags: [], ...rest,
     };
   }

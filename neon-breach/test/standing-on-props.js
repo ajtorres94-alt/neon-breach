@@ -6,7 +6,7 @@ let fake = 1.8e12; Date.now = () => fake;
 { let a = 99; Math.random = () => { a = (a + 0x6D2B79F5) | 0; let t = Math.imul(a ^ (a >>> 15), 1 | a); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) / 4294967296; }; }
 const { Room } = await import('../server/room.js');
 let fails = 0;
-for (const id of MAP_IDS.flatMap(i => getMap(i).starts ? [i + '~0', i + '~4', i + '~2'] : [i])) {                // one version at a time: between them, every start and both crossings
+for (const id of MAP_IDS.flatMap(i => getMap(i).versions ? [i + '~0', i + '~4', i + '~2'] : [i])) {                // one version at a time: between them, every start and both crossings
   const mk = () => { const r = new Room('P', { settings: { map: id, mode: 'campaign' } }); clearInterval(r.interval); r.simulateEmpty = true; r.fillBots(true); r.startMatch(); for (let i = 0; i < 100; i++) { fake += 1000 / 30; r.update(); } return r; };
   const HX = getMap(id).hx - 1, HZ = getMap(id).hz - 1, base = mk(), boxes = base.ob.map.boxes, tops = [];
   for (const b of boxes) {

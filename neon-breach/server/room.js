@@ -5,7 +5,7 @@ import { P, raycast, rayAABB, norm3, newBody } from '../shared/physics.js';
 import { getMap, MAP_IDS } from '../shared/maps.js';
 import { buildCameras, camsSee, CAM } from '../shared/cameras.js';
 import {
-  WEAPON_IDS,  WEAPONS, PRIMARY, SIDEARMS, GADGETS, PICKUP_VARIANTS, MODES, PICKUP_RESPAWN, DEFAULT_SETTINGS, MAX_PLAYERS, TICK_RATE, RESPAWN_TIME, PROTECT_TIME,
+  WEAPON_IDS,  WEAPONS, PRIMARY, SIDEARMS, GADGETS, PICKUP_VARIANTS, MODES, PICKUP_RESPAWN, DEFAULT_SETTINGS, MAX_PLAYERS, CAMPAIGN_MAX, TICK_RATE, RESPAWN_TIME, PROTECT_TIME,
 } from '../shared/weapons.js';
 import { makeBot, botThink, BOT_NAMES } from './bots.js';
 import { Streaks, UNIT_WIDS } from './streaks.js';
@@ -82,7 +82,7 @@ export class Room {
     return {
       t: 'room', code: this.code, host: this.hostId, phase: this.phase, settings: this.settings, public: this.isPublic,
       players: [...this.players.values()].map(p => ({ id: p.id, name: p.name, team: p.team, bot: !!p.bot, op: p.op, sq: p.squad })),
-      max: MAX_PLAYERS,
+      max: this.settings.mode === 'campaign' ? CAMPAIGN_MAX : MAX_PLAYERS,
     };
   }
   pushRoom() { this.broadcast(this.roomInfo()); }
@@ -93,7 +93,7 @@ export class Room {
       if (!bots.length) return null;
       this.removePlayer(bots[bots.length - 1], true); // bots step aside for people
     }
-    if (this.outbreak && this.settings.mode === 'campaign' && this.humans.length >= 4) return null;
+    if (this.outbreak && this.settings.mode === 'campaign' && this.humans.length >= CAMPAIGN_MAX) return null;
     const p = this.newPlayer(name, ws, false);
     p.op = op | 0; p.team = this.outbreak ? this.outbreakTeamFor() : this.smallerTeam();
     p.squad = p.team === 0 ? this.vsSurvSquad : 1 - this.vsSurvSquad;
@@ -108,7 +108,7 @@ export class Room {
     this.send(p, { t: 'welcome', id: p.id, room: this.code });
     if (this.phase !== 'lobby') {
       this.send(p, this.matchMsg());
-      if (this.phase === 'play' || this.phase === 'countdown') { if (this.ob && p.team === 0) { this.spawn(p); this.ob.die(p, null, 'late'); p.deadAt = nowS() - 30; } else this.spawn(p); }
+      if (this.phase === 'play' || this.phase === 'countdown') { if (this.ob && p.team === 0) this.ob.dropIn(p); else this.spawn(p); }
     }
     this.pushRoom();
     return p;
@@ -136,7 +136,7 @@ export class Room {
   }
   /** Copy a survivor's body (position, health, items, state) to another player: a joining human replaces a bot, a bot replaces a leaver. */
   takeOver(to, from) {
-    const keys = ['x', 'y', 'z', 'vx', 'vy', 'vz', 'yaw', 'pitch', 'hp', 'tmp', 'downs', 'downHp', 'down', 'dead', 'closet', 'alive', 'kit', 'pills', 'thr', 'wpn', 'maxFlow', 'deadAt', 'bileUntil', 'spawnI', 'kills', 'ck', 'sk', 'int', 'grounded', 'crouch'];
+    const keys = ['x', 'y', 'z', 'vx', 'vy', 'vz', 'yaw', 'pitch', 'hp', 'tmp', 'downs', 'downHp', 'down', 'dead', 'closet', 'alive', 'kit', 'pills', 'thr', 'wpn', 'maxFlow', 'deadAt', 'bileUntil', 'spawnI', 'startK', 'from', 'way', 'grp', 'kills', 'ck', 'sk', 'int', 'grounded', 'crouch'];
     for (const k of keys) if (from[k] !== undefined) to[k] = from[k];
     to.owned = new Set(from.owned || ['pistol']); to.team = 0; to.squad = from.squad; to.carryKey = from.carryKey;
     to.pinBy = from.pinBy || null; if (to.pinBy) to.pinBy.pinV = to;
@@ -937,7 +937,7 @@ export class Room {
   }
 
   info() {
-    return { code: this.code, map: this.settings.map, mode: this.settings.mode, players: this.humans.length, total: this.players.size, max: this.settings.mode === 'campaign' ? 4 : MAX_PLAYERS, phase: this.phase, time: Math.ceil(this.timeLeft), public: this.isPublic, chapter: this.ob ? this.ob.base.chapter : 0, diff: this.settings.difficulty };
+    return { code: this.code, map: this.settings.map, mode: this.settings.mode, players: this.humans.length, total: this.players.size, max: this.settings.mode === 'campaign' ? CAMPAIGN_MAX : MAX_PLAYERS, phase: this.phase, time: Math.ceil(this.timeLeft), public: this.isPublic, chapter: this.ob ? this.ob.base.chapter : 0, diff: this.settings.difficulty };
   }
 
   destroy() { clearInterval(this.interval); }

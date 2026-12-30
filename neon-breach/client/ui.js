@@ -185,7 +185,7 @@ function renderLobby(m) {
     teams.classList.toggle('two', vs);
     teams.innerHTML = groups.map(([t, label, css]) => {
       const list = m.players.filter(p => vs ? (p.sq ?? p.team) === t && !p.bot : p.team === 0), mine = (m.players.find(p => p.id === game.myId) || {}).team === t;
-      return `<div class="squad" style="--tc:${css}"><header><b>${label}</b><span class="dim">${list.length} / 4</span>${vs && !mine ? `<button class="btn" data-team="${t}">Join ${label}</button>` : ''}</header>${list.map(member).join('')}${!vs ? '<p class="hint">Bots take any empty survivor slot. Up to 4 players.</p>' : '<p class="hint">Squads swap sides at half time. Bots only play survivors.</p>'}</div>`;
+      return `<div class="squad" style="--tc:${css}"><header><b>${label}</b><span class="dim">${list.length} / ${vs ? 4 : m.max}</span>${vs && !mine ? `<button class="btn" data-team="${t}">Join ${label}</button>` : ''}</header>${list.map(member).join('')}${!vs ? '<p class="hint">Up to 6 players, dealt out evenly over the places to start. With fewer than four, bots make up the team.</p>' : '<p class="hint">Squads swap sides at half time. Bots only play survivors.</p>'}</div>`;
     }).join('');
   } else if (mode.team) {
     teams.innerHTML = [0, 1].map(t => {
@@ -193,7 +193,7 @@ function renderLobby(m) {
       return `<div class="squad" style="--tc:${ti.css}"><header><b>${ti.shape} ${ti.name}</b><span class="dim">${list.length}</span>${mine ? '' : `<button class="btn" data-team="${t}">Join ${ti.name}</button>`}</header>${list.map(member).join('')}</div>`;
     }).join('');
   } else teams.innerHTML = `<div class="squad" style="--tc:#3de0c8"><header><b>FREE-FOR-ALL</b></header>${m.players.map(member).join('')}</div>`;
-  show('lb-teamhint', mode.team);
+  show('lb-teamhint', mode.team && !mode.outbreak);
   buildOpGrid($('op-grid'), (i) => setOperator(i));
 }
 $('lb-teams').addEventListener('click', (e) => { const b = e.target.closest('[data-team]'); if (b) setTeam(+b.dataset.team); });
@@ -205,7 +205,7 @@ game.on('match', () => { show('end', false); stopVote(); });
 game.on('end', (m) => {
   const mine = game.roster.get(game.myId) || {};
   let title = 'DRAW', cls = '', sub = '';
-  if (m.winner.campaign) { title = 'RESCUED'; cls = 'win'; { const f = finaleOf((OB.st || {}).fw); sub = f.kind === 'heli' ? 'The helicopter lifts off the hill. You made it.' : f.kind === 'boat' ? 'The boat pulls away from the landing. You made it.' : 'The boat pulls away from the pier. Campaign complete.'; } }
+  if (m.winner.campaign) { title = 'RESCUED'; cls = 'win'; { const f = finaleOf((OB.st || {}).fw); sub = f.kind === 'heli' ? 'The helicopter lifts off. You made it.' : f.kind === 'boat' ? 'The boat pulls away from the landing. You made it.' : 'The boat pulls away from the pier. Campaign complete.'; } }
   else if (m.winner.squads) { const ms = (game.roster.get(game.myId) || {}).sq; const won = ms === m.winner.id; title = won ? 'VICTORY' : 'DEFEAT'; cls = won ? 'win' : 'lose'; sub = `Squad ${'AB'[m.winner.id]} wins ${m.teamScore[m.winner.id]} to ${m.teamScore[1 - m.winner.id]}`; }
   else if (m.winner.type === 'team') { const won = mine.team === m.winner.id; title = won ? 'VICTORY' : 'DEFEAT'; cls = won ? 'win' : 'lose'; sub = teamInfo(m.winner.id).name + ' wins'; }
   else if (m.winner.type === 'player') { const won = m.winner.id === game.myId; title = won ? 'VICTORY' : 'DEFEAT'; cls = won ? 'win' : 'lose'; const w = m.players.find(p => p.id === m.winner.id); sub = w ? w.name + ' wins' : ''; }

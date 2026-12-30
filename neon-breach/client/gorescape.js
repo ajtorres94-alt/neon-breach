@@ -13,7 +13,7 @@ const inZ = (Z, x, z, p = 0) => Z && x > Z.x0 - p && x < Z.x1 + p && z > Z.z0 - 
 /** The bodies of a chapter: [{ k, rx, ry, rz, yaw, seed, hs }]. */
 export function bodiesOf(map) {
   if (!map.campaign && !map.lane) return []; const id = map.key || map.id; if (cache.has(id)) return cache.get(id);
-  const r = rng(id, 77), want = BODIES[0] + Math.floor(r() * (BODIES[1] - BODIES[0] + 1)), out = [], B = map.boxes, N = map.nav.nodes.filter(n => !n.perch && !n.dyn && n.links.length > 3 && map.flow[n.i] < Infinity && !inZ(map.start, n.x, n.z, 0.5) && !inEnd(map, n.x, n.z, 0.5));
+  const r = rng(id, 77), want = BODIES[0] + Math.floor(r() * (BODIES[1] - BODIES[0] + 1)), out = [], B = map.boxes, N = map.nav.nodes.filter(n => !n.perch && !n.dyn && n.links.length > 3 && map.flow[n.i] < Infinity && !(map.starts || [{ zone: map.start }]).some(q => inZ(q.zone, n.x, n.z, 0.5)) && !inEnd(map, n.x, n.z, 0.5));
   const keep = [...map.pickups.filter(p => p.spot !== 'air').map(p => [p.x, p.z, 1.1]), ...map.dyn.map(d => [(d.box.x0 + d.box.x1) / 2, (d.box.z0 + d.box.z1) / 2, d.kind === 'oil' ? 1 : 2]), ...map.decor.filter(d => d.k === 'scene' && d.model !== 'medcab').map(d => [d.x, d.z, 0.9]), ...(map.crescendos || []).map(c => [c.x, c.z, 1.4]), ...(map.finale ? [[map.finale.radio.x, map.finale.radio.z, 1.5]] : [])];
   const fits = (x, y, z, yaw) => { for (const d of [-0.95, -0.5, 0, 0.5, 0.95]) { const px = x - Math.sin(yaw) * d, pz = z - Math.cos(yaw) * d; if (hitBox(B, px, y + 0.06, pz, 0.27, 0.5) || Math.abs(floorAt(B, px, pz, y + 0.4) - y) > 0.05) return false; } return true; };
   for (let g = 0; g < 9000 && out.length < want; g++) {

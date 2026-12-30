@@ -22,12 +22,17 @@ export class Director {
     this.phase = 'relax'; this.phaseEnd = 0; this.relaxFlow = 0;
     this.started = false; this.startedAt = 0;
     this.mobAt = 0; this.specAt = {};
-    this.panic = null;                 // crescendo / finale waves: { until, next, size }
+    this.panics = [];                  // crescendo / finale waves: { until, next, size, way }. One for each group that is on its own
+    this.hordes = [];                  // what is pouring in just now, likewise
     this.finale = null;                // { stage, until }
     this.boss = null;                  // { kind, flow, done }
     this.log = [];                     // phase history (tests + debug)
     this.peakAt = 0;
   }
+  get panic() { return this.panics[0] || null; } set panic(v) { this.panics = v ? [v] : []; }
+  get horde() { return this.hordes[0] || null; } set horde(v) { this.hordes = v ? [v] : []; }
+  /** How much of a horde made for four comes for this many: a pair on its own gets a third of it, five and six people together a little more. */
+  scale(way) { const ob = this.ob, G = ob.groups, n = G.size > 1 && way != null ? (G.get(way) || { n: 1 }).n : 0; return n ? Math.max(0.2, Math.min(1.1, (n / 4) ** 1.6)) : 1 + 0.15 * Math.max(0, ob.survivors().length - 4); }
   get diff() { return DIFFICULTY[this.ob.room.settings.difficulty] || DIFFICULTY.normal; }
 
   // -------------------------------------------------------------- chapter set-up
@@ -57,7 +62,7 @@ export class Director {
     const n = Math.min(DIRECTOR.ambient - near, 1 + ((Math.random() * 4) | 0)); for (let i = 0; i < n; i++) ob.spawnInfected('common', node, { idle: true, jitter: 1.6, v: i === 0 ? this.variant(0.12) : null });
   }
   populateWanderers() {
-    const ob = this.ob, map = ob.map, want = Math.min(48, Math.round(map.routeLen * DIRECTOR.wanderDensity * 1.4 / Math.max(0.7, this.diff.mob)));
+    const ob = this.ob, map = ob.map, want = Math.min(48, Math.round(map.routeLen * DIRECTOR.wanderDensity * 1.4 / Math.max(0.7, this.diff.mob))) + 8 * (map.starts.length - 1);
     const nodes = map.nav.nodes.filter(n => map.flow[n.i] > 24 && map.flow[n.i] < map.routeLen - 8 && !(n.dyn) && !(map.side && map.side[n.i]));
     let placed = 0;
     for (let k = 0; k < want * 3 && placed < want; k++) {
@@ -74,7 +79,7 @@ export class Director {
       if (p.spot === 'air') { out.push(false); continue; }                                        // filled by the helicopter (Outbreak.tickHeli)
       if (p.spot === 'weapon') { out.push(true); continue; }
       if (p.kinds.length === 1 && (p.kinds[0] === 'ammo' || p.kinds[0] === 'medkit')) { out.push(true); continue; }   // ammo piles and safe-room kits are always there
-      out.push(Math.random() < 0.62);
+      out.push(Math.random() < 0.62 + 0.06 * Math.max(0, this.ob.survivors().length - 4));
     }
     const kinds = this.ob.map.pickups.map((p, i) => {
       if (p.spot === 'weapon') return p.fixed || pick(p.tier === 2 ? ['rifle', 'm4', 'aug', 'spas', 'sniper'] : ['smg', 'mp5', 'mossberg', 'shotgun']);
@@ -93,14 +98,15 @@ export class Director {
   }
   /** pref: 'behind' | 'ahead' | 'any' | {near: survivor}. Nodes must be reachable, out of sight, 14-42 m (walking) from the team. */
   pickSpawn(pref, opts = {}) {
-    const ob = this.ob, map = ob.map, field = ob.field, tf = ob.teamFlow;
-    if (!field || !tf) return null;
+    const ob = this.ob, map = ob.map, field = ob.field, G = ob.groups; if (!field || !ob.teamFlow) return null;
+    let way = null; if (G.size > 1 && !(pref && pref.near)) { way = opts.way; if (way == null || !G.has(way)) { let k = Math.random() * [...G.values()].reduce((a, g) => a + g.n, 0); for (const [w, g] of G) if ((k -= g.n) <= 0) { way = w; break; } way ??= -1; } }      // several groups: this one is for one of them
+    const tf = way == null ? ob.teamFlow : G.get(way) || ob.teamFlow;
     const lo = opts.min ?? DIRECTOR.spawnMin, hi = opts.max ?? DIRECTOR.spawnMax;
     const cands = [];
     for (const n of map.nav.nodes) {
       const d = field[n.i]; if (!(d >= lo && d <= hi)) continue;
       if (n.dyn && ob.closed.has(n.dyn)) continue;
-      if (map.side && map.side[n.perch ? n.base : n.i]) continue;
+      if (map.side && map.side[n.perch ? n.base : n.i]) continue; if (way != null && map.way[n.perch ? n.base : n.i] !== way) continue;
       const f = map.flow[n.perch ? n.base : n.i];
       if (ob.inStartRoom(n) && !ob.director.started) continue;
       if (inEnd(map, n.x, n.z)) continue;   // never inside the safe room
@@ -158,7 +164,7 @@ export class Director {
   tick(dt, t) {
     const ob = this.ob, D = DIRECTOR, diff = this.diff;
     if (!this.started) {
-      if (ob.anyoneLeftStart()) { this.started = true; this.startedAt = t; this.setPhase('build', t); this.mobAt = t + rnd(30, 45); this.mobStart = t; for (const c of SPECIALS) this.specAt[c] = t + (c === 'vanguard' ? rnd(45, 90) : rnd(12, 30)) * diff.spec; }
+      if (ob.anyoneLeftStart()) { this.started = true; this.startedAt = t; this.setPhase('build', t); this.mobAt = t + (ob.split ? rnd(50, 70) : rnd(30, 45)); this.mobStart = t; for (const c of SPECIALS) this.specAt[c] = t + (c === 'vanguard' ? rnd(45, 90) : rnd(12, 30)) * diff.spec; }
       else return;
     }
     // intensity decay: not while infected are engaging that survivor
@@ -179,13 +185,13 @@ export class Director {
     if (t >= this.mobAt) {
       if (this.fullPopulation && !this.finale && !this.panic) {
         const span = D.mobEvery[1] * diff.mob, run = Math.min(1, (t - (this.mobStart || t - span)) / span);
-        this.startHorde(run, Math.random() < D.mobBehind ? 'behind' : 'ahead');
+        for (const w of ob.groups.size > 1 ? ob.groups.keys() : [null]) this.startHorde(run, Math.random() < D.mobBehind ? 'behind' : 'ahead', 0, false, 1, w);
         this.mobAt = t + rnd(D.mobEvery[0], D.mobEvery[1]) * diff.mob; this.mobStart = t;
       } else this.mobAt = t + 4;                                           // minimal population: hold the mob
     }
     // special infected: individual randomised timers, class-appropriate spots, never in sight
     const humansInf = ob.infectedHumans().length;
-    const maxSp = Math.max(0, (ob.versus ? 4 - humansInf : D.maxSpecials));
+    const maxSp = Math.max(0, (ob.versus ? 4 - humansInf : ob.groups.size > 1 ? Math.min(2, D.maxSpecials) : D.maxSpecials + (ob.survivors().length > 4 ? 1 : 0)));
     if (this.fullPopulation) {
       for (const c of [...SPECIALS].sort((a, b) => this.specAt[a] - this.specAt[b])) {                  // whoever has waited longest goes first
         if (t < this.specAt[c]) continue;
@@ -203,34 +209,35 @@ export class Director {
       b.done = true; this.spawnBrute();
     }
     // crescendo / finale waves
-    if (this.panic) {
-      if (t >= this.panic.next && t < this.panic.until && !this.panic.sent) { this.panic.sent = true; this.startHorde(this.panic.size, Math.random() < 0.6 ? 'behind' : 'any', this.panic.until - t, true, this.panic.mob); }      // one great horde, kept topped up while it lasts
-      if (t >= this.panic.until && ob.commonsChasing() < 4) { this.panic = null; this.setPhase('fade', t); }
+    for (const P of [...this.panics]) {
+      if (t >= P.next && t < P.until && !P.sent) { P.sent = true; this.startHorde(P.size, Math.random() < 0.6 ? 'behind' : 'any', P.until - t, true, P.mob, P.way); }      // one great horde, kept topped up while it lasts
+      if (t >= P.until && ob.commonsChasing(P.way) < 4) { this.panics = this.panics.filter(q => q !== P); if (!this.panics.length) this.setPhase('fade', t); }
     }
     if (this.finale) this.tickFinale(t);
   }
 
   /** A horde: at least 100 alive at once, up to 200 (by difficulty and by how long the team has been left alone). It pours in from several places over a few seconds, and part of it
    *  arrives later to replace the fallen. During a crescendo or the finale (hold = seconds) the numbers are kept up until the time runs out. */
-  startHorde(run, pref, hold = 0, panic = false, mob = 1) {
-    const [lo, hi] = DIRECTOR.horde[this.ob.versus ? 'normal' : this.ob.room.settings.difficulty] || DIRECTOR.horde.normal, target = Math.min(DIRECTOR.maxCommons, Math.round((lo + (hi - lo) * run) * mob));
-    this.horde = { target, pref, pool: Math.round(target * (1 + DIRECTOR.hordeRefill) * (panic ? 1.1 : 1)), until: this.ob.now + Math.max(20, hold), next: 0, first: true, panic, n: 0 };
-    this.ob.cullCommons(Math.max(0, this.ob.countCommons() + target - DIRECTOR.maxCommons)); this.tickHorde(this.ob.now); return this.horde;
+  startHorde(run, pref, hold = 0, panic = false, mob = 1, way = null) {
+    const [lo, hi] = DIRECTOR.horde[this.ob.versus ? 'normal' : this.ob.room.settings.difficulty] || DIRECTOR.horde.normal, target = Math.min(DIRECTOR.maxCommons, Math.round((lo + (hi - lo) * run) * mob * this.scale(way)));
+    const h = { way, target, pref, pool: Math.round(target * (1 + DIRECTOR.hordeRefill) * (panic ? 1.1 : 1)), until: this.ob.now + Math.max(20, hold), next: 0, first: true, panic, n: 0 }; this.hordes = [...this.hordes.filter(q => q.way !== way), h];
+    this.ob.cullCommons(Math.max(0, this.ob.countCommons() + target - DIRECTOR.maxCommons)); this.tickHorde(this.ob.now); return h;
   }
   tickHorde(t) {
-    const h = this.horde, ob = this.ob; if (!h) return;
-    const alive = ob.countCommons();
-    if (h.pool <= 0 || t >= h.until) { this.horde = null; return; }
-    if (t < h.next || alive >= h.target) return;
+    const ob = this.ob; for (const h of [...this.hordes]) {
+    const alive = h.way == null || ob.groups.size < 2 ? ob.countCommons() : ob.ents.filter(e => e.k === 'common' && e.hw === h.way).length;
+    if (h.pool <= 0 || t >= h.until) { this.hordes = this.hordes.filter(q => q !== h); continue; }
+    if (t < h.next || alive >= h.target) continue;
     h.next = t + 0.9; const n = this.spawnMob(Math.min(h.pool, h.target - alive, DIRECTOR.clump), h.pref === 'any' || Math.random() < 0.35 ? 'any' : h.pref, h); h.pool -= n; h.n += n;
     if (h.first && n) { h.first = false; this.log.push({ t: Math.round(ob.now - this.startedAt), ev: h.panic ? 'wave' : 'mob', n: h.target, from: h.pref }); }
+    }
   }
   /** One clump of runners from a spot out of sight. `h`: the horde it belongs to (its first clump announces it). */
   spawnMob(size, pref, h) {
     const ob = this.ob, n = Math.min(size, Math.max(0, DIRECTOR.maxCommons - ob.countCommons())); if (n <= 0) return 0;
-    const node = this.spawnAnywhere(pref, { min: 16, max: 52 }); if (!node) return 0;
-    for (let i = 0; i < n; i++) ob.spawnInfected('common', node, { rush: true, jitter: 2.6, delay: i * (node.perch ? 0.22 : 0.05), v: i === 0 && h && h.first && Math.random() < 0.6 ? 'clown' : this.variant(0.05) });
-    if (!h || h.first) ob.room.emit({ e: 'horde', big: h ? 1 : 0, x: Math.round(node.x), z: Math.round(node.z) });
+    const way = h && h.way != null ? h.way : undefined, node = this.spawnAnywhere(pref, { min: 16, max: 52, way }); if (!node) return 0;
+    for (let i = 0; i < n; i++) (ob.spawnInfected('common', node, { rush: true, jitter: 2.6, delay: i * (node.perch ? 0.22 : 0.05), v: i === 0 && h && h.first && Math.random() < 0.6 ? 'clown' : this.variant(0.05) }) || {}).hw = way;
+    if (!h || h.first) ob.tell(way, { e: 'horde', big: h ? 1 : 0, x: Math.round(node.x), z: Math.round(node.z) });
     return n;
   }
   /** Mob at a bile victim: "Near Boomer Vomit victim" spawn set. */
@@ -253,7 +260,7 @@ export class Director {
 
   // -------------------------------------------------------------- crescendo + finale
   /** mob: how much of a full horde comes (maps with many alarms build up to it). */
-  startPanic(secs, size, mob = 1) { this.panic = { mob, until: this.ob.now + secs, next: this.ob.now + 4, size: Math.min(1, size) }; this.mobAt = this.ob.now + secs + rnd(35, 50); this.mobStart = this.ob.now + secs; this.log.push({ t: Math.round(this.ob.now - this.startedAt), ev: 'panic', secs }); }
+  startPanic(secs, size, mob = 1, way = -1) { this.panics = [...this.panics.filter(q => q.way !== way), { way, mob, until: this.ob.now + secs, next: this.ob.now + 4, size: Math.min(1, size) }]; this.mobAt = this.ob.now + secs + rnd(35, 50); this.mobStart = this.ob.now + secs; this.log.push({ t: Math.round(this.ob.now - this.startedAt), ev: 'panic', secs }); }
   get hardFinale() { return ['hard', 'expert'].includes(this.ob.difficulty || (this.ob.room.settings || {}).difficulty); }
   startFinale() {
     this.finale = { stage: -1, until: 0 };

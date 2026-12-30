@@ -80,7 +80,7 @@ export const TEAMS = [
 
 export const MODES = {
   campaign: { id: 'campaign', name: 'Campaign', team: true, outbreak: true, limits: [1], def: 1, limitLabel: 'Chapters',
-          desc: 'Four survivors against the horde and an AI Director that reads how you are doing. Reach the next safe room; survive the finale.' },
+          desc: 'Up to six survivors against the horde and an AI Director that reads how you are doing. Reach the next safe room; survive the finale.' },
   versus:   { id: 'versus', name: 'Versus', team: true, outbreak: true, versus: true, limits: [1], def: 1, limitLabel: 'Halves',
           desc: 'Survivors vs. player-controlled special infected. Each squad plays both sides of the chapter; distance and survivors make the score.' },
   dm:   { hidden: true, id: 'dm',   name: 'Deathmatch',       team: false, limits: [20, 30, 50],  def: 30,  limitLabel: 'Kill limit',
@@ -102,6 +102,8 @@ export const DEFAULT_SETTINGS = {
 };
 
 export const MAX_PLAYERS = 8;
+/** People in one campaign. Bots make up the numbers to four. */
+export const CAMPAIGN_MAX = 6;
 export const TICK_RATE = 30;
 export const RESPAWN_TIME = 3;
 export const PROTECT_TIME = 1.5;

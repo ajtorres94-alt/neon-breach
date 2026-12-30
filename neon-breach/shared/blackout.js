@@ -6,10 +6,9 @@
 //   5TH PRECINCT ───┘                                                                                    └─ LOADING DOCK (through the garage and the depot)
 //
 // A 17 x 8 grid (shared/town.js). Every street is a straight run of four cells, 56 m, so the set places of the other chapters fit. A version is 'blackout~k': k = where the team starts.
-import { closet, furnish, darker, write, PLACES } from './campaign.js';
+import { PLACES } from './campaign.js';
 import { put, porch, post } from './places.js';
 import { Town } from './town.js';
-import { floorAt } from './physics.js';
 
 const LW = 6.5, street = [1, 0.74, 0.44], cold = [0.85, 0.95, 1], warm = [1, 0.8, 0.5];
 const O = {
@@ -18,8 +17,8 @@ const O = {
   wreck: (L, l, u, v, along) => L.car(l, u, v, along, ['blue', 'rust', 'olive', 'red'][(l + v) % 4 | 0]), stack: (L, l, u, v, w, d, h) => L.box(l, u, v, w, d, 0, h, 'brick'),
 };
 
-function blackout(k = 0) {
-  const from = k % 3, L = new Town(17, 8, { brick: { h: [9.7, 12.8, 12.8], style: 'apt' }, concrete: { h: [12.8, 15.9], style: 'office' } });
+function blackout(k = 0, mask = 0) {
+  const on = (i) => mask ? !!(mask >> i & 1) : k % 3 === i, L = new Town(17, 8, { brick: { h: [9.7, 12.8, 12.8], style: 'apt' }, concrete: { h: [12.8, 15.9], style: 'office' } });
   const up = (c) => [3, 2, 1, 0].map(r => [c, r]), dn = (c) => [0, 1, 2, 3].map(r => [c, r]), up2 = (c) => [7, 6, 5, 4].map(r => [c, r]), dn2 = (c) => [4, 5, 6, 7].map(r => [c, r]);
   const A = [...dn(0), ...up(1), ...dn(2)], B = [...up2(0), ...dn2(1), ...up2(2)], C = [...dn(5), ...up(4), ...dn(3)], M = [[4, 6], [4, 7], ...up2(5), ...dn2(6), ...up2(7), ...up(7), ...dn(8), ...dn2(8), ...up2(9), ...up(9), ...dn(10)], N = [...up(13), ...dn(14), ...up(15)], S = [...dn2(13), ...up2(14), ...dn2(15)];
   L.cell(A, 'asphalt', 'brick', 9); L.cell(B, 'asphalt', 'concrete', 9); L.cell(C, 'asphalt', 'brick', 9); L.cell(M, 'asphalt', 'brick', 9); L.cell(N, 'asphalt', 'brick', 9); L.cell(S, 'asphalt', 'concrete', 9);
@@ -34,7 +33,7 @@ function blackout(k = 0) {
 
   // ================================================================ three ways into Mercer Square
   // ---- Sal's diner: the street outside, the diner, then the alley or the hardware store
-  const A1 = way(T(0, 's'), 'sal', from === 0); L.shelter(A1, from === 0, 'concrete', ['smg', 'mossberg', 'mp5', 'shotgun']);
+  const A1 = way(T(0, 's'), 'sal', on(0)); L.shelter(A1, on(0), 'concrete', ['smg', 'mossberg', 'mp5', 'shotgun']);
   L.car(A1, -3.5, 14, true, 'blue'); L.police(A1, 1, 19.5, [1]); L.car(A1, -4.2, 26.5, true, 'olive'); L.lamp(A1, 5.6, 13); L.lamp(A1, -5.6, 24, 5, [1, 0.6, 0.35], 11); L.fire(A1, 2.2, 27); L.item(A1, 5.5, 22, ['pills', 'pipe', 'molotov']); L.item(A1, -6, 18, ['pills', 'medkit']);
   L.across(A1, 31, 3.2, 'brick', [[1.6, 5]]);                   // fence line: one gap
   L.box(A1, -2, 33.5, 4, 1, 0, 1.2, 'concrete');
@@ -48,7 +47,7 @@ function blackout(k = 0) {
   L.car(A1, -3.5, 50.5, false, 'red'); L.table(A1, -5.2, -1.8, 38, 0.7, 39.2); L.ext(A1, 5, 43.5, 1); L.oil(A1, -5.9, 29.6); L.oil(A1, 5.9, 27.5);
   L.lamp(A1, -5.6, 53);
   L.balcony(A1, -1, 33.6); L.perch(A1, 0.5, 45.2, 3.75, [[0.5, 46.9]]); L.perch(A1, -3.5, 38.8, 3.75, [[0.5, 37.1]]); L.tale(A1, 4, 24, 1, 0); L.tale(A1, 3, 44, 1, 0); L.tale(A1, -4, 21, -1, 0, 'paint');
-  const A2 = way(T(1, 'n'), 'store', from === 0), nc = L.closets.length;
+  const A2 = way(T(1, 'n'), 'store', on(0)), nc = L.closets.length;
   L.car(A2, 3, 4, false, 'olive');
   L.along(A2, 0, 8, 30, 3.4, 'brick');                          // splits the lane in two
   L.across(A2, 8, 3.4, 'brick', [[2, 5.2]], 0.6, 0.3, LW);      // store front (east half) with a door
@@ -72,25 +71,25 @@ function blackout(k = 0) {
   L.block(A2, 4, 45.5, 2.4, 6, 2.6, 'blue');                      // shipping crate on the dock
   L.lamp(A2, -5.6, 44, 5, [1, 0.6, 0.35], 11);
   L.item(A2, -5, 47, ['ammo']);
-  if (from) L.closets.length = nc; L.perch(A2, 3.4, 9, 3.75, [[3.4, 7.1]]); L.perch(A2, 1.1, 24.5, 3.75, [[-1, 24.5]]); L.balcony(A2, -1, 38); L.tale(A2, 4, 22.6, 1, 0); L.tale(A2, -4, 15, -1, 0, 'flyer');
-  const A3 = way(T(2, 's'), 'sal2', from === 0); alarm(A3, 32, 'brick', from === 0, 'gateA', 4.4, { mob: 0.4, open: 20, panic: 38, label: 'START THE DELIVERY SHUTTER', note: 'THE SHUTTER IS LIFTING. HOLD THE STREET' });
+  if (!on(0)) L.closets.length = nc; L.perch(A2, 3.4, 9, 3.75, [[3.4, 7.1]]); L.perch(A2, 1.1, 24.5, 3.75, [[-1, 24.5]]); L.balcony(A2, -1, 38); L.tale(A2, 4, 22.6, 1, 0); L.tale(A2, -4, 15, -1, 0, 'flyer');
+  const A3 = way(T(2, 's'), 'sal2', on(0)); alarm(A3, 32, 'brick', on(0), 'gateA', 4.4, { mob: 0.4, open: 20, panic: 38, label: 'START THE DELIVERY SHUTTER', note: 'THE SHUTTER IS LIFTING. HOLD THE STREET' });
   L.block(A3, -3.6, 10, 2.8, 5.4, 3, 'concrete', [0.5, 0.18, 0.15], 'truck'); L.car(A3, 3.8, 17, true, 'red'); L.box(A3, -3.4, 21, 4, 0.8, 0, 1.1, 'sand'); L.box(A3, 3.6, 26, 3.6, 0.8, 0, 1.1, 'sand'); L.locker(A3, -1, 27, [1, 2]); L.fire(A3, 0.4, 23.4); L.item(A3, 5.7, 12, ['pills', 'medkit']); L.item(A3, 5.7, 22, ['molotov', 'pipe']);
   L.car(A3, -3.8, 39, true, 'blue'); L.car(A3, 3.6, 46, false, 'rust'); L.item(A3, -5.7, 44, ['pills', 'bile']); L.lamp(A3, 5.8, 14, 5, street, 12); L.lamp(A3, -5.8, 35, 5, street, 12); L.lamp(A3, 5.8, 50, 5, street, 12); L.balcony(A3, 1, 38); L.balcony(A3, -1, 16); L.oil(A3, 5.9, 29.4); L.oil(A3, -5.9, 24); L.oil(A3, 1.6, 41); put(L, 'stroller', A3, 0.8, 36, 0.3, 1); put(L, 'suitcases', A3, 5, 35, -1, 0); L.tale(A3, 4, 42, 1, 0, 'flyer'); L.perch(A3, -3.6, 10, 3, [[-1.2, 10]]);
   // ---- the Meridian hotel: its drive, a row of houses, then the taxi rank
-  const B1 = way(D(0, 'n'), 'hotel', from === 1); L.shelter(B1, from === 1, 'concrete', ['mp5', 'shotgun', 'smg', 'mossberg']);
+  const B1 = way(D(0, 'n'), 'hotel', on(1)); L.shelter(B1, on(1), 'concrete', ['mp5', 'shotgun', 'smg', 'mossberg']);
   L.roof(B1, -4.6, 4.6, 8.8, 14, 3.4, 'wood'); for (const u of [-4.4, 4.4]) L.box(B1, u, 13.6, 0.5, 0.5, 0, 3.4, 'marble'); put(L, 'suitcases', B1, -2.4, 10.4, 1, 0); put(L, 'suitcases', B1, 2.6, 12, -1, 0); put(L, 'cart', B1, 3.4, 10, -1, 0.3); L.bulb(B1, 0, 11, 3, warm, 9, 1);
   L.car(B1, 2.8, 18.4, false, 'olive'); L.ambulance(B1, -1, 26); L.box(B1, 3.6, 31, 4, 0.8, 0, 1.1, 'sand'); L.box(B1, -3.2, 36, 4, 0.8, 0, 1.1, 'sand'); L.block(B1, 2, 42, 9, 2.94, 3, 'red', null, 'bus'); L.fire(B1, 0.6, 34); L.car(B1, -4, 47, true, 'rust'); L.item(B1, 5.7, 24, ['pipe', 'molotov']); L.item(B1, -5.7, 39.6, ['pills', 'bile']); L.item(B1, 5.7, 34, ['ammo']);
   L.lamp(B1, 5.8, 21, 5, street, 12); L.lamp(B1, -5.8, 33, 5, street, 12); L.lamp(B1, 5.8, 48, 5, street, 12); L.oil(B1, -5.9, 21); L.oil(B1, 5.9, 37); L.oil(B1, -1.6, 38.4); L.balcony(B1, 1, 28); L.balcony(B1, -1, 44); put(L, 'news', B1, 6, 15.6, -1, 0); put(L, 'evac', B1, -1, 20, 0, -1); L.tale(B1, 4, 19.6, 1, 0); L.tale(B1, 4, 38, 1, 0, 'paint'); L.perch(B1, 2, 42, 3, [[2, 44.4], [2, 39.6]]);
-  place('houses', D(1, 's'), 1, 'hotel2', from === 1);
-  const B3 = way(D(2, 'n'), '', from === 1); alarm(B3, 30, 'concrete', from === 1, 'gateB', -4.4, { mob: 0.4, open: 12, panic: 40, label: 'THROW THE BREAKER (1 OF 2)', sw: [[B3, 5.9, 13.6]], note: 'BOTH BREAKERS HAVE TO BE ON! ONE BY THE GATE, ONE BACK AT THE TAXI RANK' });
+  place('houses', D(1, 's'), 1, 'hotel2', on(1));
+  const B3 = way(D(2, 'n'), '', on(1)); alarm(B3, 30, 'concrete', on(1), 'gateB', -4.4, { mob: 0.4, open: 12, panic: 40, label: 'THROW THE BREAKER (1 OF 2)', sw: [[B3, 5.9, 13.6]], note: 'BOTH BREAKERS HAVE TO BE ON! ONE BY THE GATE, ONE BACK AT THE TAXI RANK' });
   for (const [u, v, a, c] of [[-4.2, 8, true, 'olive'], [3.6, 9.4, false, 'olive'], [-3.8, 18.6, false, 'olive'], [4, 24.6, true, 'olive'], [3.8, 38, true, 'rust'], [-3.6, 45, false, 'blue']]) L.car(B3, u, v, a, c); L.box(B3, 3.2, 19.6, 4, 0.8, 0, 1.1, 'sand'); L.locker(B3, -1, 25, [1, 2]); L.fire(B3, 0, 15); L.item(B3, 5.7, 17, ['pills', 'medkit']); L.item(B3, -5.7, 13, ['molotov', 'pipe']); L.item(B3, 5.7, 42, ['pills', 'bile']);
   L.lamp(B3, 5.8, 11, 5, street, 12); L.lamp(B3, -5.8, 21, 5, street, 12); L.lamp(B3, -5.8, 40, 5, street, 12); L.oil(B3, -5.9, 28); L.oil(B3, 1.4, 22.4); L.oil(B3, 5.9, 34); L.balcony(B3, 1, 35.6); L.balcony(B3, -1, 34); put(L, 'bodybag', B3, 0.6, 27, 0.2, 1); put(L, 'news', B3, -6, 15.6, 1, 0); L.tale(B3, 4, 27.6, 1, 0, 'flyer');
   // ---- the fifth precinct: the motor pool, the lock-up lanes behind it, the roadblock
-  const C1 = way(T(5, 's'), 'police', from === 2); L.shelter(C1, from === 2, 'concrete', ['shotgun', 'smg', 'mossberg', 'mp5']);
+  const C1 = way(T(5, 's'), 'police', on(2)); L.shelter(C1, on(2), 'concrete', ['shotgun', 'smg', 'mossberg', 'mp5']);
   L.police(C1, 1, 14, [1, 1]); L.police(C1, -1, 22, [1], false); L.box(C1, 3, 26, 4, 0.8, 0, 1.1, 'sand'); L.along(C1, -1, 30, 44, 3, 'concrete', [[36.6, 39.4]]); L.roof(C1, -LW, -0.7, 30, 44, 3); L.across(C1, 30, 3, 'concrete', [[-5.2, -2.4]], 0.5, -LW, -1); L.across(C1, 44, 3, 'concrete', [], 0.5, -LW, -1); put(L, 'desk', C1, -5.6, 33, 1, 0); put(L, 'chairdown', C1, -3, 35, 1, 0); put(L, 'cot', C1, -5.6, 41, 0, 1); put(L, 'bodybag', C1, -3.2, 41.6, 0.2, 1); L.bulb(C1, -4, 37, 2.7, cold, 8, 1);        // the holding cells
   L.car(C1, 3.6, 34, true, 'blue'); L.car(C1, 3.2, 48, false, 'rust'); L.fire(C1, 1.6, 41); L.item(C1, -5.6, 36.6, ['medkit', 'pills']); L.item(C1, 5.7, 30, ['pipe', 'molotov']); L.item(C1, 5.7, 44, ['ammo']); L.item(C1, -5.7, 18, ['pills', 'bile']); L.lamp(C1, -5.8, 12, 5, street, 12); L.lamp(C1, 5.8, 28, 5, street, 12); L.lamp(C1, -5.8, 47, 5, street, 12); L.oil(C1, 5.9, 20); L.oil(C1, 5.9, 38.6); L.oil(C1, -2, 27.6); L.balcony(C1, 1, 24); L.tale(C1, -4, 39, -1, 0); L.tale(C1, 4, 45.6, 1, 0, 'paint'); L.perch(C1, -4, 31, 3.35, [[-4, 28.6]]);
-  place('canyon', T(4, 'n'), 1, 'police2', from === 2);
-  const C3 = way(T(3, 's'), '', from === 2); alarm(C3, 32, 'brick', from === 2, 'gateC', 4.4, { mob: 0.35, open: 3, panic: 50, label: 'FORCE THE ROADBLOCK', off: [C3, -5.6, 45], offLabel: 'CUT THE SIREN', note: 'THE ROADBLOCK SIREN IS ON! FIND THE BATTERY AND CUT IT' });
+  place('canyon', T(4, 'n'), 1, 'police2', on(2));
+  const C3 = way(T(3, 's'), '', on(2)); alarm(C3, 32, 'brick', on(2), 'gateC', 4.4, { mob: 0.35, open: 3, panic: 50, label: 'FORCE THE ROADBLOCK', off: [C3, -5.6, 45], offLabel: 'CUT THE SIREN', note: 'THE ROADBLOCK SIREN IS ON! FIND THE BATTERY AND CUT IT' });
   L.car(C3, -3.8, 9, true, 'blue'); L.box(C3, 3.4, 14, 4, 0.8, 0, 1.1, 'sand'); L.police(C3, 1, 20.6, [2]); L.box(C3, -3.6, 26, 4, 0.8, 0, 1.1, 'concrete'); put(L, 'barrier', C3, 3.6, 28.6, 0, -1); L.fire(C3, 0.4, 24); L.car(C3, 3.6, 40, true, 'olive'); L.box(C3, -5.8, 46.4, 1, 1, 0, 1.2, 'metal'); L.item(C3, -5.7, 17, ['pills', 'medkit']); L.item(C3, -5.7, 29.6, ['molotov', 'pipe']); L.item(C3, 5.7, 47, ['pills', 'bile']);
   L.lamp(C3, 5.8, 11, 5, street, 12); L.lamp(C3, -5.8, 22, 5, street, 12); L.lamp(C3, -5.8, 38, 5, street, 12); L.oil(C3, 5.9, 30); L.oil(C3, -5.9, 12); L.oil(C3, 1.4, 36.4); L.balcony(C3, -1, 35); L.balcony(C3, 1, 50); L.tale(C3, 4, 35, 1, 0, 'flyer');
 
@@ -135,22 +134,13 @@ function blackout(k = 0) {
   L.across(S3, 47.5, 3.2, 'concrete', [[-1.7, 1.7]]); L.safeDoor('doorF', S3, 47.5, 'end'); L.roof(S3, -LW, LW, 47.5, 56, 3.2); L.bulb(S3, 0, 52, 2.8, [0.95, 1, 0.9], 9); for (const u of [-5, -3.4, 3.4, 5]) L.item(S3, u, 54.5, ['medkit']); L.item(S3, 0, 54.8, ['ammo']); L.weapon(S3, -5, 50.2, 1, 'mp5'); L.weapon(S3, 5, 50.2, 2); L.perch(S3, 3.5, 48.4, 3.55, [[3.5, 46.4]]);
 
   // ================================================================ assembly
-  const mb = L.mb, boxes = mb.boxes, fy = (x, z) => Math.max(0, floorAt(boxes.filter(b => !b.dyn && !b.clip), x, z, 2.2)), zone = (r) => ({ x0: r[0], x1: r[1], z0: r[2], z1: r[3] }), s = L.startAt;
-  const spawns = [[-3, 3.6], [3, 3.6], [-1.2, 5.4], [1.2, 5.4]].map(([u, v]) => { const [x, z] = L.pt(s, u, v), [fx, fz] = L.pt(s, u, v + 3); return { x, z, y: 0, yaw: Math.atan2(-(fx - x), -(fz - z)) }; });
-  const start = L.lrect(s, -LW, LW, 0, 8.5), ends = [N3, S3].map(l => L.lrect(l, -LW, LW, 47.8, 56)); furnish(L, boxes, fy, { start, ends });
-  const pickups = []; for (const w of L.weapons) pickups.push({ x: w.x, z: w.z, y: fy(w.x, w.z), kind: w.tier === 2 ? 'rifle' : 'smg', tier: w.tier, fixed: w.fixed, spot: 'weapon' });
-  for (const it of L.items) pickups.push({ x: it.x, z: it.z, y: it.y ?? fy(it.x, it.z), kind: it.kinds[0], kinds: it.kinds, spot: 'item' });
-  for (let i = 0; i < 5; i++) pickups.push({ x: spawns[0].x, z: spawns[0].z, y: 0, kind: 'pills', kinds: ['pills'], spot: 'air' }); pickups.forEach((p, i) => { p.id = i; });
-  const [hx, hz] = L.pt(H, 0, 14);
-  return {
-    notes: write(L, boxes, 'blackout'), id: 'blackout', key: 'blackout~' + k, starts: 3, name: 'Blackout', campaign: true, chapter: 1, next: 'underpass', open: true,
+  const ends = [N3, S3].map(l => L.lrect(l, -LW, LW, 47.8, 56)), zone = (r) => ({ x0: r[0], x1: r[1], z0: r[2], z1: r[3] }), [hx, hz] = L.pt(H, 0, 14);
+  return L.assemble({
+    id: 'blackout', name: 'Blackout', chapter: 1, next: 'underpass', open: true, ends, navTop: 8,
     desc: "Chapter 1 · The city after the power failed. Start at Sal's diner, the Meridian hotel or the fifth precinct, go up through the flats, over the shops and across the roofs, then choose: the metro stairs or the loading dock.",
-    from: ["SAL'S DINER", 'THE MERIDIAN HOTEL', 'THE FIFTH PRECINCT'][from],
-    perches: L.perches, clips: L.clips, safe: L.safe, props: L.props, beacons: L.beacons, boxes, decor: mb.decor, pickups, lights: L.lights, dyn: L.dyn,
-    theme: darker({ city: true, sky: [0.035, 0.04, 0.055], fog: [0.046, 0.033, 0.030], fogNear: 6, fogFar: 46, sun: [0.35, 0.8, 0.45], light: 0.6 }),
-    start: zone(start), end: zone(ends[0]), exits: [{ id: 'metro', sign: 'METRO STAIRS', door: 'doorE', box: zone(ends[0]) }, { id: 'dock', sign: 'LOADING DOCK', door: 'doorF', box: zone(ends[1]) }], fork: { x: hx, z: hz },
-    closets: L.closets, crescendos: L.crescendos, hx: L.hx, hz: L.hz, lane: null, cells: true, finale: null, routes: L.routes, roofY: 9,
-    spawns: { t0: spawns, t1: spawns, ffa: spawns }, base: { x: 0, z: 0 }, spawnX: [], ffa: [], golden: { x: 0, z: 0, y: 0 }, hill: { x: 0, z: 0, r: 1, y: 0 }, flags: [],
-  };
+    names: ["SAL'S DINER", 'THE MERIDIAN HOTEL', 'THE FIFTH PRECINCT'], meetName: 'MERCER SQUARE',
+    theme: { city: true, sky: [0.035, 0.04, 0.055], fog: [0.046, 0.033, 0.030], fogNear: 6, fogFar: 46, sun: [0.35, 0.8, 0.45], light: 0.6 },
+    exits: [{ id: 'metro', sign: 'METRO STAIRS', door: 'doorE', box: zone(ends[0]) }, { id: 'dock', sign: 'LOADING DOCK', door: 'doorF', box: zone(ends[1]) }], fork: { x: hx, z: hz },
+  });
 }
 export const BLACKOUT = { blackout };

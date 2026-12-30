@@ -6,6 +6,7 @@ import zlib from 'node:zlib';
 import crypto from 'node:crypto';
 import { fileURLToPath } from 'node:url';
 import { WebSocketServer } from 'ws';
+import { MAX_PLAYERS, CAMPAIGN_MAX } from '../shared/weapons.js';
 import { Room, cleanName } from './room.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
@@ -99,7 +100,7 @@ wss.on('connection', (ws) => {
       let target = null;
       if (msg.create) { const code = newCode(); target = new Room(code, {}); rooms.set(code, target); }
       else if (msg.quick) {
-        const pub = [...rooms.values()].filter(r => r.isPublic && (r.humans.length < (r.settings.mode === 'campaign' ? 4 : 8)))
+        const pub = [...rooms.values()].filter(r => r.isPublic && (r.humans.length < (r.settings.mode === 'campaign' ? CAMPAIGN_MAX : MAX_PLAYERS)))
           .sort((a, b) => b.humans.length - a.humans.length);
         target = pub[0] || null;
       } else target = rooms.get(String(msg.room || '').toUpperCase().trim()) || null;

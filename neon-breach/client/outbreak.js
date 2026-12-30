@@ -345,8 +345,10 @@ export function drawWorld(R, t, cam) {
   if (map && map.props) drawUsables(R, map, OB.st, cam, t);
   if (map && map.dyn) for (const d of map.dyn) { if (d.kind === 'oil' || d.kind === 'table' || d.kind === 'tableup') continue; if (d.kind === 'safedoor') { const q = map.safe.find(x => x.id === d.id), z = roomOf(map, q), b = d.box, ax = b.x1 - b.x0 > b.z1 - b.z0; drawDyn(R, { ...d, open: OB.doorK.get(d.id) ?? 0, locked: ((OB.st || {}).lk || '').split(',').includes(d.id), into: Math.sign(ax ? (z.z0 + z.z1) / 2 - q.z : (z.x0 + z.x1) / 2 - q.x) || 1 }, t); } else if (map.boxes.includes(d.box)) drawDyn(R, d, t); }
   const st = OB.st || {};
-  if (map && map.crescendos) map.crescendos.forEach((c, i) => { if (Math.hypot(c.x - cam.x, c.z - cam.z) < 50) drawPanel(R, c, 'panel', i < (st.cn || 0) ? 2 : i > (st.cn || 0) ? 0 : st.cr > 0 ? st.cr : 0, t); });
-  if (map && map.crescendos) { const c = map.crescendos[st.cn || 0], on = st.cs || ''; map.crescendos.forEach((q, i) => (q.sw || []).forEach((w, k) => { if (Math.hypot(w.x - cam.x, w.z - cam.z) < 50) drawPanel(R, w, 'panel', i < (st.cn || 0) || q === c && on.includes(k + 1) ? 2 : 0, t); })); for (const q of map.crescendos) if (q.off && Math.hypot(q.off.x - cam.x, q.off.z - cam.z) < 50) drawPanel(R, q.off, 'panel', st.si ? 1 : 2, t); }
+  if (map && map.crescendos) map.crescendos.forEach((c, i) => {
+    const a = (st.al || [])[i] || [0, 0, '', 0], near = (q) => Math.hypot(q.x - cam.x, q.z - cam.z) < 50, on = (k) => a[0] === 2 || a[2].includes(k);
+    if (near(c)) drawPanel(R, c, 'panel', a[0] === 1 && !on(0) ? 0 : a[0], t); (c.sw || []).forEach((w, k) => { if (near(w)) drawPanel(R, w, 'panel', on(k + 1) ? 2 : 0, t); }); if (c.off && near(c.off)) drawPanel(R, c.off, 'panel', a[3] ? 1 : 2, t);
+  });
   if (map && map.finale) (map.finales || [map.finale]).forEach((f, i) => { if (Math.hypot(f.radio.x - cam.x, f.radio.z - cam.z) < 50) drawPanel(R, f.radio, 'radio', st.fn > 0 && (!map.finales || i === st.fw) ? 1 : 0, t); });
   if (map && map.finales && st.fn === 3 && map.finales[st.fw].kind === 'heli') { const z = map.finales[st.fw].box, e = OB.lift ||= { land: true, x: (z.x0 + z.x1) / 2, z: (z.z0 + z.z1) / 2 + 1, y: (z.y || 0) + (z.pad ?? 1.2), a: 0, t0: t }; drawHeli(R, e, t); } else OB.lift = null;
   R.style();
@@ -537,6 +539,8 @@ function drawInfectedHud(h, W, H, t) {
 /** The way out the team took (maps with several), or the map's only one. */
 export const finaleOf = (i) => { const m = C.game.map || {}; return m.finales ? m.finales[i || 0] : m.finale || {}; };
 
+/** What a place to start is called. */
+const placeOf = (way) => ((C.game.map.starts || []).find(q => q.way === way) || {}).name || '';
 /** How much of the HUD this match hides (see HUD_CUT). Versus always shows all of it. */
 export const hudCut = () => active() && C.game.mode === 'campaign' ? HUD_CUT[(C.game.match && C.game.match.difficulty) || 'normal'] ?? 1 : 0;
 /** The bound key for an action as shown on the HUD, or '' where the difficulty hides key reminders. */
@@ -547,9 +551,11 @@ function usePrompt() {
   if (s.team !== 0 || !s.alive || o.st !== ST.OK || o.u != null) return '';
   const key = (a) => { const k = keyHint(a); return k ? `[${k}] ` : ''; };
   for (const p of s.players.values()) if (p.id !== C.game.myId && p.o && p.o.st === ST.DOWN && Math.hypot(p.rx - b.x, p.rz - b.z) < SURV.useRange) return `${key('use')}HOLD TO REVIVE${hudCut() >= 3 ? '' : ' ' + p.name.toUpperCase()}`;
-  { const st = OB.st || {}, c = map.crescendos && map.crescendos[st.cn || 0]; if (c && st.cr === 0 && Math.hypot(c.x - b.x, c.z - b.z) < 2.4) return `${key('use')}${c.label} (THIS WILL BE LOUD)`;
-    if (c && (c.sw || []).length && (st.cr === 0 || st.cro < 0)) { const i = [c, ...c.sw].findIndex((q, k) => !(st.cs || '').includes(k) && Math.hypot(q.x - b.x, q.z - b.z) < 2.4); if (i >= 0) return `${key('use')}${st.cs ? c.label.replace('1 OF', '2 OF') : c.label + ' (THIS WILL BE LOUD)'}`; }
-    if (st.si) for (const q of map.crescendos) if (q.off && Math.hypot(q.off.x - b.x, q.off.z - b.z) < 2.4) return `${key('use')}${q.off.label}`; }
+  { const A = (OB.st || {}).al || [], by = (q) => Math.hypot(q.x - b.x, q.z - b.z) < 2.4 && Math.abs(q.y - 1.3 - b.y) < 2.5, next = (map.crescendos || []).findIndex((c, i) => c.way < 0 && (A[i] || [0])[0] < 2);
+    for (const [i, c] of (map.crescendos || []).entries()) {                                             // the alarms: the one of any way in, and the next of those everybody shares
+      const a = A[i] || [0, 0, '', 0]; if (a[3] && c.off && by(c.off)) return `${key('use')}${c.off.label}`; if (a[0] === 2 || c.way < 0 && i !== next) continue;
+      const k = [c, ...(c.sw || [])].findIndex((q, n) => !a[2].includes(n) && by(q)); if (k >= 0 && !(a[0] && !(c.sw || []).length)) return `${key('use')}${a[2] ? c.label.replace('1 OF', '2 OF') : c.label + ' (THIS WILL BE LOUD)'}`;
+    } }
   if (map.finale && (OB.st || {}).fn === 0) for (const f of map.finales || [map.finale]) if (Math.hypot(f.radio.x - b.x, f.radio.z - b.z) < 2.4) return `${key('use')}${f.label}`;
   { const fx0 = -Math.sin(s.yaw), fz0 = -Math.cos(s.yaw);
     for (const d of map.safe || []) {
@@ -596,12 +602,15 @@ export function updateHUD(t) {
   const pr = clamp(st.pr || 0, 0, 100); $('ob-prog').firstChild.style.width = pr + '%';
   if (vs) { const sq = st.sq || 0, myS = (me() && me().sq != null) ? me().sq : null; setH('ob-vs', `<b>SQUAD A ${st.vs ? st.vs[0] : 0}</b> · <b>SQUAD B ${st.vs ? st.vs[1] : 0}</b> <em>${sq === 0 ? 'A' : 'B'} SURVIVING</em>`); } else setH('ob-vs', '');
   let note = '';
-  if (st.cr === 1) note = st.cro < 0 ? 'ALARM · THROW THE OTHER SWITCH' : `ALARM · GATE OPENS IN ${st.cro}s`;
-  else if (st.si) note = 'SIREN · FIND THE SWITCH AND SHUT IT OFF';
+  if (o.wy != null) OB.fromWay = o.wy; const mine = (map.crescendos || []).map((c, i) => [c, (st.al || [])[i] || [0, 0, '', 0]]).filter(([c]) => c.way < 0 || c.way === (o.wy ?? -1) || c.way === OB.fromWay), ringing = mine.find(([, a]) => a[0] === 1), away = [...s.players.values()].filter(p => p.team === 0 && p.o && p.o.wy != null && p.o.st !== ST.DEAD);
+  if (ringing) note = ringing[1][1] < 0 ? 'ALARM · THROW THE OTHER SWITCH' : `ALARM · GATE OPENS IN ${ringing[1][1]}s`;
+  else if (mine.some(([, a]) => a[3])) note = 'SIREN · FIND THE SWITCH AND SHUT IT OFF';
   else if (st.fn === 1) note = 'FINALE · HOLD OUT';
   else if (st.fn === 3) note = `${finaleOf(st.fw).leaves || 'THE BOAT'} LEAVES IN ${st.fl}s · GET TO ${finaleOf(st.fw).to || 'THE PIER'}`;
   else if (st.cu && s.team === 0) note = 'EVERYONE IS IN · SHUT THE DOOR';
+  else if (s.team === 0 && o.wy != null && map.starts.length > 1) note = `${placeOf(o.wy)} · FIND THE OTHERS AT ${map.meetName}`;
   else if (!st.st) note = s.team === 0 ? 'LEAVE THE SAFE ROOM WHEN READY' : 'WAITING FOR THE SURVIVORS';
+  else if (s.team === 0 && away.length) note = `WAIT AT ${map.meetName} · ${away.length} STILL ON THE WAY`;
   else if (OB.bruteOn && [...OB.ents.values()].some(e => e.k === 'brute')) note = 'BRUTE!';
   setH('ob-note', note);
   // team panel: the others (your own health is in the corner). Expert has none at all
@@ -609,9 +618,10 @@ export function updateHUD(t) {
     const o2 = p.o, hp = Math.max(0, p.hp), tmp = o2.tp || 0, down = o2.st === ST.DOWN, dead = o2.st === ST.DEAD, closet = o2.st === ST.CLOSET;
     const bw = o2.bw && !down;
     const hv = down ? o2.dh / SURV.downHp * 100 : hp, col = down ? '#ff4040' : hv > 39 ? '#4cd964' : hv > 24 ? '#ffb020' : '#ff4040';
+    const far = !dead && !closet && map.starts.length > 1 && (o2.wy ?? -1) !== (o.wy ?? -1) ? `<em class="far">${o2.wy != null ? placeOf(o2.wy) : map.meetName}</em>` : '';                 // on another way in: where
     const badge = dead ? 'DEAD' : closet ? 'CLOSET' : down ? 'DOWN' : o2.st === ST.PINNED ? 'PINNED' : bw ? 'B&W' : '';
     const items = `${o2.it && o2.it.includes('k') ? '<i class="it kit"></i>' : ''}${o2.it && o2.it.includes('p') ? '<i class="it pil"></i>' : ''}${o2.it && /[pmb]$/.test(o2.it) ? '<i class="it thr"></i>' : ''}`;
-    return `<div class="mate ${dead ? 'dead' : ''}"><div class="nm">${esc(p.name)}${p.bot ? ' <em>BOT</em>' : ''}${badge ? ` <b class="bd">${badge}</b>` : ''}</div><div class="bar"><i style="width:${dead ? 0 : clamp(hv, 0, 100)}%;background:${col}"></i>${!down && tmp ? `<s style="left:${clamp(hp, 0, 100)}%;width:${clamp(tmp, 0, 100 - hp)}%"></s>` : ''}</div><div class="its">${items}<span>${dead ? '' : Math.round(down ? o2.dh : hp + tmp)}</span></div></div>`;
+    return `<div class="mate ${dead ? 'dead' : ''}"><div class="nm">${esc(p.name)}${p.bot ? ' <em>BOT</em>' : ''}${badge ? ` <b class="bd">${badge}</b>` : ''}${far}</div><div class="bar"><i style="width:${dead ? 0 : clamp(hv, 0, 100)}%;background:${col}"></i>${!down && tmp ? `<s style="left:${clamp(hp, 0, 100)}%;width:${clamp(tmp, 0, 100 - hp)}%"></s>` : ''}</div><div class="its">${items}<span>${dead ? '' : Math.round(down ? o2.dh : hp + tmp)}</span></div></div>`;
   }).join('');
   setH('ob-team', s.team === 0 || vs ? rows : '');
   // my items
@@ -621,7 +631,7 @@ export function updateHUD(t) {
     setH('ob-items', `<span class="${it.includes('k') ? 'on' : ''}">${k('heal')}MEDKIT</span><span class="${it.includes('p') ? 'on' : ''}">${k('pills')}PILLS</span><span class="${th ? 'on' : ''}">${k('throwi')}${thN || 'THROWABLE'}</span>${cut >= 1 ? '' : `<span class="on">${k('melee')}SHOVE</span><span class="${OB.light ? 'on' : ''}">${k('light')}LIGHT</span>${weapon(s.cur).laser ? `<span class="${OB.beam ? 'on' : ''}">${k('beam')}LASER</span>` : ''}`}`);
   } else setH('ob-items', '');
   // the note you are standing in front of, in plain type
-  { const q = s.alive && !OB.ghost && map.notes ? noteAt(map, s.body.x, s.body.y + 1.5, s.body.z, s.yaw) : null, near = q && t - (s.killAt || -9) > 1 && (st.cr !== 1 || q.kind === 'note'); setH('ob-read', near ? `<p class="${q.kind}">${esc(q.text)}</p>` : ''); }
+  { const q = s.alive && !OB.ghost && map.notes ? noteAt(map, s.body.x, s.body.y + 1.5, s.body.z, s.yaw) : null, near = q && t - (s.killAt || -9) > 1 && (!ringing || q.kind === 'note'); setH('ob-read', near ? `<p class="${q.kind}">${esc(q.text)}</p>` : ''); }
   // big state text
   let stx = '';
   if (s.team === 0) {

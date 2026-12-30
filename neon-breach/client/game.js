@@ -194,7 +194,7 @@ function onRoom(m) {
   for (const p of m.players) game.roster.set(p.id, p);
   const me = game.roster.get(game.myId);
   if (me) { S.team = me.team; }
-  if (m.settings && m.settings.map) { setMapById(m.settings.map); }
+  if (m.settings && m.settings.map && m.phase === 'lobby') setMapById(m.settings.map);                 // in a match the server says which version of the map it is
   if (m.phase === 'lobby' && game.view !== 'lobby') {
     game.view = 'lobby'; S.alive = false; releaseLock(); game.emit('view', 'lobby');
     audio.setMusic('menu'); audio.setRain(false);

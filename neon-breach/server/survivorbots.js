@@ -77,12 +77,16 @@ function advanceGoal(ob, p) {
   const goal = ob.goal, gx = (goal.x0 + goal.x1) / 2, gz = (goal.z0 + goal.z1) / 2;
   // finale before the rescue arrives: hold near the radio
   if (ob.fin && ob.fin.started && !ob.fin.rescue) { const r = ob.finale.radio; return { x: r.x, y: r.y, z: r.z, key: 'radio' }; }
-  if (ob.cresc && !ob.cresc.opened) {                           // the route is shut until the gate opens: head for the panel and hold there
-    const cr = ob.crescNow, humans = ob.survivorsUp().filter(q => !q.bot), all = [cr, ...(cr.sw || [])], left = all.find((q, i) => !(ob.cresc.on || []).includes(i));
-    if (cr.sw && cr.sw.length && left && ob.cresc.started && !humans.length) return { x: left.x, y: left.y - 1.3, z: left.z, key: 'panel' + all.indexOf(left), panel: true };
-    if (!(ob.siren && !ob.cresc.started)) return { x: cr.x, y: cr.y - 1.3, z: cr.z, key: 'panel', panel: !ob.cresc.started && !humans.length };
+  const a = ob.alarmOf(p), humans = ob.survivorsUp().filter(q => !q.bot && q.grp === p.grp), sn = ob.sirenOf(p);
+  if (sn && !(a && a.started) && !humans.length) return { x: sn.c.off.x, y: sn.c.off.y - 1.3, z: sn.c.off.z, key: 'siren', panel: true };
+  if (a && a.c.way < 0 && !a.started && ob.away().some(q => q !== p)) {                   // the others are still on their way: wait where the ways in meet (a bot alone does not wait for ever either)
+    ob.meetAt ||= ob.now; if (ob.now < ob.meetAt + 75) return { ...ob.base.meet, key: 'meet' };
   }
-  if (ob.siren && !ob.survivorsUp().some(q => !q.bot)) return { x: ob.siren.x, y: ob.siren.y - 1.3, z: ob.siren.z, key: 'siren', panel: true };
+  if (a) {                           // the route is shut until the gate opens: head for the panel and hold there
+    const cr = a.c, all = [cr, ...(cr.sw || [])], left = all.find((q, i) => !a.on.includes(i));
+    if (cr.sw && cr.sw.length && left && a.started && !humans.length) return { x: left.x, y: left.y - 1.3, z: left.z, key: 'panel' + all.indexOf(left), panel: true };
+    return { x: cr.x, y: cr.y - 1.3, z: cr.z, key: 'panel', panel: !a.started && !humans.length };
+  }
   if (ob.fin && !ob.fin.started) {
     const r = ob.finale.radio, f = ob.flowOf(r.x, r.y - 1.3, r.z), myF = ob.flowOf(p.x, p.y, p.z);
     if (myF > f - 25) return { x: r.x, y: r.y - 1.3, z: r.z, key: 'radio', radio: !ob.survivorsUp().some(q => !q.bot) };
@@ -141,7 +145,7 @@ export function survivorBotThink(ob, p, dt, t) {
   if ((close || pinnedMate) && t - p.lastShove > SURV.shoveCd + 0.1) { if (pinnedMate) p.yaw = Math.atan2(-(pinnedMate.x - p.x), -(pinnedMate.z - p.z)); ob.shove(p); }
 
   // ---- what to do next
-  const mates = ob.survivors().filter(q => q !== p && q.alive && !q.dead && !q.closet);
+  const mates = ob.survivors().filter(q => q !== p && q.alive && !q.dead && !q.closet && q.grp === p.grp), next = ob.alarmOf(p);
   let goal = null, stopAt = 1.6, act = null;
   const pinned = mates.filter(q => q.pinBy).sort((a, c) => Math.hypot(a.x - p.x, a.z - p.z) - Math.hypot(c.x - p.x, c.z - p.z))[0];
   const downed = mates.filter(q => q.down && !q.pinBy && !ob.survivors().some(o => o !== p && o.use && o.use.tgt === q)).sort((a, c) => Math.hypot(a.x - p.x, a.z - p.z) - Math.hypot(c.x - p.x, c.z - p.z))[0];
@@ -153,7 +157,7 @@ export function survivorBotThink(ob, p, dt, t) {
   else {
     if (p.pills && p.hp + p.tmp < 55 && calm) ob.onPills(p);
     // closets with a survivor inside
-    const shutAt = ob.cresc && !ob.cresc.opened ? ob.flowOf(ob.crescNow.x, ob.crescNow.y - 1.3, ob.crescNow.z) + 1.5 : Infinity;                             // not one behind a gate that has yet to be opened
+    const shutAt = next ? ob.flowOf(next.c.x, next.c.y - 1.3, next.c.z) + 1.5 : Infinity;                             // not one behind a gate that has yet to be opened
     const cl = ob.base.closets.find(c => ob.closed.has(c.door) && ob.flowOf(c.out.x, c.y || 0, c.out.z) < shutAt && ob.survivors().some(q => q.closet === c) && Math.hypot(c.out.x - p.x, c.out.z - p.z) < 22);
     if (cl) { goal = { x: cl.out.x, y: cl.y || 0, z: cl.out.z, key: 'closet' }; stopAt = 1.2; act = 'use'; }
     // pick up what is useful within a few metres
@@ -185,8 +189,9 @@ export function survivorBotThink(ob, p, dt, t) {
         if (goal.radio && Math.hypot(goal.x - p.x, goal.z - p.z) < 2) { ob.onUse(p, 1); }
         // keep the group together: wait for the rearmost teammate
         const myF = ob.flowOf(p.x, p.y, p.z), minF = Math.min(myF, ...mates.map(q => ob.flowOf(q.x, q.y, q.z)));
-        if (myF - minF > 9 && goal.key === 'goal') stopAt = 99;
+        if (myF - minF > 9 && goal.key === 'goal') stopAt = 99; if (goal.key === 'meet') stopAt = 2 + (p.id % 3);
         if (goal.key.startsWith('panel') || goal.key === 'siren' || goal.key === 'radio') stopAt = (goal.panel || goal.radio) ? 1.3 : 3 + (p.id % 3);
+        if (!ob.humanLeft && ob.survivors().some(q => !q.bot)) stopAt = 99;                               // a group of bots sets off when the first person does
       }
     }
   }
