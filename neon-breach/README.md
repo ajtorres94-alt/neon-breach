@@ -134,6 +134,7 @@ Close-up triangle counts, against roughly 5,000 for a Left 4 Dead 2 common infec
 - `art/heli.py`: the rescue helicopter (about 36k triangles, our own design; main rotor and tail fan are separate parts).
 - `art/fair.py`: the fairground, hospital and rooftop pieces (carousel, wheel, coaster track, beds, water tanks ...).
 - `art/story.py`: suitcases, beds, cots, body bags, dining tables, shelves, the ammo pile and other things people left.
+- `art/sculpt.py`: rounded shapes (strokes of balls melted together) and the carousel horses.
 - `art/props.py`: barrels, lamps, bags, cones, tyres, pallets, cartons and other clutter.
 - `art/materials.py`: 13 tiling surfaces with relief and wetness (`.c` colour, `.d` slope + gloss). High uses 2048 px, Medium 1024 px, Low keeps the light procedural ones.
 - `art/gear.py`: the survivors' living skin, hats and hair, and what the special infected wear. `art/outfits.py`: the clothes of the six survivors (Lawyer, Teacher, Bouncer, Fireman, Lumberjack, Drifter): `kit()` models what they carry, `paint()` colours the cloth. `SURVIVORS` in `art/specs.py` matches `OPERATORS` in `client/settings.js` by name (`op_<name>`). Their hands are left off: `client/hands.js` draws them gripping whichever gun is held, and the arms reach for those wrists.

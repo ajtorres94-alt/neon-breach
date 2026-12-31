@@ -9,8 +9,8 @@ function kd(p) { return p.d ? (p.k / p.d).toFixed(2) : p.k.toFixed(2); }
  * players: [{id,name,team,bot,op,k,d,a,cp,rt,sc}]; mode: 'dm'|'tdm'|'ctf'|'koth'|'gg'|'kc'
  * teamScore: [n,n]; myId highlights the viewer; winner: optional {type,id} for the end screen.
  */
-export function boardHTML({ players, teamMode, mode, myId, teamScore = [0, 0], winner = null }) {
-  if (mode === 'campaign' || mode === 'versus') return outbreakBoard({ players, mode, myId, teamScore, winner });
+export function boardHTML({ players, teamMode, mode, myId, teamScore = [0, 0], winner = null, info = null }) {
+  if (mode === 'campaign' || mode === 'versus') return outbreakBoard({ players, mode, myId, teamScore, winner, info });
   const col = (p) => {
     const trim = OPERATORS[p.op % OPERATORS.length].trim.map(c => Math.round(c * 255)).join(',');
     return `rgb(${trim})`;
@@ -41,13 +41,16 @@ export function boardHTML({ players, teamMode, mode, myId, teamScore = [0, 0], w
   return `<div class="teams">${out.join('')}</div>`;
 }
 
-/** Outbreak: survivors (infected killed, specials killed, deaths) and, in Versus, the infected team. */
-function outbreakBoard({ players, mode, myId, teamScore, winner }) {
-  const vs = mode === 'versus';
-  const row = (p, i) => `<tr class="${p.id === myId ? 'me' : ''}${p.alive === false ? ' dead' : ''}"><td class="rank">${i + 1}</td><td class="who">${esc(p.name)}${p.bot ? ' <em>BOT</em>' : ''}</td><td>${p.ck ?? 0}</td><td>${p.sk ?? 0}</td><td>${p.d ?? 0}</td></tr>`;
-  const table = (title, list, score, won, css) => `<div class="teamtbl ${won ? 'won' : ''}" style="--tc:${css}"><div class="teamhead"><span>${title}</span>${score != null ? `<strong>${score}</strong>` : ''}${won ? '<em>WINNER</em>' : ''}</div>
-    <table class="board"><thead><tr><th></th><th>Name</th><th>Infected</th><th>Specials</th><th>Deaths</th></tr></thead><tbody>${list.map(row).join('')}</tbody></table></div>`;
-  if (!vs) return `<div class="teams">${table('SURVIVORS', players.filter(p => p.team === 0), null, winner && winner.type === 'team', '#e8d9b0')}</div>`;
-  const sq = (k) => players.filter(p => (p.sq ?? p.team) === k && !p.bot);
-  return `<div class="teams two">${[0, 1].map(k => table('SQUAD ' + 'AB'[k], sq(k), teamScore[k], winner && winner.type === 'team' && winner.id === k, k ? '#ff7a5a' : '#7fe0ff')).join('')}</div>`;
+/** Campaign and Versus: where the team is, what it has to do, and every player. info: boardInfo() in outbreak.js (missing on the end screen). */
+function outbreakBoard({ players, mode, myId, teamScore, winner, info }) {
+  const vs = mode === 'versus', life = (info && info.life) || {}, pct = info ? Math.round(info.progress) : 0, places = !vs && Object.values(life).some(l => l.where);
+  const icons = (it) => { if (!info || !it) return ''; const th = (it.match(/[pmb]$/) || [''])[0]; return `<span class="bi">${it.includes('k') ? info.icons.kit : ''}${it.includes('p') && !(th === 'p' && it.indexOf('p') === it.length - 1) ? info.icons.pills : ''}${th ? info.icons[th] || '' : ''}</span>`; };
+  const row = (p, i) => { const l = life[p.id]; return `<tr class="${p.id === myId ? 'me' : ''}${p.alive === false ? ' dead' : ''}"><td class="rank">${i + 1}</td><td class="who">${esc(p.name)}${p.bot ? ' <em>BOT</em>' : ''}${l && l.role ? ` <small>${esc(l.role.toUpperCase())}</small>` : ''}${l ? icons(l.it) : ''}</td>${places ? `<td class="at">${esc((l && l.where) || '')}</td>` : ''}${info ? `<td class="${l && l.bad ? 'bad' : ''}">${l ? l.text : ''}</td>` : ''}<td>${p.ck ?? 0}</td><td>${p.sk ?? 0}</td><td>${p.d ?? 0}</td></tr>`; };
+  const table = (title, list, score, won, css, note = '') => `<div class="teamtbl ${won ? 'won' : ''}" style="--tc:${css}"><div class="teamhead"><span>${title}${note ? ` <em>${note}</em>` : ''}</span>${score != null ? `<strong>${score}</strong>` : ''}${won ? '<em>WINNER</em>' : ''}</div>
+    <table class="board"><thead><tr><th></th><th>Name</th>${places ? '<th>Where</th>' : ''}${info ? '<th>Health</th>' : ''}<th>Infected</th><th>Specials</th><th>Deaths</th></tr></thead><tbody>${[...list].sort((a, b) => (b.sk || 0) * 5 + (b.ck || 0) - (a.sk || 0) * 5 - (a.ck || 0) || a.id - b.id).map(row).join('') || `<tr><td></td><td class="who" colspan="${info ? 5 : 4}"><small>Nobody yet</small></td></tr>`}</tbody></table></div>`;
+  const head = !info ? '' : `<div class="obhead"><div class="obfacts"><div><small>Map</small><b>${esc(info.map)}</b></div>${vs ? `<div><small>Half</small><b>${info.half} / 2</b></div><div><small>Surviving</small><b>Squad ${'AB'[info.surviving] || 'A'}</b></div>` : `<div><small>Difficulty</small><b class="d-${esc(info.difficulty)}">${esc(info.difficulty)}</b></div>`}<div><small>Progress</small><b>${pct}%</b></div></div>
+    <div class="obprog"><i style="width:${pct}%"></i><s style="left:${pct}%"></s></div><p>${esc(info.objective)}</p></div>`;
+  if (!vs) return `${head}<div class="teams one">${table('SURVIVORS', players.filter(p => p.team === 0), null, winner && winner.type === 'team', '#e8d9b0')}</div>`;
+  const sq = (k) => players.filter(p => (p.sq ?? p.team) === k), score = info ? info.score : teamScore;
+  return `${head}<div class="teams two">${[0, 1].map(k => table('SQUAD ' + 'AB'[k], sq(k), score[k], winner && winner.type === 'team' && winner.id === k, k ? '#ff7a5a' : '#7fe0ff', info ? (info.surviving === k ? 'SURVIVORS' : 'INFECTED') : '')).join('')}</div>`;
 }

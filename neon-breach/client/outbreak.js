@@ -662,22 +662,18 @@ function buildDom() {
   if (dom) return;
   const root = $('hud-root'); if (!root) return;
   dom = document.createElement('div'); dom.id = 'ob-hud';
-  dom.innerHTML = `<div id="ob-top"><div id="ob-chap"></div><div id="ob-prog"><i></i></div><div id="ob-vs"></div><div id="ob-note"></div></div>
-    <div id="ob-team"></div><div id="ob-items"></div><div id="ob-state"></div><div id="ob-read"></div>`;
+  dom.innerHTML = `<div id="ob-team"></div><div id="ob-state"></div><div id="ob-read"></div>`;
   root.appendChild(dom);
+  const it = document.createElement('div'); it.id = 'ob-items'; $('h-vitals').insertBefore(it, $('h-ping'));                  // what you carry, right under your health
 }
-const prev = {};
-const setH = (id, html) => { if (prev[id] !== html) { prev[id] = html; $(id).innerHTML = html; } };
-export function updateHUD(t) {
-  buildDom(); if (!dom) return;
-  const on = active(); dom.classList.toggle('hidden', !on); if (!on) return;
-  const s = S(), st = OB.st || {}, o = myO(), map = C.game.map, vs = C.game.mode === 'versus', cut = hudCut();
-  // top: chapter, progress, versus score, director note
-  setH('ob-chap', `${esc(map.name || '')} <span>${vs ? `VERSUS · HALF ${st.half || 1}` : (s.team === 0 ? 'CAMPAIGN · ' + ((C.game.match && C.game.match.difficulty) || 'normal').toUpperCase() : '')}</span>`);
-  const pr = clamp(st.pr || 0, 0, 100); $('ob-prog').firstChild.style.width = pr + '%';
-  if (vs) { const sq = st.sq || 0, myS = (me() && me().sq != null) ? me().sq : null; setH('ob-vs', `<b>SQUAD A ${st.vs ? st.vs[0] : 0}</b> · <b>SQUAD B ${st.vs ? st.vs[1] : 0}</b> <em>${sq === 0 ? 'A' : 'B'} SURVIVING</em>`); } else setH('ob-vs', '');
+/** The alarms on the ways this player can hear: [crescendo, state]. */
+function alarms() { const o = myO(), st = OB.st || {}; if (o.wy != null) OB.fromWay = o.wy; return (C.game.map.crescendos || []).map((c, i) => [c, (st.al || [])[i] || [0, 0, '', 0]]).filter(([c]) => c.way < 0 || c.way === (o.wy ?? -1) || c.way === OB.fromWay); }
+const ringingAlarm = () => alarms().find(([, a]) => a[0] === 1);
+/** What the team has to do right now, in one line. */
+function objective() {
+  const s = S(), st = OB.st || {}, o = myO(), map = C.game.map;
   let note = '';
-  if (o.wy != null) OB.fromWay = o.wy; const mine = (map.crescendos || []).map((c, i) => [c, (st.al || [])[i] || [0, 0, '', 0]]).filter(([c]) => c.way < 0 || c.way === (o.wy ?? -1) || c.way === OB.fromWay), ringing = mine.find(([, a]) => a[0] === 1), away = [...s.players.values()].filter(p => p.team === 0 && p.o && p.o.wy != null && p.o.st !== ST.DEAD);
+  const mine = alarms(), ringing = ringingAlarm(), away = [...s.players.values()].filter(p => p.team === 0 && p.o && p.o.wy != null && p.o.st !== ST.DEAD);
   if (ringing) note = ringing[1][1] < 0 ? 'ALARM · THROW THE OTHER SWITCH' : `ALARM · GATE OPENS IN ${ringing[1][1]}s`;
   else if (mine.some(([, a]) => a[3])) note = 'SIREN · FIND THE SWITCH AND SHUT IT OFF';
   else if (st.fn === 1) note = 'FINALE · HOLD OUT';
@@ -686,9 +682,24 @@ export function updateHUD(t) {
   else if (s.team === 0 && o.wy != null && map.starts.length > 1) note = `${placeOf(o.wy)} · FIND THE OTHERS AT ${map.meetName}`;
   else if (!st.st) note = s.team === 0 ? 'LEAVE THE SAFE ROOM WHEN READY' : 'WAITING FOR THE SURVIVORS';
   else if (s.team === 0 && away.length) note = `WAIT AT ${map.meetName} · ${away.length} STILL ON THE WAY`;
-  else if (OB.bruteOn && [...OB.ents.values()].some(e => e.k === 'spider')) note = 'SPIDER!';
-  else if (OB.bruteOn && [...OB.ents.values()].some(e => e.k === 'brute')) note = 'BRUTE!';
-  setH('ob-note', note);
+  else if (OB.bruteOn && [...OB.ents.values()].some(e => e.k === 'spider')) note = 'SPIDER! KEEP MOVING';
+  else if (OB.bruteOn && [...OB.ents.values()].some(e => e.k === 'brute')) note = 'BRUTE! SHOOT IT TOGETHER';
+  return note || (s.team === 0 ? `REACH ${map.finale || map.last ? 'THE WAY OUT' : 'THE NEXT SAFE ROOM'}` : 'STOP THE SURVIVORS');
+}
+const HEALTH = { [ST.DOWN]: 'DOWN', [ST.PINNED]: 'PINNED', [ST.DEAD]: 'DEAD', [ST.CLOSET]: 'IN A CLOSET' };
+/** Everything the scoreboard (Tab) says about a campaign or Versus match besides the kill counts. */
+export function boardInfo() {
+  const s = S(), st = OB.st || {}, map = C.game.map, vs = C.game.mode === 'versus', cut = hudCut(), life = {};
+  for (const p of s.players.values()) { if (!p.o) continue; const o = p.o, hp = o.st === ST.DOWN ? o.dh : Math.round((p.id === C.game.myId ? s.hp : p.hp || 0) + (o.tp || 0)); life[p.id] = { text: p.team === 0 ? HEALTH[o.st] || (cut >= 3 && p.id !== C.game.myId ? 'ALIVE' : String(Math.max(0, hp))) : o.st === ST.GHOST ? 'CHOOSING A SPOT' : p.al ? 'HUNTING' : 'WAITING', bad: p.team === 0 && !!HEALTH[o.st], where: p.team === 0 && o.wy != null && map.starts && map.starts.length > 1 ? placeOf(o.wy) : '', it: p.team === 0 ? o.it || '' : '', role: p.team === 1 && p.o.cls ? p.o.cls : '' }; }
+  return { map: map.name || '', difficulty: vs ? '' : (C.game.match && C.game.match.difficulty) || 'normal', progress: clamp(st.pr || 0, 0, 100), objective: objective(), half: st.half || 1, surviving: st.sq || 0, score: st.vs || [0, 0], life, icons: ICON };
+}
+const prev = {};
+const setH = (id, html) => { if (prev[id] !== html) { prev[id] = html; $(id).innerHTML = html; } };
+export function updateHUD(t) {
+  buildDom(); if (!dom) return;
+  const on = active(); dom.classList.toggle('hidden', !on); $('ob-items').classList.toggle('hidden', !on); if (!on) return;
+  const s = S(), st = OB.st || {}, o = myO(), map = C.game.map, vs = C.game.mode === 'versus', cut = hudCut();
+  const ringing = ringingAlarm();
   // team panel: the others (your own health is in the corner). Expert has none at all
   const rows = cut >= 3 ? '' : [...s.players.values()].filter(p => p.team === 0 && p.o && p.id !== C.game.myId).sort((a, b) => a.id - b.id).map(p => {
     const o2 = p.o, hp = Math.max(0, p.hp), tmp = o2.tp || 0, down = o2.st === ST.DOWN, dead = o2.st === ST.DEAD, closet = o2.st === ST.CLOSET;

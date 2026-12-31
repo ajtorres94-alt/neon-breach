@@ -1,6 +1,6 @@
 """The fairground, the hospital and the roofs -> client/models/fair.bin + fair.json. Same vertices as scenes.py; front is +z, standing on y = 0."""
 import json, math, os, sys
-import numpy as np, bpy
+import numpy as np, bpy, bmesh
 from mathutils import Matrix, Vector
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import car, props
@@ -10,14 +10,15 @@ from bigprops import bar, BLK, STEEL
 from scenes import text, rot, grubby
 from infected import clear, co, setco, C, OUT, TMP
 from story import T, at, b, lump, W, DW
+from sculpt import sculpt, horse
 _lathe = lathe
 def lathe(name, prof, *a, **k):                                                    # bottom, out, up and in again, so the outside is the outside
     A = sum(p[0] * q[1] - q[0] * p[1] for p, q in zip(prof, prof[1:] + prof[:1])); return _lathe(name, prof if A > 0 else prof[::-1], *a, **k)
 I = Matrix(); RED, CREAM, TEAL, GOLD, NAVY = (.42, .05, .04), (.62, .56, .42), (.05, .24, .25), (.52, .34, .07), (.05, .07, .16); WARM = (1, .62, .22); GAL = (.36, .37, .38); WHITE = (.60, .61, .59)
-def tube(p, r=.03, c=STEEL, n=8, cls=TRIM): tubep('t', [tuple(q) for q in p], r, cls, c, n)
+def tube(p, r=.03, c=STEEL, n=10, cls=TRIM): tubep('t', [tuple(q) for q in p], r, cls, c, n)
 def ring(r, y, k=.03, c=STEEL, n=28, axis='Y', at_=(0, 0, 0)):
     P = [(math.cos(a / n * math.tau) * r, math.sin(a / n * math.tau) * r) for a in range(n + 1)]; x, _, z = at_; tube([(x + p, y, z + q) if axis == 'Y' else (x + p, y + q, z) for p, q in P], k, c, 6)
-def globe(x, y, z, r=.05, c=WARM, seg=8): lathe('g', [(0, y - r), (r * .8, y - r * .6), (r, y), (r * .8, y + r * .6), (0, y + r)], seg, LAMP, c); p = co(car.parts[-1]); p[:, 0] += x; p[:, 2] += z; setco(car.parts[-1], p)
+def globe(x, y, z, r=.05, c=WARM, seg=12): lathe('g', [(0, y - r), (r * .62, y - r * .78), (r * .95, y - r * .3), (r * .95, y + r * .3), (r * .62, y + r * .78), (0, y + r)], seg, LAMP, c); p = co(car.parts[-1]); p[:, 0] += x; p[:, 2] += z; setco(car.parts[-1], p)
 def moved(n0, M):
     A = np.array(M)
     for o in car.parts[n0:]: setco(o, co(o) @ A[:3, :3].T + A[:3, 3])
@@ -38,10 +39,10 @@ def stall():                                                                    
 def booth():                                                                       # ticket booth
     for s in (-1, 1): b(I, (.08, 2.5, 1.5), (s * .75, 1.25, 0), TEAL, .01)
     b(I, (1.5, 2.5, .08), (0, 1.25, -.75), TEAL, .01); b(I, (1.5, 1.05, .08), (0, .525, .75), TEAL, .01); b(I, (1.5, .42, .08), (0, 2.29, .75), TEAL, .01); b(I, (1.62, .05, .42), (0, 1.07, .8), W, .01, 2); obj('gl', car.box((1.4, 1.0, .015), (0, 1.58, .74)), GLASS, (.02, .03, .03), False); [b(I, (.05, 1.0, .06), (x, 1.58, .75), CREAM, .006) for x in (-.72, 0, .72)]
-    lathe('rf', [(0, 3.35), (.12, 3.25), (.5, 2.95), (1.18, 2.55), (1.2, 2.48), (0, 2.48)], 8, TRIM, RED); lathe('fl', [(0, 3.32), (.05, 3.36), (.09, 3.44), (.05, 3.53), (0, 3.56)], 12, TRIM, GOLD); b(I, (1.3, .32, .05), (0, 2.31, .82), CREAM, .02, 2); text('TICKETS', .21, (0, 2.31, .85), I, RED, depth=.006); [b(I, (.5, .26, .02), (-.36 + .72 * k, .62, .80), CREAM, .006) for k in (0, 1)]; text('CASH ONLY', .07, (-.36, .62, .815), I, BLK, depth=.002); text('NO REFUNDS', .065, (.36, .62, .815), I, BLK, depth=.002); [globe(math.cos(a) * 1.12, 2.50, math.sin(a) * 1.12, .04) for a in np.arange(12) / 12 * math.tau]; return 'vinyl'
+    lathe('rf', [(0, 3.35), (.12, 3.25), (.5, 2.95), (1.18, 2.55), (1.2, 2.48), (0, 2.48)], 40, TRIM, RED); lathe('fl', [(0, 3.32), (.05, 3.36), (.09, 3.44), (.05, 3.53), (0, 3.56)], 12, TRIM, GOLD); b(I, (1.3, .32, .05), (0, 2.31, .82), CREAM, .02, 2); text('TICKETS', .21, (0, 2.31, .85), I, RED, depth=.006); [b(I, (.5, .26, .02), (-.36 + .72 * k, .62, .80), CREAM, .006) for k in (0, 1)]; text('CASH ONLY', .07, (-.36, .62, .815), I, BLK, depth=.002); text('NO REFUNDS', .065, (.36, .62, .815), I, BLK, depth=.002); [globe(math.cos(a) * 1.12, 2.50, math.sin(a) * 1.12, .04) for a in np.arange(12) / 12 * math.tau]; return 'vinyl'
 def arch():                                                                        # the park gate: spans 9 m
     for s in (-1, 1):
-        b(I, (.9, 5.2, .9), (s * 4.4, 2.6, 0), CREAM, .03, 2); [b(I, (.94, .5, .94), (s * 4.4, y, 0), RED, .02) for y in (.26, 1.6, 2.9, 4.2)]; lathe('tp', [(0, 6.5), (.1, 6.3), (.35, 5.8), (.72, 5.35), (.74, 5.2), (0, 5.2)], 8, TRIM, TEAL); p = co(car.parts[-1]); p[:, 0] += s * 4.4; setco(car.parts[-1], p); [globe(s * 4.4 + q * .46, 1 + .55 * k, .47, .045) for q in (-1, 1) for k in range(8)]
+        b(I, (.9, 5.2, .9), (s * 4.4, 2.6, 0), CREAM, .03, 2); [b(I, (.94, .5, .94), (s * 4.4, y, 0), RED, .02) for y in (.26, 1.6, 2.9, 4.2)]; lathe('tp', [(0, 6.5), (.1, 6.3), (.35, 5.8), (.72, 5.35), (.74, 5.2), (0, 5.2)], 40, TRIM, TEAL); p = co(car.parts[-1]); p[:, 0] += s * 4.4; setco(car.parts[-1], p); [globe(s * 4.4 + q * .46, 1 + .55 * k, .47, .045) for q in (-1, 1) for k in range(8)]
     P = [(4.4 * math.cos(a), 4.6 + 1.5 * math.sin(a), 0) for a in np.linspace(0, math.pi, 15)]
     for p, q in zip(P, P[1:]): d = Vector(q) - Vector(p); m = (Vector(p) + Vector(q)) / 2; b(I, (d.length + .06, 1.15, .22), tuple(m), RED, .02, 1, rot(math.atan2(d.y, d.x), 'Z'))
     for r, k in ((.62, 1), (-.62, -1)): [globe(x * (1 + .09 * k), y + r * .95, .16, .05) for x, y, _ in P[1:-1]]
@@ -49,19 +50,18 @@ def arch():                                                                     
         a = math.pi * (1 - (k + 1.6) / 14.2); 
         if t != ' ': text(t, .74, (4.4 * math.cos(a), 4.62 + 1.5 * math.sin(a), .125), rot((a - math.pi / 2) * .42, 'Z'), CREAM, depth=.02)
     return 'vinyl'
-def horse(M, c):
-    lump(M, (.24, .34, .86), (0, 1.25, 0), c, .015, 5, 2, 9); lump(M @ T(0, 1.48, .44) @ rot(-.75, 'X'), (.17, .55, .24), (0, .12, 0), c, .01, 5, 3, 7); lump(M @ T(0, 1.86, .66) @ rot(.55, 'X'), (.15, .19, .40), (0, 0, .02), c, .01, 6, 4, 7); lump(M @ T(0, 1.62, .36) @ rot(-.7, 'X'), (.06, .55, .12), (0, .12, -.10), GOLD, .02, 9, 5, 6); lump(M, (.30, .08, .34), (0, 1.44, -.02), RED, .008, 7, 6, 7)
-    for s, z, z2, z3 in ((-1, .32, .62, .50), (1, .30, .50, .72), (-1, -.34, -.52, -.74), (1, -.34, -.60, -.50)): tube([at(M, (s * .08, 1.12, z)), at(M, (s * .09, .86, z2)), at(M, (s * .09, .60, z3))], [.065, .045, .032], c, 8)
-    tube([at(M, (0, 1.34, -.42)), at(M, (0, 1.24, -.60)), at(M, (0, .88, -.66))], [.04, .06, .02], GOLD, 7); tube([at(M, (0, .35, .06)), at(M, (0, 3.3, .06))], .024, GOLD, 8)
+def horse_a(): horse(I, (.60, .61, .58), CREAM, (.42, .05, .04), pose=0); return 'vinyl'                  # five horses; shared/underpass.js stands them on the carousel
+def horse_b(): horse(I, (.050, .042, .040), (.025, .022, .022), TEAL, pose=1); return 'vinyl'
+def horse_c(): horse(I, (.30, .145, .065), (.07, .04, .025), NAVY, pose=2); return 'vinyl'
+def horse_d(): horse(I, (.33, .34, .35), (.60, .60, .58), (.30, .10, .24), pose=1); return 'vinyl'
+def horse_e(): horse(I, (.52, .36, .17), (.64, .58, .44), (.12, .26, .12), pose=0); return 'vinyl'
+def plank(z0, col, r=3.87, w=.285):                                                # a floor board cut to the round edge
+    zs = np.linspace(z0, z0 + w, 4); e = [math.sqrt(max(.0004, r * r - z * z)) for z in zs]; bm = bmesh.new(); V = [[bm.verts.new((s * x, y, z)) for s, x, z in [(-1, x, z) for x, z in zip(e, zs)] + [(1, x, z) for x, z in zip(e[::-1], zs[::-1])]] for y in (.345, .366)]; n = 8
+    bm.faces.new(V[1]); bm.faces.new(V[0][::-1]); [bm.faces.new((V[0][i], V[0][(i + 1) % n], V[1][(i + 1) % n], V[1][i])) for i in range(n)]; bmesh.ops.recalc_face_normals(bm, faces=bm.faces); obj('pl', bm, TRIM, col, False)
 def carousel():                                                                    # 8 m across; it stopped with everybody on it
-    [obj('bs', cyl(3.86, .02, (0, .34, 0), 'Y', 40), TRIM, DW), [b(I, (7.4 * math.sqrt(max(.02, 1 - (x / 3.75) ** 2)), .02, .27), (0, .355, x), tuple(c * (.85 + .3 * (k % 3) / 2) for c in W), .003) for k, x in enumerate(np.arange(-3.6, 3.7, .30))]]; lathe('rim', [(3.86, .35), (3.94, .30), (3.94, .12), (3.86, .07)], 40, TRIM, RED); [b(I, (.44, 3.0, .10), (math.sin(q) * 1.08, 1.9, math.cos(q) * 1.08), CREAM, .008, 1, rot(q, 'Y')) for q in np.arange(16) / 16 * math.tau]; [obj('mir', car.box((.34, 1.5, .02), (0, 0, 0)), GLASS, (.10, .11, .12), False) or setco(car.parts[-1], co(car.parts[-1]) @ np.array(rot(a, 'Y'))[:3, :3].T + C(math.sin(a) * 1.15, 1.9, math.cos(a) * 1.15)) for a in np.arange(8) / 8 * math.tau]
-    lathe('rf', [(0, 5.2), (.2, 5.0), (1.6, 4.3), (4.0, 3.55), (4.05, 3.45), (4.0, 3.2), (3.9, 3.2), (3.9, 3.42), (0, 3.5)], 24, TRIM, RED)
+    [obj('bs', cyl(3.86, .02, (0, .34, 0), 'Y', 72), TRIM, DW), [plank(z, tuple(c * (.85 + .3 * (k % 3) / 2) for c in W)) for k, z in enumerate(np.arange(-3.84, 3.70, .295))]]; lathe('rim', [(3.86, .35), (3.94, .30), (3.94, .12), (3.86, .07)], 72, TRIM, RED); [b(I, (.44, 3.0, .10), (math.sin(q) * 1.08, 1.9, math.cos(q) * 1.08), CREAM, .008, 1, rot(q, 'Y')) for q in np.arange(16) / 16 * math.tau]; [obj('mir', car.box((.34, 1.5, .02), (0, 0, 0)), GLASS, (.10, .11, .12), False) or setco(car.parts[-1], co(car.parts[-1]) @ np.array(rot(a, 'Y'))[:3, :3].T + C(math.sin(a) * 1.15, 1.9, math.cos(a) * 1.15)) for a in np.arange(8) / 8 * math.tau]
+    lathe('rf', [(0, 5.2), (.2, 5.0), (1.6, 4.3), (4.0, 3.55), (4.05, 3.45), (4.0, 3.2), (3.9, 3.2), (3.9, 3.42), (0, 3.5)], 60, TRIM, RED)
     for k in range(12): a = k / 12 * math.tau; tube([(math.cos(a) * 1.5, 4.36, math.sin(a) * 1.5), (math.cos(a) * 4.02, 3.58, math.sin(a) * 4.02)], .06, CREAM, 5); lump(T(math.cos(a) * 4.0, 3.32, math.sin(a) * 4.0, -a + math.pi / 2), (.7, .36, .06), (0, 0, 0), GOLD if k % 2 else TEAL, .01, 5, k, 6); globe(math.cos(a + .13) * 4.05, 3.18, math.sin(a + .13) * 4.05, .05)
-    cs = [WHITE, (.10, .09, .08), (.40, .24, .12), (.45, .42, .36)]
-    for k in range(9):
-        a = k / 9 * math.tau; r = 3.05
-        if k != 4: horse(T(math.cos(a) * r, .2 * math.sin(k * 2.1), math.sin(a) * r, -a), cs[k % 4])
-    for k in range(5): a = (k + .4) / 5 * math.tau; horse(T(math.cos(a) * 1.9, .2 * math.cos(k * 2.6), math.sin(a) * 1.9, -a), cs[(k + 1) % 4])
     lathe('fin', [(0, 5.15), (.1, 5.25), (.16, 5.42), (.08, 5.6), (0, 5.75)], 12, TRIM, GOLD); return 'vinyl'
 def ferris():                                                                      # the big wheel, dark but for a few lamps: 17 m
     H, r = 9.2, 7.6
@@ -150,7 +150,7 @@ def scaffold():                                                                 
     [tube([(-1.5, y, z), (1.5, y, z)], .02, GAL, 6) for y in (.4, 1.95, 3.85) for z in (-.6, .6)]; [tube([(-1.5, .4, z), (1.5, 1.95, z)], .018, GAL, 6) for z in (-.6, .6)]; [tube([(1.5, 1.95, z), (-1.5, 3.85, z)], .018, GAL, 6) for z in (-.6, .6)]; [b(I, (3.1, .05, .23), (0, y + .05, -.46 + .235 * k), W, .006) for y in (1.95, 3.85) for k in range(5) if (k, y) != (3, 3.85)]; [tube([(-1.5, y, .6), (1.5, y, .6)], .016, GAL, 6) for y in (2.45, 2.9)]; return 'vinyl'
 def pad():                                                                            # helipad: a painted deck with an H on it, 11 m across, 6 cm high
     [b(I, (.66, .012, .30), (math.cos(a) * 4.86, .056, math.sin(a) * 4.86), (.62, .58, .20), .002, 1, rot(-a + math.pi / 2, 'Y')) for a in np.arange(48) / 48 * math.tau]; [b(I, (.55, .012, 3.4), (s * 1.05, .056, 0), WHITE, .002) for s in (-1, 1)]; b(I, (1.6, .012, .55), (0, .056, 0), WHITE, .002); [globe(math.cos(a) * 5.35, .09, math.sin(a) * 5.35, .07, (.2, 1, .35)) for a in np.arange(12) / 12 * math.tau]; return 'vinyl'
-ALL = (stall, booth, arch, carousel, ferris, bumper, boatride, striker, popcorn, truss, speakers, drums, hay, motelsign, vending, coaster, coastercar, acunit, tank, skylight, ivstand, wheelchair, hbed, scaffold, pad)
+ALL = (stall, booth, arch, carousel, horse_a, horse_b, horse_c, horse_d, horse_e, ferris, bumper, boatride, striker, popcorn, truss, speakers, drums, hay, motelsign, vending, coaster, coastercar, acunit, tank, skylight, ivstand, wheelchair, hbed, scaffold, pad)
 if __name__ == '__main__':
     os.makedirs(TMP, exist_ok=True); only = sys.argv[1:]; J = f'{OUT}/fair.json'; B = f'{OUT}/fair.bin'; old = {}
     if only and os.path.exists(J): d = json.load(open(J)); raw = open(B, 'rb').read(); old = {k: (raw[v[0] * 20:(v[0] + v[1]) * 20], v[2]) for k, v in d.items()}

@@ -6,7 +6,7 @@ import * as G from './geom.js';
 import { createGore } from './gore.js';
 import { createImpacts } from './impacts.js';
 import { drawAir } from './air.js';
-import { drawGunHands, bendWrist } from './hands.js';
+import { drawGunHands, bendWrist, straighten } from './hands.js';
 import { preloadGuns, sleeveMesh, SLEEVE } from './gunmodels.js';
 import { drawSoldier } from './avatar.js';
 import { drawItem } from './items.js';
@@ -886,7 +886,7 @@ function drawViewmodel(t, cam) {
   const glove = op.glove || [0.2, 0.18, 0.15], gloveDk = glove.map(c => c * 0.55);
   const d1 = rl ? rl.h1 : [0, 0, 0], d2 = rl ? rl.h2 : [0, 0, 0];
   const { w1, w2, a1, a2 } = drawGunHands(R, gun, { M: gm, P, skin, glove, d1, d2, cock: gun.melee ? cock(tilt) : 0 });
-  const sleeve = (w, u, dx) => {                                    // a creased sleeve from just behind the wrist towards the elbow; it leaves the wrist the way the forearm does
+  const sleeve = (w, u, dx) => { dx = straighten(u, dx);                                    // a creased sleeve from just behind the wrist towards the elbow; it leaves the wrist the way the forearm does
     R.texture('gloveS'); const { p: s, d } = bendWrist(R, w, u, [w[0] + dx[0], w[1] + dx[1], w[2] + dx[2]], glove.map(c => c * 0.8)), k = SLEEVE / 2 - 0.022;
     const cr = Array.from(G.alignY(new Float32Array(9), d[0], d[1], d[2])); R.texture('fabric', 1); R.drawBaked(sleeveMesh(R, op.suit), s[0] + d[0] * k, s[1] + d[1] * k, s[2] + d[2] * k, cr, 0.04, 0, 1); R.texture('plain');
   };
@@ -1513,12 +1513,12 @@ function updateHUD(t) {
   setText('h-ping', `${pingMs} ms · ${fps} fps`);
   // scoreboard (hold)
   const showBoard = actionDown('score');
-  $('scoreboard').classList.toggle('hidden', !showBoard);
+  $('scoreboard').classList.toggle('hidden', !showBoard); document.body.classList.toggle('board-open', showBoard);
   if (showBoard && t - S.boardAt > 0.25) {
     S.boardAt = t;
     const players = [...S.players.values()].map(p => ({ id: p.id, name: p.name || 'Operator', team: p.team || 0, bot: p.bot, op: p.op || 0, k: p.k || 0, d: p.d || 0, a: p.a || 0, cp: p.cp || 0, rt: p.rt || 0, sc: p.sc || 0, alive: p.al, ck: p.ck || 0, sk: p.sk || 0, sq: p.sq }));
-    $('scoreboard-body').innerHTML = boardHTML({ players, teamMode: tm, mode: game.mode, myId: game.myId, teamScore: S.teamScore });
-    $('sb-title').textContent = `${m.name} · ${(game.map && game.map.name || game.mapId).toUpperCase()}`;
+    $('scoreboard-body').innerHTML = boardHTML({ players, teamMode: tm, mode: game.mode, myId: game.myId, teamScore: S.teamScore, info: OB.active() ? OB.boardInfo() : null });
+    $('sb-title').textContent = OB.active() ? m.name : `${m.name} · ${(game.map && game.map.name || game.mapId).toUpperCase()}`;
   }
 }
 

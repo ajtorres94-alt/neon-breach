@@ -252,32 +252,45 @@ export function buildMapMesh(map, probe = null) {
   const strip = (mat, cx, cy, cz, sx, sy, sz, tint = [1, 1, 1], R = null, uv = 0.3) => put(mat, U.cube, [cx, cy, cz], R, [sx, sy, sz], tint, uv);
   const rotZ = (ang) => G.rotYXZ(new Float32Array(9), 0, 0, ang), rotY = (ang) => G.rotYXZ(new Float32Array(9), ang, 0, 0);
   let bagMesh = null;
-  /** Sandbag wall: a brick-bonded stack of squashed bags on every outer face (a core fills the inside). */
-  function sandbags(b, bi) {
-    const w = b.x1 - b.x0, d = b.z1 - b.z0, h = b.y1 - b.y0, cx = (b.x0 + b.x1) / 2, cz = (b.z0 + b.z1) / 2;
-    put('sand', rbox((w - 0.16) / 2, h / 2 - 0.02, (d - 0.16) / 2, 0.06, 1e9), [cx, b.y0 + h / 2 - 0.02, cz], null, [1, 1, 1], [0.62, 0.55, 0.42], 1);
-    bagMesh ||= G.genSphere(8, 4);
-    const bl = 0.58, bh = 0.2, bt = 0.34, rows = Math.max(1, Math.round(h / (bh * 0.88))), pitch = h / rows;
-    const alongX = w >= d, L = alongX ? w : d, T = alongX ? d : w, nL = Math.max(1, Math.round(L / bl)), segL = L / nL, nT = Math.max(1, Math.round(T / bt));
-    for (let r = 0; r < rows; r++) {
-      const y = b.y0 + pitch * (r + 0.5), stag = r % 2;
-      for (let side = 0; side < 2; side++) {
-        const sg = side ? 1 : -1;
-        for (let i = 0; i < nL; i++) {
-          const u = -L / 2 + segL * (i + 0.5) + (stag ? segL * 0.25 : -segL * 0.25) * (i === 0 || i === nL - 1 ? 0 : 1);
-          const jit = hash(bi * 13 + r, i * 7 + side), t = sg * (T / 2 - bt * 0.5 + 0.02);
-          const p = alongX ? [cx + u, y, cz + t] : [cx + t, y, cz + u], yaw = (jit - 0.5) * 0.18 + (alongX ? 0 : Math.PI / 2), sc = 0.92 + jit * 0.16, tone = 0.88 + hash(i + r * 3, bi) * 0.2;
-          put('sand', bagMesh, p, rotY(yaw), [segL * 0.54 * sc, pitch * 0.62, bt * 0.56 * sc], [tone, tone * 0.97, tone * 0.9], 1.6);
-        }
-      }
-      for (let side = 0; side < 2; side++) {
-        const sg = side ? 1 : -1;
-        for (let i = 0; i < nT; i++) {
-          const v = -T / 2 + (T / nT) * (i + 0.5), jit = hash(bi * 5 + r, i + side * 9), e = sg * (L / 2 - bt * 0.5 + 0.02), p = alongX ? [cx + e, y, cz + v] : [cx + v, y, cz + e];
-          put('sand', bagMesh, p, rotY((jit - 0.5) * 0.18 + (alongX ? Math.PI / 2 : 0)), [(T / nT) * 0.56, pitch * 0.62, bt * 0.56], [0.9, 0.87, 0.8], 1.6);
-        }
-      }
+  /** One filled bag, 1 long (x), 1 high, 1 deep: flat where it is lain on, pinched at both ends where it is sewn and tied. */
+  function bagShape() {
+    const V = G.genSphere(8, 10), S = G.STRIDE, sum = new Map(), key = (i) => V[i].toFixed(3) + V[i + 1].toFixed(3) + V[i + 2].toFixed(3);
+    for (let i = 0; i < V.length; i += S) {
+      const u = V[i + 1], r = Math.hypot(V[i], V[i + 2]) || 1, a = Math.atan2(V[i] / r, V[i + 2] / r), end = Math.pow(Math.max(0, 1 - Math.pow(Math.abs(u), 5)), 0.42), c = Math.cos(a), s = Math.sin(a), sq = Math.pow(Math.abs(c) ** 3 + Math.abs(s) ** 3, -1 / 3), fold = 1 + 0.04 * Math.sin(u * 9 + c * 3);
+      V[i] = u * 0.5; V[i + 1] = c * sq * 0.5 * end * fold - (1 - end) * 0.08; V[i + 2] = s * sq * 0.5 * (0.25 + 0.75 * end) * (r > 1e-3 && end > 0 ? 1 : 0) * fold;
     }
+    for (let i = 0; i < V.length; i += S * 3) { const p = [0, 1, 2].map(k => [V[i + k * S], V[i + k * S + 1], V[i + k * S + 2]]), e = [0, 1, 2].map(k => p[1][k] - p[0][k]), f = [0, 1, 2].map(k => p[2][k] - p[0][k]), n = [e[1] * f[2] - e[2] * f[1], e[2] * f[0] - e[0] * f[2], e[0] * f[1] - e[1] * f[0]]; for (let k = 0; k < 3; k++) { const q = key(i + k * S), o = sum.get(q) || [0, 0, 0]; sum.set(q, o.map((v, j) => v + n[j])); } }
+    for (let i = 0; i < V.length; i += S) { const n = sum.get(key(i)), l = Math.hypot(...n) || 1; for (let k = 0; k < 3; k++) V[i + 3 + k] = n[k] / l; } return V;
+  }
+  const FOOT = 0.2;                                                                    // how high one laid bag is
+  /**
+   * A sandbag wall, one of four that people really build: 0 a neat one that has sagged, its ends stepped and a few bags gone; 1 laid crosswise and lengthwise in turn, the bag ends sticking out;
+   * 2 half fallen: it slopes down to one end and what slid off lies at its foot; 3 thrown together in a hurry: thick below, loose above with gaps to shoot through.
+   * No two bags lie the same way. What you see never stands more than a bag or two lower than what stops you.
+   */
+  function sandbags(b, bi) {
+    const w = b.x1 - b.x0, d = b.z1 - b.z0, h = b.y1 - b.y0, cx = (b.x0 + b.x1) / 2, cz = (b.z0 + b.z1) / 2, alongX = w >= d, L = alongX ? w : d, T = alongX ? d : w, id = Math.round(cx * 7 + cz * 13), rnd = (a, c) => hash(id + a * 17, c * 31 + 5), kind = Math.floor(rnd(1, 2) * 4) & 3, flip = rnd(3, 4) < 0.5 ? -1 : 1;
+    const rows = Math.max(1, Math.round(h / FOOT)), pitch = h / rows, yaw0 = alongX ? 0 : Math.PI / 2, at = (u, v) => alongX ? [cx + u, cz + v] : [cx + v, cz + u];
+    bagMesh ||= bagShape();
+    let n = 0; const bag = (u, y, v, len, thick, deep, turn = 0, tip = 0, lean = 0) => { const j = rnd(n, 7), g = rnd(n, 11), k = rnd(n++, 13), tone = 0.74 + j * 0.30, wet = 1 - 0.22 * Math.max(0, 1 - (y - b.y0) / 0.35), [x, z] = at(u + (j - 0.5) * 0.05, v + (g - 0.5) * 0.045); put('sand', bagMesh, [x, y, z], G.rotYXZ(new Float32Array(9), yaw0 + turn + (g - 0.5) * 0.26, lean + (k - 0.5) * 0.10, tip + (j - 0.5) * 0.11), [len * (0.98 + 0.12 * k), thick * (1.10 + 0.16 * j), deep * (0.96 + 0.10 * g)], [tone * wet, tone * wet * (0.95 + 0.03 * k), tone * wet * (0.84 + 0.08 * g)], 1.6); };
+    // how many courses stand at u, for each way of building it
+    const top = (u) => { const e = L / 2 - Math.abs(u); if (kind === 0) return rows - (e < 0.30 && rows > 2 ? 1 : 0); if (kind === 2) { const s = (u * flip + L / 2) / L; return Math.max(rows - 2, 1, Math.ceil(rows - Math.max(0, s - 0.45) * 4.2)); } return rows; };
+    const core = Math.max(0.1, pitch * (rows - (kind === 2 ? 2.4 : kind === 3 ? 1.8 : 1.3))); if (T > 0.62) put('sand', rbox(Math.max(0.05, (w - 0.42) / 2), core / 2, Math.max(0.05, (d - 0.42) / 2), 0.05, 1e9), [cx, b.y0 + core / 2, cz], null, [1, 1, 1], [0.40, 0.35, 0.27], 1);
+    for (let r = 0; r < rows; r++) {
+      const y = b.y0 + pitch * (r + 0.47), cross = kind === 1 ? r % 2 === 1 : kind === 3 && r === rows - 2, len = cross ? 0.36 : 0.60, cnt = Math.max(1, Math.round((L - (kind === 0 ? 0.05 * r : 0)) / len)), seg = L / cnt, bond = cross ? 0 : (r % 2 ? 0.25 : -0.25) * seg, last = r === rows - 1, loose = kind === 3 && r >= rows - 2;
+      for (let i = 0; i < cnt; i++) {
+        const u0 = -L / 2 + seg * (i + 0.5), u = u0 + (i === 0 || i === cnt - 1 ? 0 : bond), miss = rnd(r * 9 + 40, i + 3); if (r >= top(u)) continue;
+        if (last && (kind === 0 && miss < 0.16 || kind === 1 && miss < 0.12 || loose && i % 3 === 1)) continue;
+        const slope = kind === 2 && r >= top(u + flip * seg) - 0.01 ? -flip * 0.16 : 0;
+        if (cross) { const deep = Math.min(0.62, T * 0.56); for (const s of T > 0.95 ? [-1, 1] : [-1, 1]) bag(u, y, s * (T / 2 - deep / 2 + 0.05), deep, pitch, seg * 0.98, Math.PI / 2, 0, 0); }
+        else if (loose && last) bag(u, y - 0.01, (miss - 0.5) * T * 0.3, seg, pitch, Math.min(0.40, T * 0.62), (miss - 0.5) * 0.9, (miss - 0.4) * 0.22);
+        else for (const s of [-1, 1]) bag(u + (s > 0 ? seg * 0.08 : 0), y, s * (T / 2 - 0.17), seg * 1.02, pitch, 0.37, 0, slope, s * 0.05);
+      }
+      if (T > 0.9 && !cross) for (const e of [-1, 1]) { const m = Math.max(1, Math.round((T - 0.62) / 0.4)); if (r < top(e * (L / 2 - 0.1))) for (let i = 0; i < m; i++) bag(e * (L / 2 - 0.17), y, -(T - 0.62) / 2 + (T - 0.62) / m * (i + 0.5), (T - 0.60) / m + 0.06, pitch, 0.36, Math.PI / 2); }
+      if (T > 1.1 && (last || r >= rows - 2)) for (let i = 0; i < cnt; i++) { const u = -L / 2 + seg * (i + 0.5); if (r < top(u) && !(loose && last)) for (let q = 0, m = Math.round((T - 0.7) / 0.36); q < m; q++) bag(u, y, -(T - 0.7) / 2 + (T - 0.7) / m * (q + 0.5), seg, pitch, 0.38); }      // a thick one is closed on top
+    }
+    // what fell off: at the foot, half on its side
+    const fallen = kind === 2 ? 4 : kind === 3 ? 2 : kind === 0 ? 1 : 0; for (let i = 0; i < fallen; i++) { const s = rnd(i, 71) < 0.5 ? -1 : 1, u = kind === 2 ? flip * L * (0.10 + 0.36 * rnd(i, 73)) : L * (rnd(i, 73) - 0.5) * 0.8; bag(u, b.y0 + 0.085, s * (T / 2 + 0.22 + 0.16 * rnd(i, 79)), 0.58, 0.19, 0.36, (rnd(i, 83) - 0.5) * 2.4, 0, i % 2 ? 0 : s * 0.25); }
   }
   const WALLISH = new Set(['wall', 'concrete', 'brick', 'stone', 'marble']), CORR = new Set(['metal', 'rust', 'olive', 'blue', 'red']);
   const trimBoxes = () => boxes.forEach((b, bi) => {

@@ -69,7 +69,7 @@ Metres everywhere, y up, characters and vehicles face +z, gun muzzles point to -
 |---|---|---|---|---|---|
 | 42 | barrel | 0.66 x 0.96 x 0.66 | ground, centre | 5.1k | Done |
 | 43 | lamp | 1.28 x 5.06 x 0.34 | ground, centre | 1.4k | Done |
-| 44 | trashbag | 0.58 x 0.48 x 0.52 | ground, centre | 0.8k | Done |
+| 44 | trashbag | 0.58 x 0.48 x 0.52 | ground, centre | 2.0k | Done |
 | 45 | cone | 0.36 x 0.69 x 0.36 | ground, centre | 1.3k | Done |
 | 46 | tire | 0.66 x 0.19 x 0.66 | ground, centre | 1.6k | Done |
 | 47 | pallet | 1.11 x 0.14 x 1.02 | ground, centre | 1.0k | Done |
@@ -127,3 +127,4 @@ Metres everywhere, y up, characters and vehicles face +z, gun muzzles point to -
 | ext | 0.2 x 0.7 x 0.2 | back, on the wall | 1.1k | Done |
 | table | 3.2 x 0.9 x 0.9 | ground, centre | 0.7k | Done |
 | goods | 3.0 x 0.2 x 0.7 | ground, centre | 1.1k | Done |
+| horse_a to horse_e | 0.4 x 3.0 x 1.6 | under the platform, at the pole | 11.8k | Done |

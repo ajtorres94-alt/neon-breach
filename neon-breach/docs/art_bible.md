@@ -51,6 +51,9 @@ Set in `SURFACES` in `client/impacts.js`. Holes only go on real walls, floors an
 - Metres, y up. Pivot on the ground in the middle, except guns (trigger hand).
 - Close-up budgets: common infected 10-12k, specials 14-17k, survivors 19-27k, held guns about 24k, vehicles up to 26k, clutter under 3k. Characters and guns need three levels of detail.
 - Edges are bevelled and worn, never razor sharp. Dirt collects low and in creases, wear shows on corners and handles.
+- Nothing on a map may show its facets: soft things use `lump` (art/story.py), living shapes `sculpt` (art/sculpt.py), round things at least 12 sides, 40 when they are wider than a metre.
+- Sandbag walls come in four arrangements (`sandbags` in client/mapmesh.js); no two bags lie the same way.
+- Wrists bend 60 degrees at most (`HOLD` in client/hands.js, `elbowFor` in client/models.js, checked by test/wrists.js).
 - What exists and what is still wanted: `asset_checklist.md`.
 
 ## Buildings
