@@ -91,7 +91,7 @@ export function poseSpider(J, A, e, t, o = {}) {
 }
 
 // ---- the Brute goes like a gorilla: on the soles of its feet and the knuckles of both fists
-const APE = { cyc: 3.3, arm: 1.2, hands: [0, 0.11], feet: [0.5, 0.6], sf: 0.34 };
+const APE = { cyc: 3.3, arm: 1.0, hands: [0, 0.11], feet: [0.5, 0.6], sf: 0.34 };
 const apeS = (idx) => 0.96 + zh(idx) * 0.08;
 /** How many bounds this one has made, as a number that grows: it comes down on its fists at every whole one and on its feet half way between. */
 export const apeTurns = (e) => (e.walk || 0) / 1.3 / (APE.cyc * apeS(Math.floor((e.seed || 0.5) * 9973)));
@@ -120,7 +120,7 @@ export function poseApe(J, e, t) {
     reachLimb(J, R, T, S, LEG[i], hip, ['th' + sd, 'ca' + sd, 'ft' + sd], ank, add(add(fwd, right, s * 0.75), [0, 1, 0], 0.25), [0, 0, -1], ypr(yaw - s * 0.32, -F[2] * 0.75 * gr));
     const sh = add(T[CHE], app(R[CHE], sub(J['ua' + sd], J.chest)), S), a1 = len(sub(J['ua' + sd], J['la' + sd])) * S * APE.arm, a2 = len(sub(J['la' + sd], J['ha' + sd])) * S * APE.arm, A = a1 + a2, H = path(mix(i ? 0.5 : 0, APE.hands[i], run > 0.5 ? 1 : 0), 0.40);
     const want = (fw, y, out) => [sh[0] + fwd[0] * fw * A + right[0] * s * out * A, sh[1] + y * A, sh[2] + fwd[2] * fw * A + right[2] * s * out * A];
-    const ground = at(sh, 0.10 * S + H[0], 0.10 * S, 0.24 * S + H[1]), hit = want(0.72, -0.62, -0.12), high = wind ? want(0.12, 0.86, -0.10) : stun ? want(0.2, 0.1, 0.6) : want(0.30 - (i ? 0 : 0.08), 0.72, 0.10); hit[1] = Math.max(hit[1], floor + 0.3 * S);
+    const ground = at(sh, 0.10 * S + H[0], 0.10 * S, 0.33 * S + H[1]), hit = want(0.72, -0.62, -0.12), high = wind ? want(0.12, 0.86, -0.10) : stun ? want(0.2, 0.1, 0.6) : want(0.30 - (i ? 0 : 0.08), 0.72, 0.10); hit[1] = Math.max(hit[1], floor + 0.3 * S);
     const hand = ground.map((v, k) => mix(v, mix(high[k], hit[k], wind || stun ? 0 : slam), rear)), hint = mix(1, 0, rear) > 0.5 ? add(add(right.map(v => v * s * 0.9), fwd, -0.55), [0, 1, 0], 0.15) : add(add(right.map(v => v * s * 1.1), fwd, 0.35), [0, 1, 0], -0.5);
     const names = ['ua' + sd, 'la' + sd, 'ha' + sd], [ja, jb, jc] = names, q = ik(sh, hand, a1, a2, hint), d1 = sub(J[jb], J[ja]), d2 = sub(J[jc], J[jb]), r1 = frame(d1, [0, 0, 1]), r2 = frame(d2, [0, 0, 1]), fr = frame(sub(q.end, q.mid), q.bend), bend = -0.55 * gr + 0.1, c = Math.cos(bend), n = Math.sin(bend);
     const [b0, b1, b2] = ARM[i]; T[b0] = sh; T[b1] = q.mid; T[b2] = q.end; R[b0] = mulT(frame(sub(q.mid, sh), q.bend), r1); R[b1] = mulT(fr, r2); R[b2] = mulT(mul(fr, [1, 0, 0, 0, c, -n, 0, n, c]), r2); st2[b0] = [unit(d1), APE.arm - 1]; st2[b1] = [unit(d2), APE.arm - 1];

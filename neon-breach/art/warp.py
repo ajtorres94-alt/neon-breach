@@ -27,6 +27,27 @@ def joint(v, J, S, a, b, k, up, half):
     """Thicken one joint only: k times as thick round b, on the limb that comes down from a; `up` = how far above the joint it is thickest, `half` = how far it reaches along the limb."""
     p, c = J[a + S], J[b + S]; d = unit(c - p); r = v - c; al = r @ d; ax = c + al[:, None] * d; rad = np.linalg.norm(v - ax, axis=1); near = (v[:, 0] * np.sign(c[0]) > 0) * (1 - sst(.13, .19, rad)); w = np.exp(-(np.abs(al + up) / half) ** 2.6) * near
     return ax + (v - ax) * (1 + (k - 1) * w)[:, None]
+def limb(v, J, S, chain, prof, even=.4, grow=(0., 0.), end=1.):
+    """Give a whole limb one thickness curve from root to tip instead of thickening it piece by piece.
+    chain: its three joints and its three bones; prof: [(0 root .. 1 middle joint .. 2 end, radius in metres)...]; even: how much of the lumpiness between the muscles is ironed out (0-1);
+    grow: metres added to each of the two lengths; end: size of the hand or foot, scaled about the last joint. Membership comes from the skeleton's own weights, so it is as sure of a thick limb as of a thin one."""
+    from infected import bone_weights
+    (ja, jb, jc), bones = chain; a, b, c = J[ja + S], J[jb + S], J[jc + S]; W = bone_weights(len(v)); side = np.sign(b[0]); T = np.zeros(len(v)); F = v.copy(); D = np.full(len(v), 1e9)
+    for k, (p, q) in enumerate(((a, b), (b, c))):
+        d = q - p; t = ((v - p) @ d) / (d @ d); tc = np.clip(t, -9 if k == 0 else 0, 1 if k == 0 else 9); f = p + tc[:, None] * d; r = np.linalg.norm(v - f, axis=1); hit = r < D; T = np.where(hit, k + tc, T); F = np.where(hit[:, None], f, F); D = np.where(hit, r, D)
+    w = W[:, bones].sum(1) * (v[:, 0] * side > 0); known = W.sum(1) > .5; m = np.where(known, sst(.12, .80, w), (v[:, 0] * side > .02) * (D < .42) * sst(-.02, .10, T))
+    u1, u2 = unit(b - a), unit(c - b); shift = np.clip(T, 0, 1)[:, None] * u1 * grow[0] + np.clip(T - 1, 0, 1)[:, None] * u2 * grow[1]
+    bins = np.arange(-.2, 2.05, .05); on = known & (w > .9) & (T < 2.02); mean = np.array([np.nan if (q := on & (np.abs(T - x) < .07)).sum() < 6 else D[q].mean() for x in bins]); ok = ~np.isnan(mean); mean = np.interp(bins, bins[ok], mean[ok]); mean = np.convolve(np.pad(mean, 2, 'edge'), np.ones(5) / 5, 'valid')
+    want = np.interp(T, *zip(*prof)); k = want / np.interp(T, bins, mean); rad = D * k; rad = rad + (want - rad) * even; body = F + shift + (v - F) * (rad / np.maximum(D, 1e-6))[:, None]
+    tip = c + u1 * grow[0] + u2 * grow[1] + (v - c) * end; e = sst(1.90, 2.12, T)[:, None]; return v + (body * (1 - e) + tip * e - v) * m[:, None]
+ARM_, LEG_ = {'L': (('ua', 'la', 'ha'), [5, 6, 7]), 'R': (('ua', 'la', 'ha'), [8, 9, 10])}, {'L': (('th', 'ca', 'ft'), [11, 12, 13]), 'R': (('th', 'ca', 'ft'), [14, 15, 16])}
+def skull(v, J):
+    """How surely each point belongs to the head: 1 the head with its jaw, eyes and teeth, in between on the neck, 0 the body."""
+    from infected import bone_weights
+    W = bone_weights(len(v)); known = W.sum(1) > .5; return np.where(known, np.clip(W[:, 4] + .45 * W[:, 3], 0, 1), sst(J['neck'][1] + .02, J['neck'][1] + .09, v[:, 1]) * (np.abs(v[:, 0]) < .26))
+def squat(v, J, k):
+    """Shorter legs under the same body."""
+    y = J['pelvis'][1]; o = v.copy(); o[:, 1] = np.where(v[:, 1] < y, v[:, 1] * k, v[:, 1] - y * (1 - k)); return o
 def neck(v, J, dy, fwd=0., thin=1.):
     m = sst(J['neck'][1] - .04, J['head'][1] + .01, v[:, 1]) * (1 - sst(.15, .24, np.abs(v[:, 0]))); o = v + m[:, None] * V(0, dy, -fwd)
     if thin != 1: k = 1 + (thin - 1) * np.exp(-((v[:, 1] - (J['neck'][1] * .45 + J['head'][1] * .55)) / .045) ** 2) * (1 - sst(.10, .16, np.abs(v[:, 0]))); c = (J['neck'] + J['head']) / 2; o[:, 0] *= k; o[:, 2] = o[:, 2] + (v[:, 2] - c[2]) * (k - 1)

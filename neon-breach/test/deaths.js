@@ -34,7 +34,7 @@ console.log('Throwing');
 
 console.log('The Brute on its knuckles');
 { const m = await import('../client/models.js'), J = JSON.parse(fs.readFileSync(new URL('../client/models/models.json', import.meta.url))).brute.j, one = 1 / m.apeTurns({ walk: 1, seed: 0.5 }), N = 240, last = [null, null, null, null]; let slip = 0, reach = 0, air = 0, low = 9, top = 0;
-  for (let i = 0; i < N; i++) { const walk = i / N * one * 2, x = -walk / 1.3, p = m.poseApe(J, { k: 'brute', rx: 0, ry: 0, rz: x, ra: 0, st: 1, speed: 6.6, walk, seed: 0.5, rear: 0 }, 0), g = [p.T[7], p.T[10], p.T[13], p.T[16]], floor = [0.24, 0.24, 0.13, 0.13]; let down = 0;
+  for (let i = 0; i < N; i++) { const walk = i / N * one * 2, x = -walk / 1.3, p = m.poseApe(J, { k: 'brute', rx: 0, ry: 0, rz: x, ra: 0, st: 1, speed: 6.6, walk, seed: 0.5, rear: 0 }, 0), g = [p.T[7], p.T[10], p.T[13], p.T[16]], floor = [0.33, 0.33, 0.13, 0.13]; let down = 0;
     g.forEach((q, k) => { const on = q[1] < floor[k] + 0.03; if (on) down++; if (on && last[k]) slip = Math.max(slip, Math.hypot(q[0] - last[k][0], q[2] - last[k][2])); last[k] = on ? q : null; low = Math.min(low, q[1]); }); if (!down) air++; top = Math.max(top, p.head[1]); }
   ok(low > 0.05, 'nothing goes through the ground'); ok(slip < 0.05, `a planted fist or foot stays put (moves ${(slip * 100).toFixed(1)} cm between frames)`); ok(top < INF.brute.low + 0.25, `it runs low (head at ${top.toFixed(2)} m)`);
   const up = m.poseApe(J, { k: 'brute', rx: 0, ry: 0, rz: 0, ra: 0, st: 2, speed: 0, walk: 0, seed: 0.5, rear: 1 }, 0); ok(up.head[1] > 2.4 && up.hands.every(h => h[1] > 2.4), 'and rears up to hit'); }

@@ -91,7 +91,7 @@ def spots(f):
     return go
 CHEEK = lambda m, V, hs, s=1: (m(.040 * s, .004, .006), V(.030, .032, .045) * hs, 'jaw')
 OPEN = {
-    'brute': spots(lambda at, V, ch, pv, m, top, hs: [(ch + V(.21, -.15, -.17), V(.17, .21, .24), 'ribs'), (at('uaL', 'laL', .30, (-.07, .05, -.08)), V(.12, .17, .13), 'meat'), (at('laR', 'haR', .35, (.03, 0, -.07)), V(.085, .15, .10), 'bone'), (ch + V(-.18, .02, .24), V(.20, .26, .20), 'meat'),
+    'brute': spots(lambda at, V, ch, pv, m, top, hs: [(ch + V(.21, -.15, -.17), V(.17, .21, .24), 'ribs'), (at('uaL', 'laL', .30, (-.10, .13, -.20)), V(.13, .18, .15), 'meat'), (at('laR', 'haR', .35, (.06, 0, -.21)), V(.10, .17, .12), 'bone'), (ch + V(-.18, .02, .40), V(.20, .26, .20), 'meat'),
         (at('caL', 'ftL', .42, (0, 0, -.09)), V(.075, .16, .10), 'bone'), (pv + V(-.17, .16, -.17), V(.13, .11, .15), 'gut'), (m(.050, .004, .012), V(.034, .034, .05) * hs, 'jaw')]),
     # the Lurker has starved: ribs on both sides, a flayed back with the spine in it, scalp torn off the skull, a shoulder and a shin to the bone
     'lurker': spots(lambda at, V, ch, pv, m, top, hs: [(ch + V(.105, -.10, -.07), V(.085, .125, .12), 'ribs'), (ch + V(-.115, -.15, -.05), V(.070, .085, .11), 'ribs'), (ch + V(0, -.05, .13), V(.060, .24, .09), 'bone'), (at('uaR', 'laR', .10, (.02, .02, -.02)), V(.065, .075, .07), 'meat'),
@@ -150,11 +150,16 @@ def w_weeper(v, J, joints):          # fingers as long as her forearms
     J = joints(v)
     for q in 'LR': v = Wp.arm(v, J, q, .78, .72, 1.12, 1.95)
     return Wp.neck(v, joints(v), .06, .05, .78)
-def w_brute(v, J, joints):           # a hill of shoulder with a small head sunk in it, and fists like kerbstones
-    for q in 'LR': v = Wp.arm(v, J, q, 1.18, 1.34, 1.50); v = Wp.swell(v, J, J['ua' + q] + [0, .07, .02], (.22, .18, .22), .13, arms=True)
-    v = Wp.swell(v, J, J['chest'] + [0, .20, .22], (.34, .24, .24), .20); J = joints(v)
-    for q in 'LR': v = Wp.joint(v, J, q, 'la', 'ha', 1.17, .05, .125); v = Wp.joint(v, J, q, 'ca', 'ft', 1.42, .055, .12)                       # wrists and ankles to carry it: it runs on them
-    return Wp.head(v, joints(v), .84)
+def w_brute(v, J, joints):           # built like a silverback: everything hangs off the shoulders. Arms like tree trunks all the way down to the fists, a hump of back higher than the head, short bowed legs
+    v = v0 = Wp.squat(v, J, .84); J = joints(v); n = J['neck']
+    v = Wp.swell(v, J, J['chest'] + [0, .30, .20], (.62, .34, .34), .24, (.8, .9, 1.1)); v = Wp.swell(v, J, J['chest'] + [0, .22, -.12], (.42, .26, .24), .10, (.7, .5, 1.))                               # back and chest
+    for s in (-1, 1): v = Wp.swell(v, J, np.array([s * .36, n[1] - .10, n[2] + .06]), (.30, .22, .28), .15, (.5, 1.2, .8), arms=True)                                                                      # the ridge from neck to shoulder
+    h = Wp.skull(v0, J); v = v0 + (v - v0) * (1 - h)[:, None]; c = J['head']; v = v + (np.array([0, -.09, -.27]) + (v - c) * -.06) * h[:, None]                         # but the head keeps its own shape, and hangs forward and low between the shoulders
+    J = joints(v)
+    for q in 'LR': v = Wp.limb(v, J, q, Wp.ARM_[q], [(-.2, .30), (0, .300), (.25, .292), (.5, .265), (.8, .236), (1, .230), (1.2, .240), (1.45, .232), (1.7, .205), (1.9, .180), (2, .175)], .45, (.10, .16), 1.32)
+    J = joints(v)
+    for q in 'LR': v = Wp.limb(v, J, q, Wp.LEG_[q], [(-.2, .30), (0, .30), (.3, .285), (.7, .235), (1, .205), (1.3, .205), (1.6, .175), (1.85, .150), (2, .150)], .35, (0, 0), 1.12)
+    return v
 def w_spider(v, J, joints):          # arms like legs, a waist like a wasp's, everything behind it blown up into an abdomen
     for q in 'LR': v = Wp.longer(v, J, q, .16, .24)
     J = joints(v)
