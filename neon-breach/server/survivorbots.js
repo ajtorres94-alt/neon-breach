@@ -3,7 +3,7 @@
 import { wayCosts } from './fields.js';
 import { P, hitBox, stepBody, raycast, dirFromAngles, norm3 } from '../shared/physics.js';
 import { nearestNode, findPath } from '../shared/nav.js';
-import { SURV, INF } from '../shared/outbreak.js';
+import { SURV, INF, THROW } from '../shared/outbreak.js';
 import { WEAPONS, isSide, slotOf } from '../shared/weapons.js';
 import { obWeapon } from '../shared/gunsmith.js';
 
@@ -23,6 +23,7 @@ function scan(ob, p, t) {
     if (d > (k === 'common' ? 16 : 32)) return;
     const ty = a.y + hy, dir = [a.x - eye[0], ty - eye[1], a.z - eye[2]], L = Math.hypot(dir[0], dir[1], dir[2]);
     if (raycast(ob.map.boxes, eye, [dir[0] / L, dir[1] / L, dir[2] / L], L - 0.3)) return;
+    if (d > 2.6 && ob.smoked(eye[0], eye[1], eye[2], a.x, ty, a.z)) return;                                                          // somewhere behind a dead Tether's smoke
     const sh = shields && ob.hitShield(eye, [dir[0] / L, dir[1] / L, dir[2] / L], L + 0.9);                                  // a Vanguard's arms are in the way
     out.push({ a, k, d, hy, sh: !!sh });
   };
@@ -132,7 +133,7 @@ export function survivorBotThink(ob, p, dt, t) {
     b.throwAt = t + 0.6; const c = ob.ents.filter(e => e.k === 'common' && e.st !== 'idle' && !e.trav && Math.hypot(e.x - p.x, e.z - p.z) < 17 && Math.hypot(e.x - p.x, e.z - p.z) > 6 && Math.abs(e.y - p.y) < 2);
     if (c.length >= (b.threats.some(x => x.k === 'vanguard') ? 9 : 14)) {
       const q = c[(Math.random() * c.length) | 0], dx = q.x - p.x, dz = q.z - p.z, d = Math.hypot(dx, dz);
-      if (!ob.areas.some(a => a.owner === p.id && a.until > t + 2) && c.filter(e => Math.hypot(e.x - q.x, e.z - q.z) < 5).length >= 8 && ob.los(p, 1.5, q, 1.2)) { ob.onThrowItem(p, eye, norm3([dx, Math.min(0.5, d * 0.012) * d, dz])); b.throwAt = t + 9; }
+      if (!ob.areas.some(a => a.owner === p.id && a.until > t + 2) && c.filter(e => Math.hypot(e.x - q.x, e.z - q.z) < 5).length >= 8 && ob.los(p, 1.5, q, 1.2)) { ob.onThrowItem(p, eye, norm3([dx, Math.min(0.5, d * 0.012) * d, dz])); b.throwAt = t + 9; b.nextShot = t + THROW.total; }
     }
   }
   const hazard = ob.areas.some(a => (a.kind === 'acid' || a.kind === 'fire') && Math.hypot(p.x - a.x, p.z - a.z) < a.r + 0.6);

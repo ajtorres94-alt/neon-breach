@@ -25,6 +25,7 @@ import { boardHTML, esc } from './board.js';
 import * as OB from './outbreak.js';
 import { scopeLine, muzzleAdd } from './kits.js';
 import { flashStar } from './flash.js';
+import { throwU, viewThrow, drawThrowHand } from './throwables.js';
 import { scopeHeights, loadKits, gunReady, meleeReady } from './gunmodels.js';
 import { INF, ST } from '/shared/outbreak.js';
 
@@ -861,7 +862,7 @@ function drawViewmodel(t, cam) {
       z += wind * 0.09 - hit * (stab ? 0.17 : 0.2); y += wind * 0.02 + hit * (stab ? 0.03 : 0.075); x += wind * 0.05 - hit * (stab ? 0.02 : pst ? 0.1 : 0.05);
       tilt += wind * 0.15 + hit * (stab ? 0.06 : pst ? 0.75 : 0.2); yawG += (stab ? hit * 0.3 : -wind * 0.25 + hit * (pst ? 0.5 : 1.0)); rollG += stab ? hit * 0.45 : hit * (pst ? 0.2 : 0.55);
     }
-    const th = (tt - (S.throwAt || -9)) / 0.5; if (th >= 0 && th < 1) { const q = Math.sin(th * Math.PI); y -= q * 0.13; x += q * 0.07; tilt -= q * 0.35; rollG -= q * 0.4; }      // a throw: the gun drops out of the way
+    const u = window.__throwP ?? throwU(S.throwAt, tt); if (u >= 0 && u < 1) { const e = (v) => { v = clamp(v, 0, 1); return v * v * (3 - 2 * v); }, q = e(u / 0.22) * (1 - e((u - 0.72) / 0.28)), fl = e((u - 0.36) / 0.12) * (1 - e((u - 0.5) / 0.25)); y -= q * 0.075 + fl * 0.02; x += q * 0.055; tilt += q * 0.16 - fl * 0.08; rollG -= q * 0.42; yawG += q * 0.12; }      // a throw: one hand keeps the gun, low and turned out of the way
   }
   if (window.__vmOff) { x += window.__vmOff[0]; y += window.__vmOff[1]; z += window.__vmOff[2]; }
   const cp = Math.cos(tilt), sp2 = Math.sin(tilt);
@@ -886,7 +887,8 @@ function drawViewmodel(t, cam) {
   // sculpted gloved hands (client/hands.js) + sleeves
   const glove = op.glove || [0.2, 0.18, 0.15], gloveDk = glove.map(c => c * 0.55);
   const d1 = rl ? rl.h1 : [0, 0, 0], d2 = rl ? rl.h2 : [0, 0, 0];
-  const { w1, w2, a1, a2 } = drawGunHands(R, gun, { M: gm, P, skin, glove, d1, d2, cock: gun.melee ? cock(tilt) : 0 });
+  const thu = OB.active() ? window.__throwP ?? throwU(S.throwAt, tt) : -1, thr = thu >= 0 && thu < 1 ? viewThrow(thu) : null;
+  const { w1, w2, a1, a2 } = drawGunHands(R, gun, { M: gm, P, skin, glove, d1, d2, one: !!thr, cock: gun.melee ? cock(tilt) : 0 });
   const sleeve = (w, u, dx) => { dx = straighten(u, dx);                                    // a creased sleeve from just behind the wrist towards the elbow; it leaves the wrist the way the forearm does
     R.texture('gloveS'); const { p: s, d } = bendWrist(R, w, u, [w[0] + dx[0], w[1] + dx[1], w[2] + dx[2]], glove.map(c => c * 0.8)), k = SLEEVE / 2 - 0.022;
     const cr = Array.from(G.alignY(new Float32Array(9), d[0], d[1], d[2])); R.texture('fabric', 1); R.drawBaked(sleeveMesh(R, op.suit), s[0] + d[0] * k, s[1] + d[1] * k, s[2] + d[2] * k, cr, 0.04, 0, 1); R.texture('plain');
@@ -896,7 +898,8 @@ function drawViewmodel(t, cam) {
     R.texture('plain'); R.tube(w[0], w[1], w[2], c[0], c[1], c[2], 0.03, 0.034, gloveDk, 0.1);
     R.texture('fabric', 2); R.tube(c[0] - ux * 0.005, c[1] - uy * 0.005, c[2] - uz * 0.005, w[0] + dx, w[1] - 0.3, w[2] + dz, 0.036, 0.05, op.suit, 0.05); R.texture('plain');
   };
-  if (gun.melee) { if (a1) { sleeve(w1, a1, [0.10, -0.26, 0.42]); if (a2) sleeve(w2, a2, [-0.14, -0.28, 0.40]); } }
+  if (thr) { if (a1) sleeve(w1, a1, gun.melee ? [0.10, -0.26, 0.42] : [0.09, -0.24, 0.5]); const h = thr.hand; drawThrowHand(R, S.throwK, skin, glove, h, thr.dir, thr.item, t, { scale: 0.84 }); sleeve(h, thr.dir.map(v => -v), thr.elbow.map((v, i) => (v - h[i]) * 1.5)); }
+  else if (gun.melee) { if (a1) { sleeve(w1, a1, [0.10, -0.26, 0.42]); if (a2) sleeve(w2, a2, [-0.14, -0.28, 0.40]); } }
   else if (a1) { sleeve(w1, a1, [0.09, -0.24, 0.5]); sleeve(w2, a2, pst ? [-0.15, -0.24, 0.48] : [-0.17, -0.34, 0.42]); }
   else { arm(w1, 0.1, 0.5); arm(w2, w2[0] < w1[0] - 0.06 ? -0.2 : 0.12, 0.45); }
   if (t < S.flash && !gun.melee) {

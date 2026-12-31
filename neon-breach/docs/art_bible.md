@@ -54,6 +54,11 @@ Set in `SURFACES` in `client/impacts.js`. Holes only go on real walls, floors an
 - Nothing on a map may show its facets: soft things use `lump` (art/story.py), living shapes `sculpt` (art/sculpt.py), round things at least 12 sides, 40 when they are wider than a metre.
 - Sandbag walls come in four arrangements (`sandbags` in client/mapmesh.js); no two bags lie the same way. The bags are three modelled burlap sacks (`sandbag_a` to `sandbag_c`) in real weave (`sand`), slumped, with tied ends.
 - No trim strips between the storeys of a building: walls run clean from the ground to the roof line.
+- Fire on the ground is made of patches that catch, climb and die one by one (`shared/fire.js` decides where, `client/blaze.js` draws it): low at the creeping edge, tall in the middle, scorched ground after. Never a ring of equal flames.
+- A dead Tether's smoke is dirty grey, never green, and hides everything behind it, flames too.
+- The Brute runs on its knuckles like a gorilla (`poseApe` in client/models.js) and rears up to hit or throw. Each landing gives the picture a slight jolt; "Reduce shake" turns it off.
+- Things are thrown with the left arm (`client/throwables.js`), in first person and on teammates; the gun stays low in the right hand.
+- The horde is heard before it is seen: `roarfar` streets away, `roarloop` close, both from `art/roar.py`.
 - Bullet trails are short thin streaks, thinner near the eye; blood flies as fine dark drops, never as balls. A muzzle flash is a ragged star (`client/flash.js`) and lights only what is close: firing must not turn the street to daylight.
 - Wrists bend 60 degrees at most (`HOLD` in client/hands.js, `elbowFor` in client/models.js, checked by test/wrists.js).
 - What exists and what is still wanted: `asset_checklist.md`.

@@ -33,14 +33,14 @@ export const INF = {
              ability: 'pounce', cd: 1.6, pinDps: 10, leap: 17, range: 18, color: '#7fb7ff',
              desc: 'Crouch-stalks the team, then leaps on one survivor and pins them. Shove or shoot it off.' },
   tether:  { name: 'Tether',   hp: 250,  speed: 6.4, dmg: 4, hitEvery: 0.6, r: 0.36, h: 1.9, hit: { r: 0.36, h: 2.36 }, reach: 1.3, kind: 'special',
-             ability: 'tongue', cd: 14, pinDps: 5, range: 24, pull: 3.2, color: '#a9f07a',
-             desc: 'Hooks a survivor from range with a long tongue and drags them away. Shoot the tongue-thrower to cut it.' },
+             ability: 'tongue', cd: 14, smoke: 10, smokeR: 4.6, pinDps: 5, range: 24, pull: 3.2, color: '#a9f07a',
+             desc: 'Hooks a survivor from range with a long tongue and drags them away. Shoot the tongue-thrower to cut it. Dies in a cloud of smoke nobody can see through.' },
   bloater: { name: 'Bloater',  hp: 50,   speed: 4.6, dmg: 3, hitEvery: 0.8, r: 0.5, h: 1.8, hit: { r: 0.62, h: 1.88 }, reach: 1.3, kind: 'special',
-             ability: 'bile', cd: 25, range: 5.5, splash: 4, color: '#d6c35a',
-             desc: 'Slow and fragile. Spews bile that blinds survivors and calls the horde on them. Bursts when shot.' },
+             ability: 'bile', cd: 25, range: 5.5, splash: 4, gobs: 11, gobR: 0.9, color: '#d6c35a',
+             desc: 'Slow and fragile. Spews bile that blinds survivors and calls the horde on them. Bursts when shot, and what bursts out of it flies: stay well back.' },
   spitter: { name: 'Spitter',  hp: 120,  speed: 6.4, dmg: 3, hitEvery: 0.6, r: 0.34, h: 1.85, hit: { r: 0.36, h: 2.04 }, reach: 1.3, kind: 'special',
-             ability: 'spit', cd: 18, range: 26, pool: 7, poolR: 2.6, color: '#8cff4a',
-             desc: 'Lobs a glob of acid that leaves a burning pool. Breaks up a team holding a corner.' },
+             ability: 'spit', cd: 18, range: 26, pool: 7, poolR: 2.6, deathPool: 5, deathR: 2.2, color: '#8cff4a',
+             desc: 'Lobs a glob of acid that leaves a burning pool. Breaks up a team holding a corner. Dying, she leaves a smaller one where she falls.' },
   rammer:  { name: 'Rammer',   hp: 600,  speed: 6.0, dmg: 8, hitEvery: 0.9, r: 0.42, h: 1.95, reach: 1.5, kind: 'special',
              ability: 'charge', cd: 11, pinDps: 13, range: 20, charge: 14, brace: 0.55, run: 2.2, slam: 15, noShove: true, color: '#ffb074',
              desc: 'Braces, then charges in a straight line. Carries the first survivor it hits into a wall and pounds them. Too heavy to shove: shoot it.' },
@@ -52,9 +52,9 @@ export const INF = {
              shield: { out: 0.78, w: 1.12, y: 1.12, h: 0.95, take: 0.1, turn: 1.7 },   // the oval his forearms make: how far in front of him, half its width, its middle, half its height; what a bullet into it still does; how fast he turns to face you (radians a second)
              pack: [20, 30], packR: 26,                                              // how many of the horde fall in behind him, and from how far
              desc: 'Holds two shields of bone in front of him and walks. Bullets stop in them, and 20 to 30 of the horde come on behind. Get round him, go for the head over the top, or burn them all.' },
-  brute:   { name: 'Brute',    hp: 6000, speed: 6.6, dmg: 24, hitEvery: 1.4, r: 0.75, h: 3.0, hit: { r: 0.9, h: 3.0 }, reach: 2.6, kind: 'boss',
+  brute:   { name: 'Brute',    hp: 6000, speed: 6.6, dmg: 24, hitEvery: 1.4, r: 0.75, h: 3.0, hit: { r: 0.9, h: 3.0 }, reach: 2.6, kind: 'boss', low: 2.15,   // low: how tall it is down on its knuckles, which is how it runs
              ability: 'rock', cd: 7, range: 32, rockDmg: 24, color: '#ff7a5a', playable: true,
-             desc: 'A walking wall of muscle. Punches survivors across the room and hurls slabs of concrete.' },
+             desc: 'A wall of muscle that gallops on its knuckles; the ground shakes before you see it. Punches survivors across the room and hurls slabs of concrete.' },
   spider:  { name: 'Spider',   hp: 3200, speed: 8.4, dmg: 11, hitEvery: 0.75, r: 0.6, h: 1.3, hit: { r: 1.1, h: 1.4 }, reach: 2.1, kind: 'boss',
              ability: 'web', cd: 5.5, range: 24, pinDps: 9, web: 27, hold: 9, tear: 420, color: '#b7c59a',   // web: how fast the webbing flies; hold: seconds before it dries and tears by itself; tear: damage to her that makes her let go
              desc: 'Eight limbs, all of them fast. Spits webbing that glues a survivor to the spot, then comes to feed. Shove the victim free or hurt her until she lets go.' },
@@ -72,6 +72,8 @@ export const ITEMS = {
   bile:   { name: 'BILE JAR',  slot: 'throw', color: '#c8d44a', lure: 20, time: 14 },
   ammo:   { name: 'AMMO',      slot: null,    color: '#ffe66d' },
 };
+/** A throw: seconds from the key to the moment it leaves the hand, and to the end of the movement. */
+export const THROW = { release: 0.36, total: 0.78 };
 export const THROWABLES = ['pipe', 'molotov', 'bile'];
 
 /** Weapon tiers: the start safe room holds tier 1, weapon caches deeper in hold tier 2. */

@@ -40,10 +40,11 @@ const GAIT = {
 
 const NAMES = ['pelvis', 'spine', 'chest', 'neck', 'head', 'uaL', 'laL', 'haL', 'uaR', 'laR', 'haR', 'thL', 'caL', 'ftL', 'thR', 'caR', 'ftR'];
 /** Skinning matrices: x' = R*(x - rest)*S + T, packed as three vec4 rows per bone. */
-function pack(J, R, T, S, headless) {
+function pack(J, R, T, S, headless, st) {
   const B = new Float32Array(BONES * 12);
   for (let b = 0; b < BONES; b++) {
-    const k = b === HEA && headless ? 0.02 : S, M = R[b], off = sub(T[b], app(M, J[NAMES[b]]).map(v => v * k));
+    const k = b === HEA && headless ? 0.02 : S; let M = R[b]; if (st && st[b]) { const [u, e] = st[b], K = new Array(9); for (let c = 0; c < 3; c++) for (let r = 0; r < 3; r++) K[c * 3 + r] = (c === r ? 1 : 0) + e * u[c] * u[r]; M = mul(M, K); }      // st: a bone drawn out along its own length
+    const off = sub(T[b], app(M, J[NAMES[b]]).map(v => v * k));
     for (let r = 0; r < 3; r++) { B[b * 12 + r * 4] = M[r] * k; B[b * 12 + r * 4 + 1] = M[3 + r] * k; B[b * 12 + r * 4 + 2] = M[6 + r] * k; B[b * 12 + r * 4 + 3] = off[r]; }
   }
   return B;
@@ -87,6 +88,45 @@ export function poseSpider(J, A, e, t, o = {}) {
   }
   const eye = add(T[HEA], app(R[HEA], sub(J.headTop, J.head)), S * 0.5), gaze = (s) => add(T[HEA], app(R[HEA], [s * 0.032 + J.headTop[0] - J.head[0], (J.headTop[1] - J.head[1]) * 0.20, -0.088]), S);
   return { B, arms, head: eye, look: app(R[HEA], [0, 0, -1]), eyes: [gaze(-1), gaze(1)], hands: [T[7], T[10]], S };
+}
+
+// ---- the Brute goes like a gorilla: on the soles of its feet and the knuckles of both fists
+const APE = { cyc: 3.3, arm: 1.2, hands: [0, 0.11], feet: [0.5, 0.6], sf: 0.34 };
+const apeS = (idx) => 0.96 + zh(idx) * 0.08;
+/** How many bounds this one has made, as a number that grows: it comes down on its fists at every whole one and on its feet half way between. */
+export const apeTurns = (e) => (e.walk || 0) / 1.3 / (APE.cyc * apeS(Math.floor((e.seed || 0.5) * 9973)));
+/**
+ * One bound: both fists come down, nearly together, and the weight swings over them; the feet land close behind and push; for a moment nothing touches the ground.
+ * Slower than a trot it walks instead, a fist and the opposite foot at a time. To hit or throw it rears up on its hind legs (e.rear, 0-1, eased by the caller).
+ */
+export function poseApe(J, e, t) {
+  const idx = Math.floor((e.seed || 0.5) * 9973), S = apeS(idx), st = e.st, yaw = e.ra, fwd = [-Math.sin(yaw), 0, -Math.cos(yaw)], right = [Math.cos(yaw), 0, -Math.sin(yaw)], R = new Array(BONES), T = new Array(BONES), floor = e.ry;
+  const rear = ease(e.rear ?? (st === 2 || st === 8 || st === 3 ? 1 : 0)), gr = 1 - rear, amp = Math.min(1, (e.speed || 0) / 5), run = ease((amp - 0.35) / 0.4), go = Math.min(1, amp * 1.6) * gr, u = apeTurns(e), W = 6.2832, breath = Math.sin(t * 1.5 + idx) * 0.02;
+  const atk = e.atk == null ? 9 : e.atk, up = st === 3 ? 0 : atk < 0.15 ? 1 - ease(atk / 0.15) : atk < 0.42 ? 0 : ease((atk - 0.42) / 0.5), slam = atk < 0.42 ? ease(atk / 0.15) : 1 - ease((atk - 0.42) / 0.5), wind = st === 8, stun = st === 3;
+  // the back: level and rocking on the run, tail end high while the weight is on the fists; nearly upright when it rears
+  const rock = Math.cos(W * (u - 0.17)) * run * go, hipH = mix((0.98 + rock * 0.13 + (1 - run) * Math.abs(Math.sin(W * u)) * 0.03 * go + breath * 0.5) * S, (J.pelvis[1] * 0.93 - slam * 0.2) * S, rear), lift = Math.max(0, Math.sin(W * (u - 0.80))) * 0.10 * run * go;
+  const pit = mix(-0.95 - rock * 0.17 + breath, wind ? 0.12 : stun ? 0.25 : -0.12 + up * 0.22 - slam * 0.62, rear), sway = Math.sin(W * u) * (1 - run) * go, back = 0.50 * S * gr;
+  R[PEL] = ypr(yaw + sway * 0.10, pit * mix(0.82, 0.5, rear), sway * 0.07); T[PEL] = [e.rx - fwd[0] * back + right[0] * sway * 0.06, floor + hipH + lift, e.rz - fwd[2] * back + right[2] * sway * 0.06];
+  const child = (b, p, jb, jp) => { T[b] = add(T[p], app(R[p], sub(J[jb], J[jp])), S); };
+  R[SPI] = ypr(yaw, pit, 0); child(SPI, PEL, 'spine', 'pelvis'); R[CHE] = ypr(yaw - sway * 0.12, pit * 1.1, -sway * 0.08); child(CHE, SPI, 'chest', 'spine');
+  const hp = mix(-0.02 + rock * 0.10, stun ? 0.4 : -0.1 - slam * 0.25, rear), look = Math.sin(t * 0.9 + idx) * 0.10; R[NEC] = ypr(yaw + look * 0.5, (pit * 1.1 + hp) / 2, 0); child(NEC, CHE, 'neck', 'chest'); R[HEA] = ypr(yaw + look, hp, 0); child(HEA, NEC, 'head', 'neck');
+  // one limb's path along the ground, relative to where it stands: planted while the body passes over it, then swung through
+  const half = APE.sf * APE.cyc * 0.5 * S, path = (off, high) => { const q = (((u + 0.0 - off) % 1) + 1) % 1; if (q < APE.sf) return [half * (1 - 2 * q / APE.sf) * go, 0, 0]; const k = (q - APE.sf) / (1 - APE.sf); return [half * (2 * ease(k) - 1) * go, Math.sin(Math.PI * k) * high * go, Math.sin(Math.PI * k) * go]; };
+  const st2 = new Array(BONES).fill(null);
+  for (let i = 0; i < 2; i++) {
+    const s = i ? 1 : -1, sd = i ? 'R' : 'L', at = (p, fw, side, y) => [p[0] + fwd[0] * fw + right[0] * s * side, floor + y, p[2] + fwd[2] * fw + right[2] * s * side], base = [e.rx, 0, e.rz];
+    const hip = add(T[PEL], app(R[PEL], sub(J['th' + sd], J.pelvis)), S), walkF = i ? 0 : 0.5, F = path(mix(walkF, APE.feet[i], run > 0.5 ? 1 : 0), 0.34);
+    const ank = at(base, mix((-0.42 + (i ? 0.07 : -0.05) * (1 - go)) * S + F[0], (i ? -0.32 : 0.20) * S, rear), mix(0.34, 0.42, rear) * S, J.ftL[1] * S + F[1] * gr);
+    reachLimb(J, R, T, S, LEG[i], hip, ['th' + sd, 'ca' + sd, 'ft' + sd], ank, add(add(fwd, right, s * 0.75), [0, 1, 0], 0.25), [0, 0, -1], ypr(yaw - s * 0.32, -F[2] * 0.75 * gr));
+    const sh = add(T[CHE], app(R[CHE], sub(J['ua' + sd], J.chest)), S), a1 = len(sub(J['ua' + sd], J['la' + sd])) * S * APE.arm, a2 = len(sub(J['la' + sd], J['ha' + sd])) * S * APE.arm, A = a1 + a2, H = path(mix(i ? 0.5 : 0, APE.hands[i], run > 0.5 ? 1 : 0), 0.40);
+    const want = (fw, y, out) => [sh[0] + fwd[0] * fw * A + right[0] * s * out * A, sh[1] + y * A, sh[2] + fwd[2] * fw * A + right[2] * s * out * A];
+    const ground = at(sh, 0.10 * S + H[0], 0.10 * S, 0.24 * S + H[1]), hit = want(0.72, -0.62, -0.12), high = wind ? want(0.12, 0.86, -0.10) : stun ? want(0.2, 0.1, 0.6) : want(0.30 - (i ? 0 : 0.08), 0.72, 0.10); hit[1] = Math.max(hit[1], floor + 0.3 * S);
+    const hand = ground.map((v, k) => mix(v, mix(high[k], hit[k], wind || stun ? 0 : slam), rear)), hint = mix(1, 0, rear) > 0.5 ? add(add(right.map(v => v * s * 0.9), fwd, -0.55), [0, 1, 0], 0.15) : add(add(right.map(v => v * s * 1.1), fwd, 0.35), [0, 1, 0], -0.5);
+    const names = ['ua' + sd, 'la' + sd, 'ha' + sd], [ja, jb, jc] = names, q = ik(sh, hand, a1, a2, hint), d1 = sub(J[jb], J[ja]), d2 = sub(J[jc], J[jb]), r1 = frame(d1, [0, 0, 1]), r2 = frame(d2, [0, 0, 1]), fr = frame(sub(q.end, q.mid), q.bend), bend = -0.55 * gr + 0.1, c = Math.cos(bend), n = Math.sin(bend);
+    const [b0, b1, b2] = ARM[i]; T[b0] = sh; T[b1] = q.mid; T[b2] = q.end; R[b0] = mulT(frame(sub(q.mid, sh), q.bend), r1); R[b1] = mulT(fr, r2); R[b2] = mulT(mul(fr, [1, 0, 0, 0, c, -n, 0, n, c]), r2); st2[b0] = [unit(d1), APE.arm - 1]; st2[b1] = [unit(d2), APE.arm - 1];
+  }
+  const B = pack(J, R, T, S, false, st2), eye = add(T[HEA], app(R[HEA], sub(J.headTop, J.head)), S * 0.5), gaze = (s) => add(T[HEA], app(R[HEA], [s * 0.032 + J.headTop[0] - J.head[0], (J.headTop[1] - J.head[1]) * 0.20, -0.088]), S);
+  return { B, T, head: eye, look: app(R[HEA], [0, 0, -1]), eyes: [gaze(-1), gaze(1)], hands: [T[7], T[10]], S };
 }
 
 const pinned = (e) => !!e.pin;
@@ -319,7 +359,7 @@ export function createModels(r) {
     // a figure far away is posed less often and carried along in between; a corpse that has settled is never posed again
     const pc = e.pc, cam = r.state.cam; let p;
     if (pc && pc.p && pc.st === e.st && pc.m === m && --pc.n > 0) { p = pc.p; const d = [e.rx - pc.x, e.ry - pc.y, e.rz - pc.z]; if (d[0] || d[1] || d[2]) { for (const Q of [p.B, ...(p.arms || [])]) for (let b = 0; b < BONES; b++) for (let k = 0; k < 3; k++) Q[b * 12 + k * 4 + 3] += d[k]; for (const v of [p.head, ...p.eyes, ...p.hands]) for (let k = 0; k < 3; k++) v[k] += d[k]; } }
-    else { p = m.J2 ? poseSpider(m.J, m.J2, e, t, o) : pose(m.J, e, t, o); if (pc) { const d = Math.hypot(e.rx - cam[0], e.rz - cam[2]); pc.p = p; pc.st = e.st; pc.m = m; pc.n = o.corpse ? (t - o.corpse.t0 > 0.8 ? 1e9 : 1) : d > 34 ? 4 : d > 24 ? 3 : d > 15 ? 2 : 1; } }
+    else { p = m.J2 ? poseSpider(m.J, m.J2, e, t, o) : e.k === 'brute' && !o.corpse && e.st !== 13 ? poseApe(m.J, e, t) : pose(m.J, e, t, o); if (pc) { const d = Math.hypot(e.rx - cam[0], e.rz - cam[2]); pc.p = p; pc.st = e.st; pc.m = m; pc.n = o.corpse ? (t - o.corpse.t0 > 0.8 ? 1e9 : 1) : d > 34 ? 4 : d > 24 ? 3 : d > 15 ? 2 : 1; } }
     if (pc) { pc.x = e.rx; pc.y = e.ry; pc.z = e.rz; }
     const D = DRESS[e.k] || {}, pick = (a, k) => a[k % a.length], T = [D.skin || (e.k === 'common' ? pick(Z.skin, idx) : [1, 1, 1]), D.shirt || pick(Z.shirt, idx >> 3), D.pants || pick(Z.pants, idx >> 5), D.hair || pick(Z.hair, idx >> 4), [1, 1, 1]];
     submit(m, p.B, [e.rx, e.ry, e.rz], T, o.heat ? 1.6 : o.corpse && o.corpse.fire ? 0.2 : 0.8, o.corpse ? 2 : e.k === 'weeper' && e.st === 6 ? 2.35 : 3, o.ghost ? 0.35 : 1, !!o.batch, o.heat ? 0.75 : 0);

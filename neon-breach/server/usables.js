@@ -27,7 +27,7 @@ export class Usables {
   explode(p, owner) {
     const ob = this.ob, O = U.oil, t = ob.now; ob.setDyn(p.id, false); ob.room.emit({ e: 'oil', x: r2(p.x), y: p.y + 0.5, z: r2(p.z) });
     ob.blast({ x: p.x, y: p.y + 0.4, z: p.z }, O.radius, O.dmg, owner);
-    ob.areas.push({ id: ob.nextEnt++, kind: 'fire', x: p.x, y: p.y, z: p.z, r: O.fireR, born: t, until: t + O.burn, owner });
+    ob.ignite({ x: p.x, y: p.y, z: p.z, r: O.fireR, burn: O.burn, owner });
     for (const s of ob.survivorsUp()) { const dx = s.x - p.x, dz = s.z - p.z, d = Math.hypot(dx, dz) || 1; if (d > O.radius || !ob.los(s, 1, { x: p.x, y: p.y, z: p.z }, 1.2)) continue; ob.damagePlayer(s, O.hurt * (1 - d / O.radius * 0.7), null, 'boom'); if (!s.down && !s.dead && !s.pinBy) ob.room.send(s, { t: 'kb', vx: r2(dx / d * 7), vy: 4, vz: r2(dz / d * 7) }); }
   }
   /** Any blast sets off the drums and extinguishers it reaches, one after the other. */
@@ -75,7 +75,7 @@ export class Usables {
     const ob = this.ob;
     for (let i = this.fuses.length - 1; i >= 0; i--) { const f = this.fuses[i]; if (f && t >= f.at) { this.fuses.splice(i, 1); this.go(f.p, f.owner); } }
     const fires = ob.areas.filter(a => a.kind === 'fire'), mist = ob.areas.filter(a => a.kind === 'mist');
-    if (fires.length) for (const p of this.oil) if (!p.used) { const f = fires.find(a => Math.hypot(a.x - p.x, a.z - p.z) < a.r + 0.2); if (f) { p.heat += dt; if (p.heat > U.oil.heat) this.go(p, f.owner); } }
+    if (fires.length) for (const p of this.oil) if (!p.used) { const f = fires.find(a => ob.burning(a, p.x, p.y, p.z, 0.3)); if (f) { p.heat += dt; if (p.heat > U.oil.heat) this.go(p, f.owner); } }
     if (mist.length) for (const e of ob.ents) if (mist.some(a => Math.hypot(e.x - a.x, e.z - a.z) < a.r && e.y < a.y + 2.2 && e.y > a.y - 1)) e.mistUntil = t + 0.2;
     if (this.tables.some(q => q.up)) for (const e of ob.ents) if (e.st === 'charge') { const q = this.blocking(e); if (q) this.smash(q); }
   }

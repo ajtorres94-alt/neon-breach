@@ -1,6 +1,6 @@
 # Sounds
 
-Mixed by `art/sounds.py` from CC0 (public domain) recordings. No credit is required, but thank you to:
+Mixed by `art/sounds.py` (and the horde's roar by `art/roar.py`, from the takes in this folder) from CC0 (public domain) recordings. No credit is required, but thank you to:
 
 - Kenney (kenney.nl): impacts, footsteps, cloth, metal, explosions
 - the authors of the OpenGameArt and Freesound (FSD50K) CC0 clips collected in the npm package `game-sound-effects`: gunshots, voices, weather, fire

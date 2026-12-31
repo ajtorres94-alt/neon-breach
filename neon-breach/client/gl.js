@@ -875,10 +875,10 @@ void main(){ vec4 c = texture2D(uM, v), m = vec4(0.0); for (int i = 0; i < 12; i
 
   /** Queue one flame card standing at x,y,z; the whole batch is drawn at the end of the blended pass. */
   const flameQ = []; let flameP = null, flameB = null;
-  function flame(x, y, z, w, h, seed = 0, k = 1) { if (flameQ.length < 160) flameQ.push([x, y, z, w, h, seed, k]); }
+  function flame(x, y, z, w, h, seed = 0, k = 1) { if (flameQ.length < 340) flameQ.push([x, y, z, w, h, seed, k]); }
   // Cards: each entry is kind, centre, half-right, half-up, colour + alpha, seed. Holes go first (they lie on walls), then everything else from far to near.
   const cardQ = []; let cardP = null, cardB = null;
-  function card(kind, p, r, u, c, seed = 0) { if (cardQ.length < 900) cardQ.push([kind, p, r, u, c, seed, 0]); }
+  function card(kind, p, r, u, c, seed = 0) { if (cardQ.length < 1200) cardQ.push([kind, p, r, u, c, seed, 0]); }
   function viewBasis() { const { yaw, pitch } = state.look, cy = Math.cos(yaw), sy = Math.sin(yaw), cp = Math.cos(pitch), sp = Math.sin(pitch); return { f: [-sy * cp, sp, -cy * cp], r: [cy, 0, -sy], u: [sy * sp, cp, cy * sp] }; }
   /** Lamp seen through damp air: a soft additive glow that faces the camera. */
   function haze(x, y, z, size, col, a) { const b = viewBasis(); card(4, [x, y, z], b.r.map(v => v * size), b.u.map(v => v * size), [...col, a], (x * 0.13 + z * 0.29) % 1); }
@@ -899,13 +899,14 @@ void main(){ vec4 c = texture2D(uM, v), m = vec4(0.0); for (int i = 0; i < 12; i
     flameP ||= program(gl, FLAME_VS, tn(FLAME_FS), ['aPos', 'aUV']); flameB ||= gl.createBuffer();
     const cam = state.cam, d = new Float32Array(flameQ.length * 42); let o = 0;
     flameQ.sort((a, b) => Math.hypot(b[0] - cam[0], b[2] - cam[2]) - Math.hypot(a[0] - cam[0], a[2] - cam[2]));
-    for (const [x, y, z, w, h, s, k] of flameQ) { const l = Math.hypot(x - cam[0], z - cam[2]) || 1, rx = (z - cam[2]) / l * w / 2, rz = -(x - cam[0]) / l * w / 2; for (const [u, v] of [[-1, 0], [1, 0], [1, 1], [-1, 0], [1, 1], [-1, 1]]) { d.set([x + rx * u, y + h * v, z + rz * u, u, v, s, k], o); o += 7; } }
+    for (const [x, y, z, w, h, s, k0] of flameQ) { let k = k0; for (const q of state.veils || []) { const dx = x - cam[0], dz = z - cam[2], u = Math.max(0, Math.min(1, ((q.x - cam[0]) * dx + (q.z - cam[2]) * dz) / (dx * dx + dz * dz || 1))), m = Math.hypot(cam[0] + dx * u - q.x, cam[2] + dz * u - q.z) / q.r, v = (cam[1] + (y + h / 2 - cam[1]) * u - q.y) / 3.6; if (v < 1.05) k *= 1 - q.k * Math.max(0, Math.min(1, (1 - m) * 2.6)); } if (k < 0.02) continue;      // thick smoke hides the flames behind it
+      const l = Math.hypot(x - cam[0], z - cam[2]) || 1, rx = (z - cam[2]) / l * w / 2, rz = -(x - cam[0]) / l * w / 2; for (const [u, v] of [[-1, 0], [1, 0], [1, 1], [-1, 0], [1, 1], [-1, 1]]) { d.set([x + rx * u, y + h * v, z + rz * u, u, v, s, k], o); o += 7; } }
     flameQ.length = 0;
     gl.useProgram(flameP.p); gl.uniformMatrix4fv(flameP.u.uVP, false, state.vp); gl.uniform1f(flameP.u.uT, performance.now() / 1000 % 600); gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
     gl.bindBuffer(gl.ARRAY_BUFFER, flameB); gl.bufferData(gl.ARRAY_BUFFER, d, gl.DYNAMIC_DRAW);
     for (let i = 2; i < 4; i++) gl.disableVertexAttribArray(i);
     gl.enableVertexAttribArray(0); gl.enableVertexAttribArray(1); gl.vertexAttribPointer(0, 3, gl.FLOAT, false, 28, 0); gl.vertexAttribPointer(1, 4, gl.FLOAT, false, 28, 12);
-    gl.drawArrays(gl.TRIANGLES, 0, d.length / 7); gl.useProgram(main.p); boundMesh = null;
+    gl.drawArrays(gl.TRIANGLES, 0, o / 7); gl.useProgram(main.p); boundMesh = null;
   }
 
   /** Switch to blended, non-depth-writing mode for particles / beams. */

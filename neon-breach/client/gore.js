@@ -35,6 +35,9 @@ export function createGore(getBoxes) {
     },
     /** One moment of a stream of vomit from a mouth. */
     stream(x, y, z, yaw, t, n = 5) { const f = [-Math.sin(yaw), 0, -Math.cos(yaw)]; for (let i = 0; i < n; i++) { const s = rnd(6.5, 9.5), a = rnd(-0.16, 0.16), c = Math.cos(a), q = Math.sin(a); gob([x + f[0] * 0.25, y, z + f[2] * 0.25], [(f[0] * c - f[2] * q) * s, rnd(0.2, 1.5), (f[2] * c + f[0] * q) * s], pick(BILE), rnd(0.035, 0.085), t); } cloud([x + f[0] * 0.4, y, z + f[2] * 0.4], [f[0] * 6, 0.1, f[2] * 6], pick(BILE), 0.08, 0.42, 0.45, 0.5, t); },
+    /** One gob thrown clear of a Bloater: what trails off it in the air, and what it leaves where it lands. */
+    drip(x, y, z, t) { gob([x, y, z], [rnd(-0.5, 0.5), rnd(-0.4, 0.6), rnd(-0.5, 0.5)], pick(BILE), rnd(0.018, 0.04), t); },
+    puddle(x, y, z, t) { splat([x, y, z], [0, 1, 0], rnd(0.55, 0.85), [0.21, 0.22, 0.05], t); for (let i = 0; i < 9; i++) { const d = dir(0.4), s = rnd(1.2, 3.4); gob([x, y + 0.1, z], [d[0] * s, 1 + d[1] * s, d[2] * s], pick(BILE), rnd(0.02, 0.05), t); } cloud([x, y + 0.15, z], [0, 0.6, 0], pick(BILE), 0.15, 0.6, 0.5, 0.5, t); },
     /** Acid: a wisp of fumes, and a drop thrown up by a bursting blister. */
     fume(x, y, z, t) { cloud([x, y, z], [rnd(-0.1, 0.1), rnd(0.5, 0.95), rnd(-0.1, 0.1)], pick([[0.17, 0.20, 0.10], [0.20, 0.22, 0.13], [0.14, 0.18, 0.06]]), rnd(0.10, 0.2), rnd(0.55, 1.0), rnd(1.3, 2.3), 0.20, t); },
     spit(x, y, z, t) { for (let i = 0; i < 3; i++) gob([x, y, z], [rnd(-1, 1), rnd(1.4, 2.8), rnd(-1, 1)], [0.26, 0.38, 0.05], rnd(0.012, 0.028), t); },

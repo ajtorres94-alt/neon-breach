@@ -475,5 +475,19 @@
 "zdie2.mp3",
 "zdie3.mp3",
 "zdie4.mp3"
+],
+"roarloop": {
+"f": "roarloop.mp3",
+"loop": [
+0.3,
+16.3
 ]
+},
+"roarfar": {
+"f": "roarfar.mp3",
+"loop": [
+0.3,
+16.3
+]
+}
 }
