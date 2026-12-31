@@ -7,7 +7,7 @@
 import { CITY_FS } from './citysky.js';
 import { stainsOf } from './gorescape.js';
 import { buildTextures } from './textures.js';
-import { createPost } from './post.js';
+import { createPost, TONE } from './post.js';
 import { createModels } from './models.js';
 import * as G from './geom.js';
 import { buildMapMesh, setCar, setProps } from './mapmesh.js';
@@ -59,6 +59,8 @@ export const MATERIALS = {
 // strength of the shader micro-relief per map material
 // glossiness per map material (uSpec): sun glint, fresnel reflection of the sky, dynamic-light highlights
 const SPEC = { carpaint: 0.5, carglass: 1.3, metal: 0.55, rust: 0.18, marble: 0.5, floor: 0.3, dark: 0.35, accent: 0.4, asphalt: 0.12, stone: 0.12, concrete: 0.08, blue: 0.4, red: 0.4, olive: 0.3, leaf: 0.1, hedge: 0.06, wood: 0.1, brick: 0.06 };
+// how much of a ground material can stand under water, for the puddles and their reflections (HDR path)
+const WET = { asphalt: 1, concrete: 0.55, stone: 0.7, floor: 0.35, dirt: 0.45, sand: 0.2, metal: 0.4, brick: 0.4 };
 const MICRO = { carpaint: 0, carglass: 0, rock: 0.7, hedge: 0.6, leaf: 0.6, wood: 0.55, grass: 0.4, dirt: 0.55, sand: 0.45, stone: 0.4, brick: 0.35, concrete: 0.4, marble: 0.2, wall: 0.3, metal: 0.25, rust: 0.4, crate: 0.3, floor: 0.2, asphalt: 0.5, plain: 0.3, hay: 0.5 };
 
 const VS = `
@@ -78,6 +80,7 @@ precision highp float;
 #else
 precision mediump float;
 #endif
+//TONE
 varying vec3 vWorld; varying vec3 vNor; varying vec3 vCol; varying vec2 vUV; varying vec4 vLP;
 uniform sampler2D uTex; uniform float uCut; uniform sampler2D uShadow;
 uniform vec3 uTint; uniform float uUseTint; uniform float uEmit; uniform float uAlpha; uniform float uSpec;
@@ -91,6 +94,18 @@ varying vec3 vObj; uniform float uFinish;
 uniform vec4 uLP[NL]; uniform vec3 uLC[NL]; uniform vec4 uLD[NL];   // dynamic lights: pos+radius, colour*intensity, spot dir+cone (cone<-1 = point)
 uniform float uMicro; uniform sampler2D uDet; uniform float uDetOn;
 uniform float uShadowOn; uniform float uShadowTexel; uniform float uShadowQ; uniform float uRim; uniform float uOutlineOn;
+#ifdef HDR
+uniform float uWorld; uniform float uWet;                                                 // uWorld: 1 = the map itself; uWet: how much of this material can stand under water
+/** One light on one surface: Lambert plus GGX highlight (Smith visibility, Schlick fresnel), in the game's light units. */
+vec3 brdf(vec3 n, vec3 v, vec3 l, vec3 alb, vec3 f0, float rough, vec3 bleed){
+  float nl = dot(n, l), nv = max(dot(n, v), 0.02); vec3 h = normalize(l + v); float nh = max(dot(n, h), 0.0), vh = max(dot(v, h), 0.0), a = rough * rough, a2 = a * a;
+  float d = nh * nh * (a2 - 1.0) + 1.0, D = a2 / max(d * d, 1e-6), k = a * 0.5, L = max(nl, 0.0), G = 0.25 / ((L * (1.0 - k) + k) * (nv * (1.0 - k) + k));
+  vec3 F = f0 + (1.0 - f0) * pow(1.0 - vh, 5.0), wrap = clamp((vec3(nl) + bleed) / (1.0 + bleed), 0.0, 1.0);      // bleed: light that enters skin and comes out past the edge of the shadow, red furthest
+  return alb * wrap * (1.0 - F) + min(D * G * L, 24.0) * F;
+}
+/** Split-sum environment term (Karis' fit). */
+vec3 envBrdf(vec3 f0, float rough, float nv){ vec4 r = rough * vec4(-1.0, -0.0275, -0.572, 0.022) + vec4(1.0, 0.0425, 1.04, -0.04); float a = min(r.x * r.x, exp2(-9.28 * nv)) * r.x + r.y; vec2 ab = vec2(-1.04, 1.04) * a + r.zw; return f0 * ab.x + ab.y; }
+#endif
 float h3(vec3 p){ p = fract(p * 0.3183099 + 0.1); p *= 17.0; return fract(p.x * p.y * p.z * (p.x + p.y + p.z)); }
 // value noise with analytic gradient: x = noise, yzw = d/dp
 vec4 vnoise3(vec3 x){
@@ -125,12 +140,26 @@ void main(){
   if (uOutlineOn > 0.5) {
     vec3 oc = vec3(0.055, 0.045, 0.05) * uBright;
     if (uFogOn > 0.5) { float d0 = length(vWorld - uCam); oc = mix(oc, uFog, clamp((d0 - uFogRange.x) / (uFogRange.y - uFogRange.x), 0.0, 1.0)); }
-    gl_FragColor = vec4(oc, 1.0); return;
+    gl_FragColor = vec4(SCR(oc), 1.0); return;
   }
   vec3 n = normalize(vNor);
   if (uCut > 0.5 && texture2D(uTex, vUV).a < 0.45) discard;                           // paper and paint on the walls
   vec3 base = texture2D(uTex, vUV).rgb * mix(vCol, uTint, uUseTint);
   float glossy = uSpec;
+#ifdef HDR
+  vec3 gn = n; float wet = 0.0, damp = 0.0;
+#ifndef SKIN
+  if (uWorld > 0.5) {                                   // break up the tiling: the same surface again at another scale and angle, large pale and dark patches, dirt that gathers low on walls and runs down them
+    vec4 big = vnoise3(vWorld * 0.31), mid = vnoise3(vWorld * vec3(1.35, 0.55, 1.35) + 4.0); float side = 1.0 - smoothstep(0.3, 0.7, abs(gn.y));
+    vec3 t2 = texture2D(uTex, mat2(0.83, -0.56, 0.56, 0.83) * vUV * 0.37 + 0.31).rgb; float l2 = dot(t2, vec3(0.333)), l1 = dot(texture2D(uTex, vUV, 5.0).rgb, vec3(0.333));
+    base *= mix(1.0, clamp(l2 / max(l1, 0.02), 0.55, 1.5), 0.45 * smoothstep(0.25, 0.75, mid.x)) * (0.80 + 0.40 * big.x);
+    base = mix(base, base * vec3(0.90, 0.97, 1.04), smoothstep(0.55, 0.8, big.x) * 0.6);
+    float run = vnoise3(vec3(vWorld.x * 2.6, vWorld.y * 0.16, vWorld.z * 2.6)).x; base *= 1.0 - side * 0.42 * smoothstep(0.58, 0.82, run) * smoothstep(0.35, 0.65, big.x);
+    float foot = vWorld.y < -0.2 ? 9.0 : vWorld.y; base *= mix(vec3(1.0), vec3(0.50, 0.46, 0.42), side * smoothstep(0.75, 0.0, foot + (mid.x - 0.5) * 0.7) * 0.75);
+    if (uWet > 0.0 && gn.y > 0.85) { float q = big.x * 0.62 + vnoise3(vec3(vWorld.x * 0.95, 7.0, vWorld.z * 0.95)).x * 0.28 + mid.x * 0.10; damp = smoothstep(0.30, 0.58, q) * uWet; wet = smoothstep(0.535, 0.60, q) * uWet; }
+  }
+#endif
+#endif
   if (uDetOn > 0.0) {                                   // baked relief (client/textures/*.d.webp): slope along the texture axes, and how wet or polished the spot is
     vec3 dt = texture2D(uDet, vUV).xyz, an = abs(n); vec2 g = (dt.xy - 0.5) * 2.0;
     vec3 tu = an.x > 0.7 ? vec3(0.0, 0.0, 1.0) : vec3(1.0, 0.0, 0.0), tv = an.y > 0.7 ? vec3(0.0, 0.0, 1.0) : vec3(0.0, 1.0, 0.0);
@@ -160,6 +189,47 @@ void main(){
     else if (uFinish < 3.5) { base *= 0.8 + 0.35 * a2.x; glossy *= 1.3; }
     else if (uFinish < 4.5) { vec3 wv = sin(vObj * 3600.0); base *= (0.86 + 0.28 * a3.x) * (0.90 + 0.20 * a1.x) * (0.94 + 0.06 * wv.x * wv.y * wv.z); n = normalize(n + a3.yzw * 0.11); }      // glove cloth
     else { vec4 a4 = vnoise3(vObj * 2400.0); base *= mix(vec3(0.90, 0.84, 0.82), vec3(1.06, 1.05, 1.04), a1.x) * (0.94 + 0.12 * a4.x); n = normalize(n + a4.yzw * 0.05 + a3.yzw * 0.03); }                       // skin: pores and uneven flush
+  }
+#endif
+#ifdef HDR
+  {
+    vec3 V = normalize(uCam - vWorld), Ls = normalize(uSun); float ndl = max(dot(n, Ls), 0.0), sh = uShadowOn > 0.5 ? shadowAt(ndl) : 1.0, ds = uDynOn > 0.5 ? dynAt(vWorld, n) : 1.0; sh *= mix(0.25, 1.0, ds);
+    base *= 1.0 - 0.45 * max(damp * 0.7, wet); n = normalize(mix(n, gn, wet * 0.94)); float rough = clamp(0.93 - 0.52 * glossy, 0.24, 0.95), metalK = 0.0, dist = length(uCam - vWorld);
+    rough = mix(mix(rough, min(rough, 0.42), damp), 0.10 + min(dist * 0.004, 0.12), wet); vec3 bleed = vec3(0.0);
+#ifdef GUNFX
+    metalK = clamp(metal * 0.62, 0.0, 0.9); if (uFinish > 0.5 && uFinish < 1.5) rough *= 0.72;
+#endif
+#ifdef SKIN
+    { float warm = clamp((base.r - base.b) * 2.6, 0.0, 1.0); bleed = vec3(0.42, 0.13, 0.08) * (0.35 + 0.65 * warm); }
+#endif
+    vec3 f0 = mix(vec3(0.04), max(base, vec3(0.12)), metalK), alb = base * (1.0 - metalK * 0.8), amb = mix(uGnd, uSky, 0.5 + 0.5 * n.y) * vec3(0.92, 0.97, 1.08) * 0.62 * uLight; float nv = max(dot(n, V), 0.02);
+    vec3 col = alb * amb * mix(0.45, 1.0, ds) + alb * uSunCol * uLight * 0.10 * smoothstep(0.12, 0.82, dot(n, Ls) * 0.55 + 0.45);
+    vec3 Rv = reflect(-V, n), env = mix(uGnd * 0.75, uSky * 1.3, smoothstep(-0.2, 0.5, Rv.y)) * 0.62 * uLight + uFog * 2.0 * (1.0 - abs(Rv.y)); col += env * envBrdf(f0, rough, nv) * (0.35 + 0.65 * ds) * mix(1.0, 0.45, wet);
+    col += brdf(n, V, Ls, alb, f0, rough, bleed) * uSunCol * vec3(1.06, 1.0, 0.9) * uLight * 1.12 * sh;
+    for (int i = 0; i < NL; i++) {
+      vec3 lc = uLC[i]; if (lc.x + lc.y + lc.z <= 0.0) continue;
+      vec3 d = uLP[i].xyz - vWorld; float r = length(d), rad = uLP[i].w; if (r >= rad) continue; vec3 l = d / max(r, 0.001);
+      float w = 1.0 - pow(r / rad, 4.0), att, cone = 1.0; w *= w;                         // falls off with the square of the distance, faded out at the lamp's reach
+      if (uLD[i].w > -1.0) { float a = dot(-l, uLD[i].xyz), t = clamp((a - uLD[i].w) / (1.0 - uLD[i].w), 0.0, 1.0); cone = smoothstep(0.0, 0.22, t) * 0.26 + pow(t, 1.6) * (1.0 + 0.07 * sin(t * 26.0)); att = 1.18 * w / (1.0 + 0.016 * r * r); }      // a torch: hot middle, faint rings, soft spill
+      else { att = 1.5 * w / (1.0 + 0.13 * r * r); cone = mix(0.3, 1.0, ds); }
+      vec3 E = lc * att * cone * 1.32; col += brdf(n, V, l, alb, f0, rough, bleed) * E + alb * E * 0.085;
+#ifdef SKIN
+      col += base * vec3(0.9, 0.22, 0.10) * E * pow(clamp(dot(V, -l), 0.0, 1.0), 4.0) * 0.30 * pow(1.0 - nv, 2.0);       // thin places glow with a lamp behind them
+#endif
+    }
+    if (uRim > 0.0) col += (uSky * 0.5 + uSunCol * 0.25) * pow(1.0 - nv, 4.0) * uRim * uLight;
+#ifdef GUNFX
+    if (uFinish > 0.5) col += alb * amb * 0.9 + vec3(0.050, 0.054, 0.062) * uLight * envBrdf(f0, rough * 0.8, nv) * smoothstep(-0.1, 0.9, n.y + n.x * 0.35) * 9.0;       // the gun in your hands keeps a little light of its own, so its edges read against the dark
+#endif
+    col *= uBright * uDark / 0.8;
+    float lum = dot(col, vec3(0.299, 0.587, 0.114)); col = max(mix(vec3(lum), col, 1.06), 0.0);
+    col = mix(col, untone(base * uBright), uEmit);
+    col += vec3(uFlash);
+    if (uFogOn > 0.5) {
+      float f = clamp((dist - uFogRange.x) / (uFogRange.y - uFogRange.x), 0.0, 1.0), sunAmt = pow(max(dot(-V, Ls), 0.0), 6.0); col = mix(col, untone(uFog + uSunCol * sunAmt * 0.10), f * f * (3.0 - 2.0 * f));
+      if (uMist > 0.0) { float low = exp(-max(vWorld.y, 0.0) * 0.85) * (1.0 - exp(-max(dist - 2.5, 0.0) * 0.085)); if (low > 0.01) { float q = vnoise3(vec3(vWorld.x * 0.22 + uTime2 * 0.10, vWorld.y * 0.6, vWorld.z * 0.22 + uTime2 * 0.06)).x; col = mix(col, untone(uFog * 1.5 + vec3(0.018, 0.022, 0.026)), low * uMist * 0.8 * smoothstep(0.15, 0.85, q)); } }
+    }
+    gl_FragColor = vec4(min(col, 60.0), uWorld > 0.5 ? 1.0 - 0.75 * max(wet, damp * 0.32) : uAlpha); return;                                                          // the map tells the reflections (client/post.js) how wet it is through alpha
   }
 #endif
   vec3 L = normalize(uSun);
@@ -247,7 +317,8 @@ void main(){ gl_FragColor = packD(gl_FragCoord.z); }`;
 
 const SKY_VS = `attribute vec2 aP; varying vec2 vP; void main(){ vP = aP; gl_Position = vec4(aP, 1.0, 1.0); }`;
 const SKY_FS = `
-precision mediump float;
+precision highp float;
+//TONE
 varying vec2 vP;
 uniform mat3 uCamRot; uniform float uTan; uniform float uAspect; uniform float uTime;
 uniform vec3 uTop; uniform vec3 uHor; uniform vec3 uSunDir; uniform float uBright; uniform float uCloud;
@@ -268,7 +339,7 @@ void main(){
     col = mix(col, cc * (0.8 + 0.25 * fbm(cp * 3.0)), c * smoothstep(0.0, 0.22, d.y) * 0.85);
   }
   col += vec3(1.0, 0.92, 0.75) * (pow(s, 700.0) * 1.6 + pow(s, 8.0) * 0.14);
-  gl_FragColor = vec4(col * uBright, 1.0);
+  gl_FragColor = vec4(SCR(col * uBright), 1.0);
 }`;
 
 function compile(gl, type, src) {
@@ -289,7 +360,9 @@ function program(gl, vs, fs, attribs) {
 
 // Flames: camera-facing cards shaped by scrolling noise, so fire licks and tears instead of being a row of glowing balls.
 const FLAME_VS = `attribute vec3 aPos; attribute vec4 aUV; uniform mat4 uVP; varying vec4 vUV; void main(){ vUV = aUV; gl_Position = uVP * vec4(aPos, 1.0); }`;
-const FLAME_FS = `precision highp float; varying vec4 vUV; uniform float uT;
+const FLAME_FS = `precision highp float;
+//TONE
+varying vec4 vUV; uniform float uT;
 float h(vec2 p){ p = fract(p * vec2(123.34, 456.21)); p += dot(p, p + 45.32); return fract(p.x * p.y); }
 float n(vec2 p){ vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f); return mix(mix(h(i), h(i + vec2(1, 0)), f.x), mix(h(i + vec2(0, 1)), h(i + vec2(1, 1)), f.x), f.y); }
 float fb(vec2 p){ return n(p) * 0.55 + n(p * 2.1 + 3.7) * 0.29 + n(p * 4.3 + 9.1) * 0.16; }
@@ -298,10 +371,12 @@ void main(){ vec2 u = vUV.xy; float s = vUV.z, y = u.y;
   float x = u.x + (q - 0.5) * 0.9 * y, body = 1.0 - abs(x) / (0.12 + 0.62 * pow(max(1.0 - y, 0.0), 0.7) * smoothstep(-0.05, 0.16, y));
   float f = body + (w - 0.5) * 1.5 - y * 0.75 + 0.25, a = smoothstep(0.0, 0.55, f) * smoothstep(0.0, 0.08, y) * smoothstep(1.0, 0.8, y) * smoothstep(1.0, 0.75, abs(u.x));
   vec3 c = mix(vec3(0.75, 0.07, 0.01), vec3(1.25, 0.42, 0.05), smoothstep(0.05, 0.55, f)); c = mix(c, vec3(1.5, 1.05, 0.42), smoothstep(0.55, 1.15, f));
-  gl_FragColor = vec4(c * a, a * 0.55) * vUV.w; }`;
+  gl_FragColor = vec4(SCR(c) * a, a * 0.55) * vUV.w; }`;
 // Cards: bullet holes, dust, haze and sparks, all in one batch. Kind: 0 dust, 1 chipped hole, 2 punched steel, 3 splintered wood, 4 glow in the haze, 5 spark streak.
 const CARD_VS = `attribute vec3 aPos; attribute vec4 aUV; attribute vec4 aCol; uniform mat4 uVP; varying vec4 vUV; varying vec4 vC; varying float vD; void main(){ vUV = aUV; vC = aCol; gl_Position = uVP * vec4(aPos, 1.0); vD = gl_Position.w; }`;
-const CARD_FS = `precision highp float; varying vec4 vUV; varying vec4 vC; varying float vD; uniform float uT;
+const CARD_FS = `precision highp float;
+//TONE
+varying vec4 vUV; varying vec4 vC; varying float vD; uniform float uT;
 float h(vec2 p){ p = fract(p * vec2(123.34, 456.21)); p += dot(p, p + 45.32); return fract(p.x * p.y); }
 float n(vec2 p){ vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f); return mix(mix(h(i), h(i + vec2(1, 0)), f.x), mix(h(i + vec2(0, 1)), h(i + vec2(1, 1)), f.x), f.y); }
 void main(){ vec2 u = vUV.xy; float k = vUV.z, s = vUV.w * 37.0, r = length(u), a = 0.0; vec3 c = vC.rgb; float add = 0.0;
@@ -323,7 +398,7 @@ void main(){ vec2 u = vUV.xy; float k = vUV.z, s = vUV.w * 37.0, r = length(u), 
   else if (k > 5.5) { float an = atan(u.y, u.x), ry = n(vec2(an * 3.1 + s, s)) * 0.55 + n(vec2(an * 9.0 - s, s * 2.0)) * 0.3, e = r - 0.34 - ry * 0.55, dr = n(u * 7.0 + s * 3.0); a = max(smoothstep(0.05, -0.03, e), smoothstep(0.78, 0.84, dr) * smoothstep(1.0, 0.6, r)); c *= 0.7 + 0.5 * n(u * 4.0 + s) + 0.5 * smoothstep(0.06, 0.0, abs(e + 0.05)) ; a *= smoothstep(1.0, 0.92, r); }      // splat on a surface
   else if (k < 4.5) { float g = max(0.0, 1.0 - r); a = g * g * (0.86 + 0.14 * n(u * 2.0 + vec2(uT * 0.12, s))) * smoothstep(0.25, 1.2, vD); add = 1.0; }
   else { a = smoothstep(1.0, 0.0, abs(u.x)) * smoothstep(-1.0, 0.7, u.y) * smoothstep(1.0, 0.85, u.y); add = 1.0; }
-  a *= vC.a; gl_FragColor = vec4(c * a, a * (1.0 - add)); }`;
+  a *= vC.a; gl_FragColor = vec4(add > 0.5 ? SCR(c * a) : SCR(c) * a, a * (1.0 - add)); }`;
 // Blood on the map: it multiplies whatever is underneath, so it takes the light of the place. Kinds as in client/gorescape.js.
 const STAIN_FS = `precision highp float; varying vec4 vUV; varying vec4 vC; varying float vD;
 float h(vec2 p){ p = fract(p * vec2(123.34, 456.21)); p += dot(p, p + 45.32); return fract(p.x * p.y); }
@@ -345,8 +420,9 @@ export function createRenderer(canvas, opts = {}) {
   const gl2 = window.__noPost ? null : canvas.getContext('webgl2', { antialias: false, alpha: false, powerPreference: 'high-performance' });
   const gl = gl2 || canvas.getContext('webgl', { antialias: true, alpha: false, powerPreference: 'high-performance' });
   if (!gl) throw new Error('WebGL is not available in this browser.');
-  const main = program(gl, VS, '#define GUNFX\n' + FS, ['aPos', 'aNor', 'aCol', 'aUV']);
-  const sky = program(gl, SKY_VS, SKY_FS, ['aP']);
+  let post = createPost(gl); const hdr = !!(post && post.hdr), tn = (fs) => fs.replace('//TONE', hdr ? '#define HDR\n' + TONE + '#define SCR(c) untone(c)\n' : '#define SCR(c) (c)\n');      // hdr: the world is drawn in real light units and goes through the film curve at the end
+  const main = program(gl, VS, '#define GUNFX\n' + tn(FS), ['aPos', 'aNor', 'aCol', 'aUV']);
+  const sky = program(gl, SKY_VS, tn(SKY_FS), ['aP']);
   const shp = program(gl, SH_VS, SH_FS, ['aPos']);
   const U = main.u;
   const aniso = gl.getExtension('EXT_texture_filter_anisotropic') || gl.getExtension('WEBKIT_EXT_texture_filter_anisotropic');
@@ -381,7 +457,6 @@ export function createRenderer(canvas, opts = {}) {
     }).catch(e => console.warn('material: ' + e.message));                                 // the generated texture stays in use
   }
   uploadTextures(texQ);
-  let post = createPost(gl);
 
   // ---- shadow map (depth packed into RGBA8 so no extensions are needed)
   const shTex = gl.createTexture(); gl.activeTexture(gl.TEXTURE1); gl.bindTexture(gl.TEXTURE_2D, shTex);
@@ -602,7 +677,7 @@ export function createRenderer(canvas, opts = {}) {
 
   // ---- Blender characters: same lighting, their own skinned program (client/models.js)
   let commonRev = 0; const modelRev = new Map();
-  const models = createModels({ gl, ready() { state.onModels && state.onModels(); }, setScenery(car, props, index, big, bigIndex, scene, sceneIndex, ...more) { setCar(car); for (let i = 0; i < more.length; i += 2) setProps(more[i], more[i + 1]); setProps(props, index); setProps(big, bigIndex); setProps(scene, sceneIndex); const m = state.mapRef; if (m) { state.mapRef = null; setMap(m); boundMesh = null; state.curTex = ''; } }, program: (...a) => program(gl, ...a), FS, SH_FS, state, dirty() { boundMesh = null; state.curTex = ''; },
+  const models = createModels({ gl, ready() { state.onModels && state.onModels(); }, setScenery(car, props, index, big, bigIndex, scene, sceneIndex, ...more) { setCar(car); for (let i = 0; i < more.length; i += 2) setProps(more[i], more[i + 1]); setProps(props, index); setProps(big, bigIndex); setProps(scene, sceneIndex); const m = state.mapRef; if (m) { state.mapRef = null; setMap(m); boundMesh = null; state.curTex = ''; } }, program: (...a) => program(gl, ...a), FS: tn(FS), SH_FS, state, dirty() { boundMesh = null; state.curTex = ''; },
     common(MU) {
       if (modelRev.get(MU) === commonRev) return; modelRev.set(MU, commonRev); common(MU, state.dim); gl.uniform1f(MU.uMicro, 0); gl.uniform1f(MU.uOutlineOn, 0); gl.uniform1f(MU.uEmit, 0); gl.uniform1f(MU.uRim, 0.22);
       gl.uniform4fv(MU['uLP[0]'], LP); gl.uniform3fv(MU['uLC[0]'], LC); gl.uniform4fv(MU['uLD[0]'], LD);
@@ -624,14 +699,15 @@ export function createRenderer(canvas, opts = {}) {
   }
   /** Call once everything opaque in the world is drawn: ambient shadowing goes on before glass, particles and the gun. */
   function occlude() {
-    if (!post || !(state.fx.ao > 0)) return;
-    post.occlude({ near: NEAR, far: FAR, tan: Math.tan(state.fov / 2), aspect: canvas.width / canvas.height }, state.fx.ao);
+    if (!post) return; const v = { near: NEAR, far: FAR, tan: Math.tan(state.fov / 2), aspect: canvas.width / canvas.height }, b = viewBasis(), any = state.fx.ao > 0 || hdr && (state.fx.ssr > 0 || state.fx.air > 0);
+    if (!any) return; if (state.fx.ao > 0) post.occlude(v, state.fx.ao);
+    if (hdr) { Object.assign(v, { r: b.r, u: b.u, f: b.f, cam: state.cam, time: (state.time || 0) % 600, LP, LC, LD }); if (state.fx.ssr > 0) post.reflect(v, state.fx.ssr); if (state.fx.air > 0) post.air(v, state.fx.air, state.theme.fog); }
     gl.useProgram(main.p); bindDyn();
   }
   /** Finish the frame: bloom, edge smoothing, upscale and sharpen onto the canvas, then the outlines of teammates on top. lines: [{ tag, col: [r,g,b], a }] */
   let flatP = null, maskT = null, maskF = null, maskW = 0, maskH = 0, edgeP = null;
   function end(lines = []) {
-    if (post) { post.end(canvas.width, canvas.height, state.fx); gl.useProgram(main.p); }
+    if (post) { post.end(canvas.width, canvas.height, state.fx, state.theme && state.theme.grade); gl.useProgram(main.p); }
     if (lines.length || markList.length) outlines(lines); markList.length = 0; marks = null;
   }
   /** Each teammate's own shape is drawn flat into a small picture; whatever lies just outside it is the outline. */
@@ -656,8 +732,8 @@ void main(){ vec4 c = texture2D(uM, v), m = vec4(0.0); for (int i = 0; i < 12; i
   /** The sky, drawn after the map so it only costs the pixels that show it. A chapter with `theme.city` has the burning city (client/citysky.js). */
   let cityP = null;
   function drawSky(cam, aspect, dim) {
-    const t = state.theme; if (t.city && cityP == null) { try { cityP = program(gl, SKY_VS, CITY_FS, ['aP']); } catch (e) { console.warn(e.message + '; plain sky'); cityP = false; } }
-    const P = t.city && cityP || sky, u = P.u; gl.useProgram(P.p); gl.enable(gl.DEPTH_TEST); gl.depthFunc(gl.LEQUAL); gl.depthMask(false); gl.disable(gl.CULL_FACE);
+    const t = state.theme; if (t.city && cityP == null) { try { cityP = program(gl, SKY_VS, tn(CITY_FS), ['aP']); } catch (e) { console.warn(e.message + '; plain sky'); cityP = false; } }
+    const P = t.city && !state.plain && cityP || sky, u = P.u; gl.useProgram(P.p); gl.enable(gl.DEPTH_TEST); gl.depthFunc(gl.LEQUAL); gl.depthMask(false); gl.disable(gl.CULL_FACE);
     const cy = Math.cos(cam.yaw), sy = Math.sin(cam.yaw), cp = Math.cos(cam.pitch), sp = Math.sin(cam.pitch);
     gl.uniformMatrix3fv(u.uCamRot, false, new Float32Array([cy, 0, -sy, sy * sp, cp, cy * sp, sy * cp, -sp, cy * cp]));
     gl.uniform1f(u.uTan, Math.tan(cam.fov / 2)); gl.uniform1f(u.uAspect, aspect); gl.uniform1f(u.uTime, state.time % 7200); gl.uniform1f(u.uBright, state.bright);
@@ -670,13 +746,14 @@ void main(){ vec4 c = texture2D(uM, v), m = vec4(0.0); for (int i = 0; i < 12; i
   /** Start a frame: clear, draw sky and the static map. cam = {x,y,z,yaw,pitch,roll,fov}. */
   function begin(cam, o = {}) {
     const w = canvas.width, h = canvas.height, aspect = w / h;
-    state.cam = [cam.x, cam.y, cam.z]; state.look = { yaw: cam.yaw, pitch: cam.pitch }; state.mist = o.mist || 0; state.bright = o.brightness || 1; state.fogScale = o.fogScale || 1; state.time = o.time || 0;
+    state.cam = [cam.x, cam.y, cam.z]; state.look = { yaw: cam.yaw, pitch: cam.pitch }; state.mist = o.mist || 0; state.plain = !!o.plain; state.bright = o.brightness || 1; state.fogScale = o.fogScale || 1; state.time = o.time || 0;
     state.shadowQ = o.shadowQuality === 0 ? 0 : 1; state.fov = cam.fov; state.fx = o.fx || { ao: 0, bloom: 0, sharp: 0, samples: 4 };
     if (state.mapRef && state.theme && shadowOk) moveShadow(cam.x, cam.z);
     { let best = null, bs = 0; for (const l of o.keyLights || []) { const d = Math.hypot(l.x - cam.x, l.z - cam.z), s = (1 - d / 16) * (l.c[0] + l.c[1]); if (d < 16 && s > bs) { bs = s; best = l; } }       // the light that throws the shadows: the nearest lamp, else the moon
       const w = best ? norm3([(best.x - cam.x + Math.sin(cam.yaw) * 5) * 0.55, Math.max(2.4, best.y), (best.z - cam.z + Math.cos(cam.yaw) * 5) * 0.55]) : state.theme.sun, k = 0.06; dyn.dir = norm3(dyn.dir.map((v, i) => v + (w[i] - v) * k)); }
     bindDyn();
-    if (post) { try { post.begin(rw, rh, state.fx.samples || 1); } catch (e) { console.warn(e.message + '; post-processing off'); post = null; } }
+    // (if the HDR targets can't be made after all, the shaders built for them are no use: start over without them)
+    if (post) { try { post.begin(rw, rh, state.fx.samples || 1); } catch (e) { console.warn(e.message + '; post-processing off'); post = null; if (hdr) { let again = false; try { again = !sessionStorage.getItem('nb.nohdr'); sessionStorage.setItem('nb.nohdr', '1'); } catch { /* private window */ } if (again) location.reload(); } } }
     if (!post) { gl.bindFramebuffer(gl.FRAMEBUFFER, null); gl.viewport(0, 0, w, h); }
     const dim = o.weather === 'rain' ? 0.72 : 1;
     const proj = M4.perspective(M4.ident(), cam.fov, aspect, NEAR, FAR);
@@ -697,15 +774,16 @@ void main(){ vec4 c = texture2D(uM, v), m = vec4(0.0); for (int i = 0; i < 12; i
     gl.uniform1f(U.uFogOn, 1); gl.uniform1f(U.uEmit, 0); gl.uniform1f(U.uAlpha, 1); gl.uniform1f(U.uUseTint, 0);
     gl.uniform1f(U.uShadowOn, shadowOk ? 1 : 0); gl.uniform1f(U.uShadowTexel, 1 / SHADOW_SIZE); gl.uniform1f(U.uShadowQ, state.shadowQ);
     setCommon(dim);
+    if (hdr) gl.uniform1f(U.uWorld, texQ === 'low' ? 0 : 1);
     const see = state.mapRef && (state.mapRef.lane || state.mapRef.cells) ? viewTest(cam, state.theme.fogFar * state.fogScale + 3) : null;
     for (const g of state.groups) {
       if (g.noShadow && state.hideCeil) continue;
       const h = texQ !== 'low' && hi[g.tex || g.mat], det = h && h.d ? 1 : 0;
       if (det) { gl.activeTexture(gl.TEXTURE2); gl.bindTexture(gl.TEXTURE_2D, h.d); gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, h.c); state.curTex = ''; } else setTex(g.tex || g.mat);
-      gl.uniform1f(U.uDetOn, det); gl.uniform1f(U.uEmit, g.emit); gl.uniform1f(U.uMicro, g.emit ? 0 : det ? 0.06 : (MICRO[g.mat] ?? 0.2)); gl.uniform1f(U.uSpec, g.emit ? 0 : det ? 0.5 : (SPEC[g.mat] ?? 0));
+      gl.uniform1f(U.uDetOn, det); if (hdr) gl.uniform1f(U.uWet, g.emit ? 0 : (WET[g.mat] ?? 0) * (state.wetK ?? 1)); gl.uniform1f(U.uEmit, g.emit); gl.uniform1f(U.uMicro, g.emit ? 0 : det ? 0.06 : (MICRO[g.mat] ?? 0.2)); gl.uniform1f(U.uSpec, g.emit ? 0 : det ? 0.5 : (SPEC[g.mat] ?? 0));
       bindMesh(g); drawParts(g, see);
     }
-    gl.uniform1f(U.uDetOn, 0); gl.uniform1f(U.uMicro, 0); gl.uniform1f(U.uSpec, 0); gl.uniform1f(U.uEmit, 0); drawNotes(); resetUC();
+    gl.uniform1f(U.uDetOn, 0); gl.uniform1f(U.uMicro, 0); gl.uniform1f(U.uSpec, 0); gl.uniform1f(U.uEmit, 0); if (hdr) { gl.uniform1f(U.uWorld, 0); gl.uniform1f(U.uWet, 0); } drawNotes(); resetUC();
     setTex('plain'); boundMesh = null;
     drawStains(see); drawSky(cam, aspect, dim);
   }
@@ -799,7 +877,7 @@ void main(){ vec4 c = texture2D(uM, v), m = vec4(0.0); for (int i = 0; i < 12; i
   function haze(x, y, z, size, col, a) { const b = viewBasis(); card(4, [x, y, z], b.r.map(v => v * size), b.u.map(v => v * size), [...col, a], (x * 0.13 + z * 0.29) % 1); }
   function flushCards() {
     if (!cardQ.length) return;
-    cardP ||= program(gl, CARD_VS, CARD_FS, ['aPos', 'aUV', 'aCol']); cardB ||= gl.createBuffer(); const cam = state.cam, d = new Float32Array(cardQ.length * 66); let o = 0;
+    cardP ||= program(gl, CARD_VS, tn(CARD_FS), ['aPos', 'aUV', 'aCol']); cardB ||= gl.createBuffer(); const cam = state.cam, d = new Float32Array(cardQ.length * 66); let o = 0;
     for (const c of cardQ) c[6] = c[0] >= 1 && c[0] <= 3 || c[0] === 6 || c[0] === 9 ? 1e6 : Math.hypot(c[1][0] - cam[0], c[1][1] - cam[1], c[1][2] - cam[2]);
     cardQ.sort((a, b) => b[6] - a[6]);
     for (const [k, p, r, u, c, s] of cardQ) for (const [a, b] of [[-1, -1], [1, -1], [1, 1], [-1, -1], [1, 1], [-1, 1]]) { d.set([p[0] + r[0] * a + u[0] * b, p[1] + r[1] * a + u[1] * b, p[2] + r[2] * a + u[2] * b, a, b, k, s, c[0], c[1], c[2], c[3]], o); o += 11; }
@@ -811,7 +889,7 @@ void main(){ vec4 c = texture2D(uM, v), m = vec4(0.0); for (int i = 0; i < 12; i
   }
   function flushFlames() {
     if (!flameQ.length) return;
-    flameP ||= program(gl, FLAME_VS, FLAME_FS, ['aPos', 'aUV']); flameB ||= gl.createBuffer();
+    flameP ||= program(gl, FLAME_VS, tn(FLAME_FS), ['aPos', 'aUV']); flameB ||= gl.createBuffer();
     const cam = state.cam, d = new Float32Array(flameQ.length * 42); let o = 0;
     flameQ.sort((a, b) => Math.hypot(b[0] - cam[0], b[2] - cam[2]) - Math.hypot(a[0] - cam[0], a[2] - cam[2]));
     for (const [x, y, z, w, h, s, k] of flameQ) { const l = Math.hypot(x - cam[0], z - cam[2]) || 1, rx = (z - cam[2]) / l * w / 2, rz = -(x - cam[0]) / l * w / 2; for (const [u, v] of [[-1, 0], [1, 0], [1, 1], [-1, 0], [1, 1], [-1, 1]]) { d.set([x + rx * u, y + h * v, z + rz * u, u, v, s, k], o); o += 7; } }
@@ -869,7 +947,7 @@ void main(){ vec4 c = texture2D(uM, v), m = vec4(0.0); for (int i = 0; i < 12; i
     return { x: (cx / cw * 0.5 + 0.5) * canvas.width, y: (1 - (cy / cw * 0.5 + 0.5)) * canvas.height, w: cw };
   }
 
-  return { gl, setMap, resize, begin, occlude, end, flushCrowd, get post() { return post && post.info; }, character, survivorModel, survivor, models, onModels(f) { state.onModels = f; }, box, rbox, boxRot, limb, tube, sphere, blob, flame, card, haze, viewBasis, texture, rotate, drawMesh, meshes, rboxMesh, capsuleMesh,
+  return { gl, setMap, resize, begin, occlude, end, flushCrowd, hdr, viewBasis, set wetK(v) { state.wetK = v; }, lit: { LP, LC, LD }, get post() { return post && post.info; }, character, survivorModel, survivor, models, onModels(f) { state.onModels = f; }, box, rbox, boxRot, limb, tube, sphere, blob, flame, card, haze, viewBasis, texture, rotate, drawMesh, meshes, rboxMesh, capsuleMesh,
     transparent, lines, style, mark, loftMesh, drawBaked, setLights, span, beginViewmodel, endViewmodel, project, state, shadowOk, uploadTextures };
 }
 

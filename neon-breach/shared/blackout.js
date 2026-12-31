@@ -139,7 +139,7 @@ function blackout(k = 0, mask = 0) {
     id: 'blackout', name: 'Blackout', chapter: 1, next: 'underpass', open: true, ends, navTop: 8,
     desc: "Chapter 1 · The city after the power failed. Start at Sal's diner, the Meridian hotel or the fifth precinct, go up through the flats, over the shops and across the roofs, then choose: the metro stairs or the loading dock.",
     names: ["SAL'S DINER", 'THE MERIDIAN HOTEL', 'THE FIFTH PRECINCT'], meetName: 'MERCER SQUARE',
-    theme: { city: true, sky: [0.035, 0.04, 0.055], fog: [0.046, 0.033, 0.030], fogNear: 6, fogFar: 46, sun: [0.35, 0.8, 0.45], light: 0.6 },
+    theme: { city: true, grade: { shadow: [0.88, 0.99, 1.12], mid: [1.0, 0.99, 0.98], high: [1.08, 1.0, 0.90], sat: 1.04, contrast: 0.22 }, sky: [0.035, 0.04, 0.055], fog: [0.046, 0.033, 0.030], fogNear: 6, fogFar: 46, sun: [0.35, 0.8, 0.45], light: 0.6 },
     exits: [{ id: 'metro', sign: 'METRO STAIRS', door: 'doorE', box: zone(ends[0]) }, { id: 'dock', sign: 'LOADING DOCK', door: 'doorF', box: zone(ends[1]) }], fork: { x: hx, z: hz },
   });
 }

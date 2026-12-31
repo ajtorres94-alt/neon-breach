@@ -8,6 +8,13 @@
 // Everything is 10 bits per channel with a final dither, which removes the banding in dark fog. If WebGL 2 or a target is
 // missing, createPost returns null and the renderer draws straight to the screen as it used to.
 
+/** The film curve the whole picture goes through at the very end, and its inverse: shaders that think in screen colours (sky, fire, particles, fog) put them through untone() so they come out as meant, and anything brighter than the screen glows. */
+export const TONE = `float tone1(float x){ x = max(x, 0.0) * 1.12; float y = (x * (2.51 * x + 0.03)) / (x * (2.43 * x + 0.59) + 0.14); return min(y, 1.0) * mix(0.8, 1.0, smoothstep(1.2, 7.0, x)); }
+float untone1(float y){ float z = clamp(y / 0.8, 0.0, 0.93), a = 2.51 - 2.43 * z, b = 0.03 - 0.59 * z; return (-b + sqrt(max(b * b + 4.0 * a * 0.14 * z, 0.0))) / (2.0 * a) / 1.12 + max(y - 0.744, 0.0) * 4.0; }
+vec3 tone(vec3 c){ return vec3(tone1(c.r), tone1(c.g), tone1(c.b)); }
+vec3 untone(vec3 c){ return vec3(untone1(c.r), untone1(c.g), untone1(c.b)); }
+`;
+
 const VS = `#version 300 es
 out vec2 uv; void main(){ vec2 p = vec2(float((gl_VertexID << 1) & 2), float(gl_VertexID & 2)); uv = p; gl_Position = vec4(p * 2.0 - 1.0, 0.0, 1.0); }`;
 const HEAD = `#version 300 es
@@ -15,6 +22,54 @@ precision highp float; precision highp sampler2D; in vec2 uv; out vec4 o;
 `;
 const LINZ = `uniform vec2 uNF; float linZ(float d){ return 2.0 * uNF.x * uNF.y / (uNF.y + uNF.x - (d * 2.0 - 1.0) * (uNF.y - uNF.x)); }
 `;
+// Reflections in standing water and on damp ground: from every wet pixel a ray is followed through the depth buffer until it meets something. Where the ground is only damp the image it finds is blurred.
+const SSR_FS = HEAD + LINZ + `uniform sampler2D uTex; uniform sampler2D uSharpT; uniform sampler2D uDepth; uniform vec2 uTan; uniform vec3 uR, uU, uF, uCam; uniform float uAmt, uTime;
+float h(vec2 p){ p = fract(p * vec2(123.34, 456.21)); p += dot(p, p + 45.32); return fract(p.x * p.y); }
+float n2(vec2 p){ vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f); return mix(mix(h(i), h(i + vec2(1, 0)), f.x), mix(h(i + vec2(0, 1)), h(i + vec2(1, 1)), f.x), f.y); }
+void main(){
+  float m = (1.0 - textureLod(uSharpT, uv, 0.0).a) / 0.75; if (m < 0.03) discard; m = min(m, 1.0);
+  float z = linZ(textureLod(uDepth, uv, 0.0).r); if (z > 60.0) discard; vec3 P = vec3((uv * 2.0 - 1.0) * uTan * z, z), W = uCam + uR * P.x + uU * P.y + uF * P.z;
+  float far = 1.0 / (1.0 + z * 0.12); vec2 g = vec2(n2(W.xz * 9.0 + uTime * 0.35) - n2(W.xz * 9.0 + vec2(0.7, 0.2) + uTime * 0.35), n2(W.xz * 8.0 - uTime * 0.3 + 5.0) - n2(W.xz * 8.0 + vec2(0.2, 0.7) - uTime * 0.3 + 5.0)) * (0.035 + 0.10 * (1.0 - m)) * far;      // the skin of the water is never quite still
+  vec3 nw = normalize(vec3(g.x, 1.0, g.y)), N = vec3(dot(nw, uR), dot(nw, uU), dot(nw, uF)), V = normalize(P), R = reflect(V, N); float nv = max(dot(-V, N), 0.0);
+  float jit = 0.7 + 0.6 * fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715)))), t = 0.12 * jit, dt = 0.16 * jit, hit = 0.0; vec2 q = uv;
+  for (int i = 0; i < 26; i++) {
+    t += dt; vec3 S = P + R * t; if (S.z < 0.08) break; q = S.xy / (uTan * S.z) * 0.5 + 0.5; if (q.x < 0.0 || q.x > 1.0 || q.y > 1.0 || q.y < 0.0) break;
+    float d = textureLod(uDepth, q, 0.0).r, e = S.z - linZ(d);
+    if (e > 0.0 && e < 0.22 + dt * 1.7) { float a = t - dt, b = t; for (int k = 0; k < 5; k++) { float c = (a + b) * 0.5; vec3 M = P + R * c; vec2 w = M.xy / (uTan * M.z) * 0.5 + 0.5; if (M.z > linZ(textureLod(uDepth, w, 0.0).r)) { b = c; q = w; } else a = c; } t = b; hit = 1.0; break; }
+    if (i == 25 && d > 0.99999) hit = 0.9;                                          // nothing in the way: the sky
+    dt *= 1.19;
+  }
+  if (hit <= 0.0) discard; vec2 ed = min(q, 1.0 - q); float fade = smoothstep(0.0, 0.10, min(ed.x, ed.y * 1.4)), lod = clamp((1.0 - m) * 5.0 + log2(1.0 + t * (0.25 + 2.2 * (1.0 - m))) , 0.0, 5.5);
+  vec3 c = min(textureLod(uTex, q, lod).rgb, vec3(9.0)); float F = 0.10 + 0.90 * pow(1.0 - nv, 4.0); o = vec4(c * F * mix(0.45, 1.0, m) * m * hit * fade * uAmt, 0.0);
+}`;
+// Light hanging in the damp air. Lamps have an exact answer for what a ray gathers from them; torches and searchlights are stepped through. Output alpha = distance, for the depth-aware blur.
+const AIR_FS = HEAD + LINZ + `uniform sampler2D uDepth; uniform vec2 uTan; uniform vec3 uR, uU, uF, uCam, uFogC; uniform vec4 uLP[8]; uniform vec3 uLC[8]; uniform vec4 uLD[8]; uniform float uAmt, uTime;
+float h(vec3 p){ p = fract(p * 0.3183099 + 0.1); p *= 17.0; return fract(p.x * p.y * p.z * (p.x + p.y + p.z)); }
+float n3(vec3 p){ vec3 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f); return mix(mix(mix(h(i), h(i + vec3(1, 0, 0)), f.x), mix(h(i + vec3(0, 1, 0)), h(i + vec3(1, 1, 0)), f.x), f.y), mix(mix(h(i + vec3(0, 0, 1)), h(i + vec3(1, 0, 1)), f.x), mix(h(i + vec3(0, 1, 1)), h(i + vec3(1, 1, 1)), f.x), f.y), f.z); }
+float hg(float c, float g){ return (1.0 - g * g) / pow(1.0 + g * g - 2.0 * g * c, 1.5); }
+void main(){
+  float z = min(linZ(textureLod(uDepth, uv, 0.0).r), 60.0); vec3 p = vec3((uv * 2.0 - 1.0) * uTan, 1.0); float len = length(p), T = z * len; vec3 rd = (uR * p.x + uU * p.y + uF) / len, sum = vec3(0.0);
+  float jit = fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715))));
+  for (int i = 0; i < 8; i++) {
+    vec3 lc = uLC[i]; if (lc.x + lc.y + lc.z <= 0.0) continue; float r = uLP[i].w; vec3 q = uCam - uLP[i].xyz; float b = dot(rd, q), h2 = dot(q, q) - b * b; if (h2 > r * r) continue;
+    float half_ = sqrt(r * r - h2), t0 = max(0.0, -b - half_), t1 = min(T, -b + half_); if (t1 <= t0) continue;
+    if (uLD[i].w <= -1.0) {
+      float hh = sqrt(h2 + 0.06), w = 1.0 - sqrt(max(h2, 0.0)) / r, tm = clamp(-b, t0, t1); w *= w; float den = 0.55 + 0.9 * n3((uCam + rd * tm) * vec3(0.55, 0.9, 0.55) + vec3(uTime * 0.12, -uTime * 0.05, uTime * 0.07));
+      sum += lc * (atan((t1 + b) / hh) - atan((t0 + b) / hh)) / hh * w * 0.020 * den;
+    } else {
+      float dt = (t1 - t0) / 10.0, acc = 0.0; for (int k = 0; k < 10; k++) { float t = t0 + (float(k) + jit) * dt; vec3 x = q + rd * t; float d = max(length(x), 0.35), a = dot(x / d, uLD[i].xyz), c = clamp((a - uLD[i].w) / (1.0 - uLD[i].w), 0.0, 1.0); if (c > 0.0) acc += c * c * (1.0 - d / r) / (1.0 + 0.05 * d * d) * smoothstep(0.35, 1.6, t) * (0.45 + 1.1 * n3((uCam + rd * t) * 0.8 + vec3(uTime * 0.16, -uTime * 0.06, uTime * 0.1))); }
+      sum += lc * acc * dt * 0.030 * hg(dot(uLD[i].xyz, -rd), 0.45);
+    }
+  }
+  o = vec4(min(sum * uAmt, vec3(6.0)), z);
+}`;
+const AIRBLUR_FS = HEAD + `uniform sampler2D uTex; uniform vec2 uDir;
+void main(){ vec4 c = textureLod(uTex, uv, 0.0); vec3 s = c.rgb; float w = 1.0; for (int i = -4; i <= 4; i++) { if (i == 0) continue; vec4 t = textureLod(uTex, uv + uDir * float(i), 0.0); float k = exp(-float(i * i) * 0.12) * max(0.0, 1.0 - abs(t.a - c.a) / (0.25 + c.a * 0.10)); s += t.rgb * k; w += k; } o = vec4(s / w, c.a); }`;
+const AIRUP_FS = HEAD + LINZ + `uniform sampler2D uTex; uniform sampler2D uDepth; uniform vec2 uHalf;
+void main(){ float zc = min(linZ(textureLod(uDepth, uv, 0.0).r), 60.0), w = 0.0; vec3 s = vec3(0.0); vec2 g = uv / uHalf - 0.5, b = floor(g), f = g - b;
+  for (int j = 0; j < 2; j++) for (int i = 0; i < 2; i++) { vec2 q = vec2(float(i), float(j)); vec4 t = textureLod(uTex, (b + q + 0.5) * uHalf, 0.0); float k = mix(1.0 - f.x, f.x, q.x) * mix(1.0 - f.y, f.y, q.y) / (0.05 + abs(t.a - zc)) + 1e-4; s += t.rgb * k; w += k; }
+  o = vec4(s / w, 0.0); }`;
+const COPY_FS = HEAD + `uniform sampler2D uTex; void main(){ o = vec4(min(textureLod(uTex, uv, 0.0).rgb, vec3(12.0)), 1.0); }`;
 // Occlusion around each pixel within RADIUS metres. Output: r = visibility, gb = distance (packed) for the depth-aware blur.
 const AO_FS = HEAD + LINZ + `uniform sampler2D uDepth; uniform vec2 uTan; uniform vec2 uPx; uniform float uH;
 const float RADIUS = 0.6; const int N = 14;
@@ -53,18 +108,27 @@ void main(){ float zc = linZ(textureLod(uDepth, uv, 0.0).r), s = 0.0, w = 0.0;
     float k = mix(1.0 - f.x, f.x, q.x) * mix(1.0 - f.y, f.y, q.y) / (0.02 + abs(z(t) - min(zc, 63.99))) + 1e-4; s += t.r * k; w += k; }
   float v = mix(1.0, s / w, uAmt); o = vec4(mix(vec3(0.02, 0.025, 0.05), vec3(1.0), v), 1.0); }`;   // shadows lean slightly cool
 const BRIGHT_FS = HEAD + `uniform sampler2D uTex; uniform vec2 uPx;
+#ifdef HDR
+vec3 b(vec2 p){ vec3 c = min(textureLod(uTex, p, 0.0).rgb, vec3(14.0)); float m = max(c.r, max(c.g, c.b)), k = max(m - 0.85, 0.0); return c * (k * k / (k + 0.6)) / max(m, 1e-3) / (1.0 + m * 0.09); }                      // real light units: only what is brighter than white glows, and single sparkles can't flood the picture
+#else
 vec3 b(vec2 p){ vec3 c = textureLod(uTex, p, 0.0).rgb; float m = max(c.r, max(c.g, c.b)); return c * smoothstep(0.78, 0.95, m) * 2.2; }   // lit surfaces top out at 0.8
+#endif
 void main(){ o = vec4((b(uv + uPx * vec2(-0.5, -0.5)) + b(uv + uPx * vec2(1.5, -0.5)) + b(uv + uPx * vec2(-0.5, 1.5)) + b(uv + uPx * vec2(1.5, 1.5))) * 0.25, 1.0); }`;
 const DOWN_FS = HEAD + `uniform sampler2D uTex; uniform vec2 uPx;
 void main(){ vec3 c = textureLod(uTex, uv, 0.0).rgb * 4.0; for (int i = 0; i < 4; i++) c += textureLod(uTex, uv + uPx * vec2(i < 2 ? -1.0 : 1.0, (i & 1) == 0 ? -1.0 : 1.0), 0.0).rgb; o = vec4(c / 8.0, 1.0); }`;
 const UP_FS = HEAD + `uniform sampler2D uTex; uniform vec2 uPx; uniform float uAmt;
 void main(){ vec3 c = vec3(0.0); for (int j = -1; j <= 1; j++) for (int i = -1; i <= 1; i++) c += textureLod(uTex, uv + uPx * vec2(float(i), float(j)), 0.0).rgb * float((2 - abs(i)) * (2 - abs(j))); o = vec4(c / 16.0 * uAmt, 1.0); }`;
 // FXAA (edge direction from luma, blend along it) + bloom.
-const COMP_FS = HEAD + `uniform sampler2D uTex; uniform sampler2D uBloom; uniform vec2 uPx; uniform float uBloomAmt; uniform float uFilm;
+const COMP_FS = HEAD + `uniform sampler2D uTex; uniform sampler2D uBloom; uniform vec2 uPx; uniform float uBloomAmt; uniform float uFilm; uniform vec3 uShadowC, uMidC, uHighC; uniform vec2 uSatCon;
 float hd(vec2 p){ p = fract(p * vec2(123.34, 456.21)); p += dot(p, p + 45.32); return fract(p.x * p.y); }
 float dirt(vec2 p){ float s = 0.0; for (int k = 0; k < 2; k++) { vec2 q = p * (k == 0 ? 7.0 : 15.0), i = floor(q), f = fract(q); float r = hd(i + float(k) * 7.0); vec2 c = vec2(hd(i + 3.1), hd(i + 5.7)) * 0.5 + 0.25; s += step(0.55, r) * smoothstep(0.32 * r, 0.05, length(f - c)) * r; } return s; }   // smudges on the lens: only seen where something bright glows behind them
 float L(vec3 c){ return dot(c, vec3(0.299, 0.587, 0.114)); }
+#ifdef HDR
+/** Film curve, then the chapter's colour grade: a tint each for shadows, middle and highlights, saturation, and contrast round a dark grey. */
+vec3 S(vec2 p){ vec3 c = tone(textureLod(uTex, p, 0.0).rgb); float l = L(c), hi = smoothstep(0.18, 0.75, l), lo = 1.0 - smoothstep(0.0, 0.22, l); c = mix(vec3(l), c, uSatCon.x); c *= uShadowC * lo + uHighC * hi + uMidC * max(1.0 - lo - hi, 0.0); return clamp(mix(c, c * c * (3.0 - 2.0 * c) * 1.12, uSatCon.y * smoothstep(0.02, 0.35, l)), 0.0, 1.0); }
+#else
 vec3 S(vec2 p){ return textureLod(uTex, p, 0.0).rgb; }
+#endif
 vec3 fxaa(){
   vec3 m = S(uv); float lm = L(m), a = L(S(uv + vec2(-0.5, -0.5) * uPx)), b = L(S(uv + vec2(0.5, -0.5) * uPx)), c = L(S(uv + vec2(-0.5, 0.5) * uPx)), d = L(S(uv + vec2(0.5, 0.5) * uPx));
   float lo = min(lm, min(min(a, b), min(c, d))), hi = max(lm, max(max(a, b), max(c, d)));
@@ -75,7 +139,11 @@ vec3 fxaa(){
   vec3 A = 0.5 * (S(uv - dir * 0.1667) + S(uv + dir * 0.1667)), B = A * 0.5 + 0.25 * (S(uv - dir * 0.5) + S(uv + dir * 0.5)); float lb = L(B);
   return (lb < lo || lb > hi) ? A : B;
 }
-void main(){ vec3 c = fxaa(), g = textureLod(uBloom, uv, 0.0).rgb * uBloomAmt; if (uFilm > 0.0) g *= 1.0 + uFilm * 1.1 * dirt(uv * vec2(uPx.y / uPx.x, 1.0)); o = vec4(1.0 - (1.0 - clamp(c, 0.0, 1.0)) * (1.0 - clamp(g, 0.0, 1.0)), 1.0); }`;   // screen blend: never clips
+void main(){ vec3 c = fxaa(), g = textureLod(uBloom, uv, 0.0).rgb * uBloomAmt;
+#ifdef HDR
+  g = 1.0 - exp(-g * 0.42);
+#endif
+  if (uFilm > 0.0) g *= 1.0 + uFilm * 1.1 * dirt(uv * vec2(uPx.y / uPx.x, 1.0)); o = vec4(1.0 - (1.0 - clamp(c, 0.0, 1.0)) * (1.0 - clamp(g, 0.0, 1.0)), 1.0); }`;   // screen blend: never clips
 const FINAL_FS = HEAD + `uniform sampler2D uTex; uniform vec2 uSize; uniform float uSharp; uniform float uScaled; uniform float uFilm; uniform float uSeed;
 vec3 S(vec2 p){ return textureLod(uTex, p, 0.0).rgb; }
 void main(){
@@ -103,9 +171,18 @@ void main(){
   o = vec4(c + d / 255.0, 1.0);
 }`;
 
+/** Colour grade when a chapter has none of its own. */
+const GRADE = { shadow: [0.96, 1.0, 1.06], mid: [1, 1, 1], high: [1.03, 1.0, 0.96], sat: 1, contrast: 0.12 };
 export function createPost(gl) {
   if (typeof WebGL2RenderingContext === 'undefined' || !(gl instanceof WebGL2RenderingContext)) return null;
+  // true HDR needs half-float targets that can be multisampled: try one before anything is compiled for it
+  let off = false; try { off = !!sessionStorage.getItem('nb.nohdr'); } catch { /* private window */ }
+  const hdr = !off && !window.__noHDR && !!(gl.getExtension('EXT_color_buffer_float') || gl.getExtension('EXT_color_buffer_half_float')) && (() => {
+    const fb = gl.createFramebuffer(), rb = gl.createRenderbuffer(); gl.bindFramebuffer(gl.FRAMEBUFFER, fb); gl.bindRenderbuffer(gl.RENDERBUFFER, rb); gl.renderbufferStorageMultisample(gl.RENDERBUFFER, Math.min(4, gl.getParameter(gl.MAX_SAMPLES)), gl.RGBA16F, 64, 64); gl.framebufferRenderbuffer(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.RENDERBUFFER, rb);
+    const ok = gl.checkFramebufferStatus(gl.FRAMEBUFFER) === gl.FRAMEBUFFER_COMPLETE && !gl.getError(); gl.bindFramebuffer(gl.FRAMEBUFFER, null); gl.deleteFramebuffer(fb); gl.deleteRenderbuffer(rb); return ok;
+  })();
   const prog = (fs) => {
+    if (hdr) fs = fs.replace(HEAD, HEAD + '#define HDR\n' + TONE);
     const p = gl.createProgram();
     for (const [ty, src] of [[gl.VERTEX_SHADER, VS], [gl.FRAGMENT_SHADER, fs]]) { const s = gl.createShader(ty); gl.shaderSource(s, src); gl.compileShader(s); if (!gl.getShaderParameter(s, gl.COMPILE_STATUS)) throw new Error('post shader: ' + gl.getShaderInfoLog(s)); gl.attachShader(p, s); }
     gl.linkProgram(p); if (!gl.getProgramParameter(p, gl.LINK_STATUS)) throw new Error('post link: ' + gl.getProgramInfoLog(p));
@@ -113,7 +190,7 @@ export function createPost(gl) {
     return { p, u };
   };
   let P;
-  try { P = { ao: prog(AO_FS), blur: prog(BLUR_FS), aoApply: prog(AO_APPLY_FS), bright: prog(BRIGHT_FS), down: prog(DOWN_FS), up: prog(UP_FS), comp: prog(COMP_FS), final: prog(FINAL_FS) }; } catch (e) { console.warn(e.message); return null; }
+  try { P = { ao: prog(AO_FS), blur: prog(BLUR_FS), aoApply: prog(AO_APPLY_FS), bright: prog(BRIGHT_FS), down: prog(DOWN_FS), up: prog(UP_FS), comp: prog(COMP_FS), final: prog(FINAL_FS), ...(hdr ? { ssr: prog(SSR_FS), air: prog(AIR_FS), airBlur: prog(AIRBLUR_FS), airUp: prog(AIRUP_FS), copy: prog(COPY_FS) } : null) }; } catch (e) { console.warn(e.message); return null; }
 
   const UNIT = 4;                                        // post textures live on units 4+, so the world renderer's bindings survive
   let T = null, W = 0, H = 0, SMP = -1;
@@ -125,6 +202,7 @@ export function createPost(gl) {
     for (const k of [gl.TEXTURE_WRAP_S, gl.TEXTURE_WRAP_T]) gl.texParameteri(gl.TEXTURE_2D, k, gl.CLAMP_TO_EDGE);
     return t;
   }
+  const lightTex = (w, h, f = gl.LINEAR) => mkTex(w, h, gl.RGBA16F, gl.RGBA, gl.HALF_FLOAT, f);
   const colTex = (w, h) => mkTex(w, h, gl.RGB10_A2, gl.RGBA, gl.UNSIGNED_INT_2_10_10_10_REV, gl.LINEAR);
   function target(w, h, tex, depth) {
     const fb = gl.createFramebuffer(); gl.bindFramebuffer(gl.FRAMEBUFFER, fb);
@@ -142,13 +220,14 @@ export function createPost(gl) {
   function alloc(w, h, samples) {
     free(); W = w; H = h; SMP = samples; const all = [], add = (t) => (all.push(t), t), half = (v, k) => Math.max(1, v >> k);
     T = { all };
-    T.scene = add(target(w, h, colTex(w, h), mkTex(w, h, gl.DEPTH_COMPONENT24, gl.DEPTH_COMPONENT, gl.UNSIGNED_INT, gl.NEAREST)));
+    T.scene = add(target(w, h, hdr ? lightTex(w, h) : colTex(w, h), mkTex(w, h, gl.DEPTH_COMPONENT24, gl.DEPTH_COMPONENT, gl.UNSIGNED_INT, gl.NEAREST)));
     const ao = () => add(target(half(w, 1), half(h, 1), mkTex(half(w, 1), half(h, 1), gl.RGBA8, gl.RGBA, gl.UNSIGNED_BYTE, gl.NEAREST)));
     T.ao = ao(); T.ao2 = ao(); T.comp = add(target(w, h, colTex(w, h)));
-    T.bloom = [1, 2, 3, 4, 5].map(k => add(target(half(w, k), half(h, k), colTex(half(w, k), half(h, k)))));
+    T.bloom = [1, 2, 3, 4, 5].map(k => add(target(half(w, k), half(h, k), (hdr ? lightTex : colTex)(half(w, k), half(h, k)))));
+    if (hdr) { const l = (f) => add(target(half(w, 1), half(h, 1), lightTex(half(w, 1), half(h, 1), f))); T.air = l(gl.NEAREST); T.air2 = l(gl.NEAREST); T.mir = l(gl.LINEAR); gl.activeTexture(gl.TEXTURE0 + UNIT); gl.bindTexture(gl.TEXTURE_2D, T.mir.tex); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR); gl.generateMipmap(gl.TEXTURE_2D); }
     if (samples > 1) {
       const fb = gl.createFramebuffer(), c = gl.createRenderbuffer(), d = gl.createRenderbuffer(); gl.bindFramebuffer(gl.FRAMEBUFFER, fb);
-      gl.bindRenderbuffer(gl.RENDERBUFFER, c); gl.renderbufferStorageMultisample(gl.RENDERBUFFER, samples, gl.RGB10_A2, w, h); gl.framebufferRenderbuffer(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.RENDERBUFFER, c);
+      gl.bindRenderbuffer(gl.RENDERBUFFER, c); gl.renderbufferStorageMultisample(gl.RENDERBUFFER, samples, hdr ? gl.RGBA16F : gl.RGB10_A2, w, h); gl.framebufferRenderbuffer(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.RENDERBUFFER, c);
       gl.bindRenderbuffer(gl.RENDERBUFFER, d); gl.renderbufferStorageMultisample(gl.RENDERBUFFER, samples, gl.DEPTH_COMPONENT24, w, h); gl.framebufferRenderbuffer(gl.FRAMEBUFFER, gl.DEPTH_ATTACHMENT, gl.RENDERBUFFER, d);
       T.ms = { fb, c, d }; if (gl.checkFramebufferStatus(gl.FRAMEBUFFER) !== gl.FRAMEBUFFER_COMPLETE) throw new Error('multisampled target incomplete');
     }
@@ -180,8 +259,24 @@ export function createPost(gl) {
       if (!T.ms) gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.DEPTH_ATTACHMENT, gl.TEXTURE_2D, T.scene.depth, 0);
       gl.disable(gl.BLEND); gl.enable(gl.DEPTH_TEST); gl.enable(gl.CULL_FACE); gl.depthMask(true); gl.activeTexture(gl.TEXTURE0);
     },
-    /** Finish the frame on the canvas (outW x outH). */
-    end(outW, outH, o) {
+    hdr,
+    /** Add what the wet ground mirrors. Needs the multisampled target, so the scene can be read while it is drawn on. */
+    reflect(v, amt) {
+      if (!T || !T.ms || !hdr) return; resolve(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT); flat();
+      pass(P.copy, T.mir.fb, T.mir.w, T.mir.h, (u) => gl.uniform1i(u.uTex, bind(0, T.scene.tex))); bind(0, T.mir.tex); gl.generateMipmap(gl.TEXTURE_2D); gl.enable(gl.BLEND); gl.blendFunc(gl.ONE, gl.ONE);
+      pass(P.ssr, drawFb(), W, H, (u) => { gl.uniform1i(u.uTex, bind(0, T.mir.tex)); gl.uniform1i(u.uSharpT, bind(1, T.scene.tex)); gl.uniform1i(u.uDepth, bind(2, T.scene.depth)); gl.uniform2f(u.uNF, v.near, v.far); gl.uniform2f(u.uTan, v.tan * v.aspect, v.tan); gl.uniform3fv(u.uR, v.r); gl.uniform3fv(u.uU, v.u); gl.uniform3fv(u.uF, v.f); gl.uniform3fv(u.uCam, v.cam); gl.uniform1f(u.uAmt, amt); gl.uniform1f(u.uTime, v.time); });
+      gl.disable(gl.BLEND); gl.enable(gl.DEPTH_TEST); gl.enable(gl.CULL_FACE); gl.depthMask(true); gl.activeTexture(gl.TEXTURE0);
+    },
+    /** Add the light that lamps, torches and searchlights leave in the air. */
+    air(v, amt, fog) {
+      if (!T || !T.ms || !hdr) return; resolve(gl.DEPTH_BUFFER_BIT); flat(); const a = T.air, b = T.air2, nf = (u) => gl.uniform2f(u.uNF, v.near, v.far);
+      pass(P.air, a.fb, a.w, a.h, (u) => { gl.uniform1i(u.uDepth, bind(0, T.scene.depth)); nf(u); gl.uniform2f(u.uTan, v.tan * v.aspect, v.tan); gl.uniform3fv(u.uR, v.r); gl.uniform3fv(u.uU, v.u); gl.uniform3fv(u.uF, v.f); gl.uniform3fv(u.uCam, v.cam); gl.uniform4fv(u['uLP[0]'], v.LP); gl.uniform3fv(u['uLC[0]'], v.LC); gl.uniform4fv(u['uLD[0]'], v.LD); gl.uniform1f(u.uAmt, amt); gl.uniform1f(u.uTime, v.time); });
+      pass(P.airBlur, b.fb, a.w, a.h, (u) => { gl.uniform1i(u.uTex, bind(0, a.tex)); gl.uniform2f(u.uDir, 1 / a.w, 0); }); pass(P.airBlur, a.fb, a.w, a.h, (u) => { gl.uniform1i(u.uTex, bind(0, b.tex)); gl.uniform2f(u.uDir, 0, 1 / a.h); });
+      gl.enable(gl.BLEND); gl.blendFunc(gl.ONE, gl.ONE); pass(P.airUp, drawFb(), W, H, (u) => { gl.uniform1i(u.uTex, bind(0, a.tex)); gl.uniform1i(u.uDepth, bind(1, T.scene.depth)); nf(u); gl.uniform2f(u.uHalf, 1 / a.w, 1 / a.h); });
+      gl.disable(gl.BLEND); gl.enable(gl.DEPTH_TEST); gl.enable(gl.CULL_FACE); gl.depthMask(true); gl.activeTexture(gl.TEXTURE0);
+    },
+    /** Finish the frame on the canvas (outW x outH). grade: the chapter's colours (theme.grade). */
+    end(outW, outH, o, grade) {
       if (!T) return;
       resolve(gl.COLOR_BUFFER_BIT); flat(); const B = T.bloom;
       if (o.bloom > 0) {
@@ -191,7 +286,7 @@ export function createPost(gl) {
         for (let i = B.length - 1; i > 0; i--) pass(P.up, B[i - 1].fb, B[i - 1].w, B[i - 1].h, (u) => { gl.uniform1i(u.uTex, bind(0, B[i].tex)); gl.uniform2f(u.uPx, 1 / B[i].w, 1 / B[i].h); gl.uniform1f(u.uAmt, 1.0); });
         gl.disable(gl.BLEND);
       }
-      pass(P.comp, T.comp.fb, W, H, (u) => { gl.uniform1i(u.uTex, bind(0, T.scene.tex)); gl.uniform1i(u.uBloom, bind(1, B[0].tex)); gl.uniform2f(u.uPx, 1 / W, 1 / H); gl.uniform1f(u.uBloomAmt, o.bloom || 0); gl.uniform1f(u.uFilm, o.film || 0); });
+      pass(P.comp, T.comp.fb, W, H, (u) => { gl.uniform1i(u.uTex, bind(0, T.scene.tex)); gl.uniform1i(u.uBloom, bind(1, B[0].tex)); gl.uniform2f(u.uPx, 1 / W, 1 / H); gl.uniform1f(u.uBloomAmt, o.bloom || 0); if (hdr) { const g = { ...GRADE, ...grade }; gl.uniform3fv(u.uShadowC, g.shadow); gl.uniform3fv(u.uMidC, g.mid); gl.uniform3fv(u.uHighC, g.high); gl.uniform2f(u.uSatCon, g.sat, g.contrast); } gl.uniform1f(u.uFilm, o.film || 0); });
       pass(P.final, null, outW, outH, (u) => { gl.uniform1i(u.uTex, bind(0, T.comp.tex)); gl.uniform2f(u.uSize, W, H); gl.uniform1f(u.uSharp, o.sharp); gl.uniform1f(u.uFilm, o.film || 0); gl.uniform1f(u.uSeed, Math.random() * 91); gl.uniform1f(u.uScaled, W === outW && H === outH ? 0 : 1); });
       if (window.__showAO) pass(P.down, null, outW, outH, (u) => { gl.uniform1i(u.uTex, bind(0, T.ao.tex)); gl.uniform2f(u.uPx, 0, 0); });   // test hook: the occlusion buffer (red = visible)
       gl.activeTexture(gl.TEXTURE0); gl.depthMask(true);

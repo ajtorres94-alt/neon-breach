@@ -118,7 +118,7 @@ function harbor(k = 0, mask = 0) {
   return L.assemble({
     id: 'harbor', name: 'Harbor', chapter: 3, next: null, open: true, ys: [HI, 0],
     desc: "Chapter 3 · Finale. Start on the roof of the Ropewalk Flats or in the harbor yard, go under the city by train tunnel and storm drain, climb St. Brannoc's hospital and call the helicopter to its roof.",
-    names: ['THE ROPEWALK FLATS', 'THE HARBOR OFFICE'], meetName: 'ROPEWALK SQUARE', theme: { city: true, sky: [0.032, 0.037, 0.052], fog: [0.044, 0.034, 0.032], fogNear: 7, fogFar: 50, sun: [-0.3, 0.8, 0.5], light: 0.58 },
+    names: ['THE ROPEWALK FLATS', 'THE HARBOR OFFICE'], meetName: 'ROPEWALK SQUARE', theme: { city: true, grade: { shadow: [0.86, 0.98, 1.15], mid: [0.96, 1.0, 1.03], high: [1.05, 1.0, 0.94], sat: 0.94, contrast: 0.20 }, sky: [0.032, 0.037, 0.052], fog: [0.044, 0.034, 0.032], fogNear: 7, fogFar: 50, sun: [-0.3, 0.8, 0.5], light: 0.58 },
     finale: fin, finales: [fin], fork: { x: L.cx(10), z: 40 },
   });
 }

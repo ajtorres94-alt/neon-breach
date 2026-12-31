@@ -133,7 +133,7 @@ function underpass(k = 0, mask = 0) {
   return L.assemble({
     id: 'underpass', name: 'Underpass', chapter: 2, next: 'harbor', open: true, ys: [DK, 0], ends,
     desc: 'Chapter 2 · Out of the city: the jammed highway or the road beneath it, the Moonrise motel, and Lantern Park, where 312 people hid. Walk the coaster, wake the stage, then choose: the stage door or the box office.',
-    names: ['THE SERVICE STAIRS', 'THE TRUCK RAMP'], meetName: 'THE MOONRISE MOTEL', meet: { x: L.pt(Q, -1, 5)[0], y: 0, z: L.pt(Q, -1, 5)[1] }, theme: { sky: [0.030, 0.034, 0.050], fog: [0.036, 0.034, 0.040], fogNear: 7, fogFar: 48, sun: [0.35, 0.8, 0.45], light: 0.6 },
+    names: ['THE SERVICE STAIRS', 'THE TRUCK RAMP'], meetName: 'THE MOONRISE MOTEL', meet: { x: L.pt(Q, -1, 5)[0], y: 0, z: L.pt(Q, -1, 5)[1] }, theme: { grade: { shadow: [0.94, 1.03, 1.02], mid: [1.02, 1.01, 0.95], high: [1.10, 1.02, 0.86], sat: 1.0, contrast: 0.24 }, sky: [0.030, 0.034, 0.050], fog: [0.036, 0.034, 0.040], fogNear: 7, fogFar: 48, sun: [0.35, 0.8, 0.45], light: 0.6 },
     exits: [{ id: 'stage', sign: 'STAGE DOOR', door: 'doorE', box: z(ends[0]) }, { id: 'box', sign: 'BOX OFFICE', door: 'doorF', box: z(ends[1]) }], fork: { x: hx, z: hz },
   });
 }

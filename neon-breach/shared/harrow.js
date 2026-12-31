@@ -213,7 +213,7 @@ function harrow(k = 0, mask = 0) {
     id: 'harrow', name: 'Harrow Creek', chapter: 4, next: null, open: true, navTop: 8, rain: true,
     desc: 'A mill town in the rain. Start at the trailer court, the rail sidings or the motel, fight across the river, then choose: the helicopter on Signal Hill or the boat at the landing.',
     names: ['PINEWOOD TRAILER COURT', 'THE RAIL SIDINGS', 'THE WAYSIDE MOTEL'], meetName: 'MILL SQUARE', crossing: weir ? 'weir' : 'bridge',
-    theme: { sky: [0.075, 0.085, 0.10], fog: [0.075, 0.085, 0.095], fogNear: 6, fogFar: 46, sun: [0.35, 0.8, 0.3], light: 0.52 },
+    theme: { grade: { shadow: [0.90, 1.02, 1.08], mid: [0.95, 1.01, 0.99], high: [1.02, 1.01, 0.95], sat: 0.80, contrast: 0.18 }, sky: [0.075, 0.085, 0.10], fog: [0.075, 0.085, 0.095], fogNear: 6, fogFar: 46, sun: [0.35, 0.8, 0.3], light: 0.52 },
     finale: { ...finales[0], zone: finales[0].zone }, finales: finales.map(f => ({ ...f, box: zone(f.zone) })), fork: { x: sx, z: sz },
   });
 }

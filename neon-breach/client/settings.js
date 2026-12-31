@@ -10,7 +10,7 @@ export const ACTIONS = [
 export const DEFAULTS = {
   name: '',
   op: 0,
-  gfx: { quality: 'high', brightness: 1, fov: 90, fogScale: 1, particles: true, dynRes: true, ao: true, bloom: true, sharpen: 0.4, film: 0.6, mist: true },
+  gfx: { quality: 'high', brightness: 1, fov: 90, fogScale: 1, particles: true, dynRes: true, ao: true, bloom: true, sharpen: 0.4, film: 0.6, mist: true, reflect: true },
   audio: { master: 0.8, sfx: 1, ui: 0.8, music: 0.5 },
   mouse: { sens: 1.0, adsMult: 0.7, invert: false },
   pad: { sens: 1.0, deadzone: 0.15, invert: false },

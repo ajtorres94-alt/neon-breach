@@ -57,3 +57,13 @@ Each keeps the finish of the thing it is modelled on (`PAL` in `art/guns.py`): b
 
 ## Sound
 Recordings, layered: crack, body, chest and the answer of the place. Warnings come first: each special has a voice you can name with your eyes shut. The score is four layers in D (dread, unease, horde, Brute) that follow the tension.
+
+## Light and surfaces (HDR renderer)
+
+- Scene is drawn in linear half-float light and goes through one film curve at the end (`TONE` in `client/post.js`). Shaders that think in screen colours (sky, fire, particles, fog) wrap their output in `SCR()`.
+- Surfaces are Lambert + GGX with inverse-square lamps. The map itself also gets broken-up tiling, stains, streaks and dirt along the foot of ground-floor walls (`uWorld`).
+- Wet ground: how much each material can hold is `WET` in `client/gl.js`. The map writes its wetness to alpha; `SSR_FS` mirrors the screen in it. Under a roof it is cut to a quarter.
+- Light in the air: `AIR_FS`, half resolution. Embers, ash and dust: `client/air.js`, no stored state.
+- Each chapter has its own colour grade: `theme.grade` { shadow, mid, high, sat, contrast }. Keep the picture about as dark as it is: compare average brightness before and after any change.
+- Quality: High = everything; Medium = the same with 2x smoothing; Low = no reflections, no light in the air. If the frame rate stays under 36 at reduced resolution the game drops light in the air first, then reflections.
+- No half-float targets: the old 10-bit path is used (`window.__noHDR = 1` forces it for testing).

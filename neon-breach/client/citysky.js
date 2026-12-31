@@ -4,6 +4,7 @@
 // where nothing covers it. `uDetail` 0 leaves out the finest noise (Low quality).
 export const CITY_FS = `
 precision highp float;
+//TONE
 varying vec2 vP;
 uniform mat3 uCamRot; uniform float uTan; uniform float uAspect; uniform float uTime; uniform float uBright; uniform float uDetail;
 const float TAU = 6.2831853;
@@ -39,7 +40,7 @@ vec3 smoke(vec3 col, float set, float az, float el, float e, float t, float heat
 void main(){
   vec3 d = normalize(uCamRot * vec3(vP.x * uAspect * uTan, vP.y * uTan, -1.0));
   float el = asin(clamp(d.y, -1.0, 1.0)), az = atan(d.x, -d.z) / TAU + 0.5, t = uTime;
-  if (el < -0.06) { gl_FragColor = vec4(vec3(0.030, 0.020, 0.015) * uBright, 1.0); return; }
+  if (el < -0.06) { gl_FragColor = vec4(SCR(vec3(0.030, 0.020, 0.015) * uBright), 1.0); return; }
   float e = max(el, 0.0), px = uTan * 0.0022;
   // how much is burning in this direction, and how it flares
   float heat = 0.42 + 0.58 * smoothstep(0.30, 0.75, vn(vec2(cos(az * TAU), sin(az * TAU)) * 1.7 + 3.0)), flick = 0.86 + 0.09 * sin(t * 1.7 + az * 23.0) + 0.05 * sin(t * 4.9 + az * 61.0);
@@ -94,5 +95,5 @@ void main(){
   // embers going up
   for (int k = 0; k < 2; k++) { float fk = float(k); vec2 g = vec2(az * (90.0 + 50.0 * fk) - e * (5.0 + 3.0 * fk) + 0.25 * sin(e * 14.0 + t * 0.7), e * (16.0 + 8.0 * fk) - t * (0.34 + 0.16 * fk)), c = floor(g), q = fract(g) - 0.5; c.x = mod(c.x, 90.0 + 50.0 * fk);
     float r = h2(c + fk * 31.0); vec2 o = q - (vec2(h2(c + 3.0), h2(c + 7.0)) - 0.5) * 0.7; col += vec3(1.3, 0.50, 0.10) * step(0.80, r) * smoothstep(0.075, 0.0, length(o)) * exp(-e * 3.2) * (0.45 + 0.55 * sin(t * (5.0 + r * 9.0) + r * 60.0)) * heat; }
-  gl_FragColor = vec4(col * uBright, 1.0);
+  gl_FragColor = vec4(SCR(col * uBright), 1.0);
 }`;

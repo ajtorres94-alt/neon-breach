@@ -5,6 +5,7 @@ import { GUNS, drawGun } from './guns.js';
 import * as G from './geom.js';
 import { createGore } from './gore.js';
 import { createImpacts } from './impacts.js';
+import { drawAir } from './air.js';
 import { drawGunHands, bendWrist } from './hands.js';
 import { preloadGuns, sleeveMesh, SLEEVE } from './gunmodels.js';
 import { drawSoldier } from './avatar.js';
@@ -72,9 +73,10 @@ game.getPortraits = () => getPortraits();
 
 // ------------------------------------------------------------------ renderer / canvas sizing
 /** Dynamic resolution: if the frame rate stays low the 3D canvas renders at a smaller size (down to 55%), and creeps back up when there is headroom. */
-let dynScale = 1, slowN = 0, fastN = 0;
+let dynScale = 1, slowN = 0, fastN = 0, lean = 0;        // lean: 1 = no light in the air, 2 = no reflections either, for graphics chips that stay slow even at the smallest size
 function tuneResolution(f) {
   if (settings.gfx.dynRes === false || f < 8 || document.hidden) return;                      // f < 8: paused / software renderer, don't chase it
+  if (f < 36 && dynScale <= 0.75 && lean < 2) { if (++slowN >= 3) { lean++; slowN = 0; } return; }
   if (f < 42) { fastN = 0; if (++slowN >= 2 && dynScale > 0.55) { dynScale = Math.max(0.55, dynScale - 0.1); slowN = 0; resizeAll(); } }
   else if (f > 57) { slowN = 0; if (++fastN >= 8 && dynScale < 1) { dynScale = Math.min(1, dynScale + 0.05); fastN = 0; resizeAll(); } }
   else { slowN = 0; fastN = 0; }
@@ -1105,7 +1107,9 @@ function drawTransparent(t, cam) {
   }
   GORE.draw(R, window.__gt || t, (game.map.theme && game.map.theme.light) || 0.6);
   IMPACT.draw(R, t, (game.map.theme && game.map.theme.light) || 0.8, S.body.grounded ? S.body.y : 0);
-  if (settings.gfx.mist && S.lights) drawBeams(R, S.lights, cam, t, 1);
+  if (settings.gfx.mist && S.lights) drawBeams(R, S.lights, cam, t, R.hdr && postFx().air ? 0.55 : 1);
+  S.wetK = lerp(S.wetK ?? 1, OB.active() && OB.indoors() ? 0.25 : 1, 0.06); R.wetK = S.wetK;      // hardly any puddles under a roof
+  if (settings.gfx.particles && settings.gfx.mist && settings.gfx.quality !== 'low') drawAir(R, { t, cam, lights: S.lights && S.lights.list, burning: !!(game.map.theme && game.map.theme.city), roofed: OB.active() && OB.indoors() });
   // sparks
   const dts = 1 / 60;
   for (let i = S.sparks.length - 1; i >= 0; i--) {
@@ -1135,7 +1139,7 @@ function drawTransparent(t, cam) {
 /** Post-processing strengths from the graphics settings (client/post.js). */
 function postFx() {
   const g = settings.gfx, low = g.quality === 'low';
-  return { film: low ? 0 : g.film ?? 0.6, ao: g.ao && !low ? 1 : 0, bloom: g.bloom ? 0.85 : 0, sharp: g.sharpen, samples: g.quality === 'high' ? 4 : 2 };
+  return { film: low ? 0 : g.film ?? 0.6, ao: g.ao && !low ? 1 : 0, bloom: g.bloom ? 0.85 : 0, sharp: g.sharpen, samples: g.quality === 'high' ? 4 : 2, ssr: g.reflect && !low && lean < 2 ? 1 : 0, air: g.mist && !low && lean < 1 ? 1 : 0 };
 }
 function render(t, dt) {
   const cam = computeCamera(dt, t);
@@ -1199,7 +1203,7 @@ export function gunPicture(id, kit, turn = 0, tilt = 0, W0 = 760, H0 = 330) {
   try {
     R.resize(W0, H0); const rear = g.melee ? ({ knife: 0.0, sledgehammer: 0.26 }[id] ?? 0.12) : WEAPONS[id].cat === 'side' ? 0.07 : 0.33, len = Math.abs(g.muzzle) + 0.14 + rear, mid = (rear - Math.abs(g.muzzle) - 0.14) / 2, d = Math.max(0.5, len * 0.98);
     const yw = Math.PI / 2 + 0.31 + turn, pt = -0.2 - tilt, far = d * 1.05, cp = Math.cos(pt);                                   // the camera circles the middle of the gun
-    R.begin({ x: Math.sin(yw) * cp * far, y: 99.985 - Math.sin(pt) * far, z: mid + Math.cos(yw) * cp * far, yaw: yw, pitch: pt, roll: 0, fov: 0.55 }, { brightness: 3.6, weather: 'clear', fogScale: 1, time: 0, shadowQuality: 1 });
+    R.begin({ x: Math.sin(yw) * cp * far, y: 99.985 - Math.sin(pt) * far, z: mid + Math.cos(yw) * cp * far, yaw: yw, pitch: pt, roll: 0, fov: 0.55 }, { plain: true, brightness: 3.0, weather: 'clear', fogScale: 1, time: 0, shadowQuality: 1 });
     R.style({ outline: 0, rim: 0.35 }); drawGun(R, g, { origin: [0, 100, 0], yaw: 0, pitch: 0, accent: [0.5, 0.5, 0.5], kit }); R.style(); R.end(); url = canvas.toDataURL('image/png');
   } catch (e) { console.error(e); }
   resizeAll(); return url;
