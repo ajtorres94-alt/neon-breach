@@ -307,3 +307,5 @@ body.outbreak #h-banner { color: #f0e0c0; text-shadow: 0 2px 10px #000; }
 .gunsmith .gguns em { font-size: 11px; opacity: .9; } .gunsmith .gslots em { color: #7fe08a; font-style: normal; } .gunsmith .gpart.stock { border-color: rgba(127,224,138,.55); } .gunsmith .gpart.stock em { font-style: normal; font-weight: 400; font-size: 12px; color: #7fe08a; }
 .gunsmith .gbar { width: 38%; opacity: 1 !important; text-decoration: none !important; } .gunsmith .gbar i { display: block; height: 6px; border-radius: 3px; background: #ffb35c; } .gunsmith .gdesc { margin: 10px 0; font-size: 14px; }
 .gunsmith .btn:disabled { color: inherit; opacity: .6; background: rgba(255,255,255,.08); }
+#ob-items svg { vertical-align: -4px; } #ob-items span { display: inline-flex; align-items: center; }
+.gunsmith .gslots .dot { display: inline-block; width: 8px; height: 8px; border-radius: 50%; margin-right: 7px; }

@@ -266,10 +266,11 @@ export function scatterClutter(map, H) {
     const yaw = horiz ? 0 : Math.PI / 2, R = yawR(yaw), cx = horiz ? (b.x0 + b.x1) / 2 : (ns[0] > 0 ? b.x1 : b.x0), cz = horiz ? (ns[1] > 0 ? b.z1 : b.z0) : (b.z0 + b.z1) / 2;
     const off = (d) => horiz ? [cx, cz + ns[1] * d] : [cx + ns[0] * d, cz];
     const base = off(0.02), top = off(0.025);
-    slab('plain', [base[0], 0.11, base[1]], R, len, 0.22, 0.04, trimC.map(c => c * 0.8));
-    slab('plain', [top[0], hgt - 0.12, top[1]], R, len, 0.1, 0.05, trimC);
-    slab('plain', [top[0], hgt - 0.2, top[1]], R, len, 0.04, 0.07, trimC.map(c => c * 0.9));
-    if (len > 5) for (let u = 2; u < len - 1; u += 4) { const q = horiz ? [b.x0 + u, cz + ns[1] * 0.04] : [cx + ns[0] * 0.04, b.z0 + u]; if (H.written && H.written(q[0], q[1], ns[0], ns[1], 0.2, 0, hgt)) continue; slab('plain', [q[0], hgt / 2, q[1]], R, 0.34, hgt - 0.3, 0.08, trimC.map(c => c * 0.95)); }
+    const trim = (pos, l, sy, dp, tint) => put('plain', U.cube, pos, null, horiz ? [l, sy, dp] : [dp, sy, l], tint, 1);                  // no rotation: put() cuts straight pieces round the windows
+    trim( [base[0], 0.11, base[1]], len, 0.22, 0.04, trimC.map(c => c * 0.8));
+    trim( [top[0], hgt - 0.12, top[1]], len, 0.1, 0.05, trimC);
+    trim( [top[0], hgt - 0.2, top[1]], len, 0.04, 0.07, trimC.map(c => c * 0.9));
+    if (len > 5) for (let u = 2; u < len - 1; u += 4) { const q = horiz ? [b.x0 + u, cz + ns[1] * 0.04] : [cx + ns[0] * 0.04, b.z0 + u]; if (H.written && H.written(q[0], q[1], ns[0], ns[1], 0.2, 0, hgt)) continue; trim( [q[0], hgt / 2, q[1]], 0.34, hgt - 0.3, 0.08, trimC.map(c => c * 0.95)); }
   }
   const WALL = {
     poster(P) {
@@ -331,7 +332,7 @@ export function scatterClutter(map, H) {
     if (Math.abs(x) > LX + 0.4 || Math.abs(z) > LZ + 0.4) continue;
     const fx = x + F.n[0] * 0.5, fz = z + F.n[1] * 0.5;
     if (floorAt(fx, fz, 0.1) === null) continue;                       // something solid right in front
-    if (H.written && H.written(x, z, F.n[0], F.n[1], 0.5, 0, 3)) continue;
+    if (H.written && H.written(x, z, F.n[0], F.n[1], 0.5, 0, 3) || H.openAt && H.openAt(x, z, F.n[0], F.n[1], 0.75, 0, 3.4)) continue;                // never over a window, a door or a shop front
     if (taken.some(t => Math.hypot(t[0] - x, t[1] - z) < 1.6)) continue;
     // reject if the wall box is cut by an opening here (another box overlapping this spot at head height)
     let clear = true;

@@ -445,7 +445,8 @@ const ZK = {
   tether:  { sc: 1.16, tw: 0.82, td: 0.8, th: 1.12, hunch: 0.18, head: 0.95, arm: 1.18, armR: 0.8, legR: 0.85, shirt: [0.3, 0.33, 0.29], pants: [0.2, 0.22, 0.2], skin: [0.5, 0.56, 0.42], neck: 0.16, growth: [0.58, 0.64, 0.32] },
   bloater: { sc: 1.04, tw: 2.15, td: 2.35, th: 1.08, hunch: 0.05, head: 1.12, arm: 0.92, armR: 1.6, legR: 1.7, shirt: [0.62, 0.58, 0.44], pants: [0.2, 0.22, 0.26], skin: [0.66, 0.6, 0.38], fat: true },
   spitter: { sc: 1.05, tw: 0.82, td: 0.85, th: 1.06, hunch: 0.36, head: 0.95, arm: 1.08, armR: 0.8, legR: 0.85, shirt: [0.17, 0.19, 0.14], pants: [0.14, 0.14, 0.12], skin: [0.52, 0.58, 0.44], glow: [0.55, 1, 0.22] },
-  brute:   { sc: 1.34, tw: 2.5, td: 1.9, th: 1.25, hunch: 0.42, head: 0.95, arm: 1.32, armR: 3.0, legR: 2.1, shirt: null, pants: [0.18, 0.16, 0.14], skin: [0.62, 0.52, 0.46], brute: true },
+  spider:  { sc: 0.95, tw: 0.9, td: 1.0, th: 1.0, hunch: 1.1, head: 0.98, arm: 1.5, armR: 0.8, legR: 0.75, shirt: null, pants: [0.13, 0.12, 0.11], skin: [0.22, 0.28, 0.16] },
+  brute:   { sc: 1.61, tw: 2.5, td: 1.9, th: 1.25, hunch: 0.42, head: 0.95, arm: 1.32, armR: 3.0, legR: 2.1, shirt: null, pants: [0.18, 0.16, 0.14], skin: [0.62, 0.52, 0.46], brute: true },
   weeper:  { sc: 0.93, tw: 0.8, td: 0.85, th: 1.0, hunch: 0.22, head: 0.98, arm: 1.12, armR: 0.75, legR: 0.8, shirt: [0.8, 0.78, 0.74], pants: [0.8, 0.78, 0.74], skin: [0.86, 0.85, 0.88], dress: true, hairCol: [0.88, 0.88, 0.85] },
 };
 const zh = (n) => { let h = Math.imul((n | 0) + 0x9e3779b9, 2654435761); h ^= h >>> 15; h = Math.imul(h, 2246822519); h ^= h >>> 13; return (h >>> 0) / 4294967296; };
@@ -456,7 +457,7 @@ export function drawInfectedBody(R, e, t, o = {}) {
   if (m) {
     R.texture('plain');
     if (e.st === 10 && !o.corpse) R.sphere(e.rx, e.ry + 0.012, e.rz, 0.62, 0.006, 0.55, ZBLOOD, 0, 0.75);                   // a Crawler playing dead lies in its own pool, like any corpse
-    if (e.st === 8 && !o.corpse) { const [a, b] = m.hands; R.rbox((a[0] + b[0]) / 2, (a[1] + b[1]) / 2 + 0.28, (a[2] + b[2]) / 2, 0.8, 0.62, 0.7, e.ra + 0.4, 0.3, [0.5, 0.48, 0.45], 0.12); }
+    if (e.st === 8 && !o.corpse && e.k !== 'spider') { const [a, b] = m.hands; R.rbox((a[0] + b[0]) / 2, (a[1] + b[1]) / 2 + 0.28, (a[2] + b[2]) / 2, 0.8, 0.62, 0.7, e.ra + 0.4, 0.3, [0.5, 0.48, 0.45], 0.12); }
     if (o.corpse && !o.corpse.fire && !o.corpse.still && t - o.corpse.t0 < 11) R.sphere(e.rx, e.ry + 0.012, e.rz, 0.3 + Math.min(0.45, (t - o.corpse.t0) * 0.12), 0.006, 0.28 + Math.min(0.4, (t - o.corpse.t0) * 0.1), ZBLOOD, 0, 0.75);
     return m;
   }

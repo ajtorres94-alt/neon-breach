@@ -52,9 +52,12 @@ export const INF = {
              shield: { out: 0.78, w: 1.12, y: 1.12, h: 0.95, take: 0.1, turn: 1.7 },   // the oval his forearms make: how far in front of him, half its width, its middle, half its height; what a bullet into it still does; how fast he turns to face you (radians a second)
              pack: [20, 30], packR: 26,                                              // how many of the horde fall in behind him, and from how far
              desc: 'Holds two shields of bone in front of him and walks. Bullets stop in them, and 20 to 30 of the horde come on behind. Get round him, go for the head over the top, or burn them all.' },
-  brute:   { name: 'Brute',    hp: 6000, speed: 6.6, dmg: 24, hitEvery: 1.4, r: 0.75, h: 2.5, reach: 2.2, kind: 'boss',
+  brute:   { name: 'Brute',    hp: 6000, speed: 6.6, dmg: 24, hitEvery: 1.4, r: 0.75, h: 3.0, hit: { r: 0.9, h: 3.0 }, reach: 2.6, kind: 'boss',
              ability: 'rock', cd: 7, range: 32, rockDmg: 24, color: '#ff7a5a', playable: true,
              desc: 'A walking wall of muscle. Punches survivors across the room and hurls slabs of concrete.' },
+  spider:  { name: 'Spider',   hp: 3200, speed: 8.4, dmg: 11, hitEvery: 0.75, r: 0.6, h: 1.3, hit: { r: 1.1, h: 1.4 }, reach: 2.1, kind: 'boss',
+             ability: 'web', cd: 5.5, range: 24, pinDps: 9, web: 27, hold: 9, tear: 420, color: '#b7c59a',   // web: how fast the webbing flies; hold: seconds before it dries and tears by itself; tear: damage to her that makes her let go
+             desc: 'Eight limbs, all of them fast. Spits webbing that glues a survivor to the spot, then comes to feed. Shove the victim free or hurt her until she lets go.' },
   weeper:  { name: 'Weeper',   hp: 1000, speed: 9.5, dmg: 100, hitEvery: 0.8, r: 0.38, h: 1.5, reach: 1.4, kind: 'boss',
              color: '#ffb3c7', desc: 'Sits sobbing in the dark. Startle her and she will tear one survivor down. Leave her alone.' },
 };
@@ -122,7 +125,7 @@ export const USABLES = {
   ext: { hp: 1, radius: 4.6, stun: 2.4, time: 7, slow: 0.5 },
   table: { hp: 40 },                   // seconds one common needs to break through; ten need a tenth of that
 };
-export const KIND_IDS = ['common', 'lurker', 'tether', 'bloater', 'spitter', 'brute', 'weeper', 'rammer', 'crawler', 'clown', 'cop', 'coach', 'vanguard'];
+export const KIND_IDS = ['common', 'lurker', 'tether', 'bloater', 'spitter', 'brute', 'weeper', 'rammer', 'crawler', 'clown', 'cop', 'coach', 'vanguard', 'spider'];
 export const VARIANTS = ['clown', 'cop', 'coach'];
 /** A plain common or one of its specialists. */
 export const isCommon = (k) => k === 'common' || !!(INF[k] && INF[k].base);

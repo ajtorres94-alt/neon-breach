@@ -1,13 +1,13 @@
 // Blender model files are intact, and the skeleton pose never breaks (no NaN, no stretched bones, no feet through the floor) in any state.
 import fs from 'node:fs';
-import { pose, poseSoldier, skinFS } from '../client/models.js';
+import { pose, poseSpider, poseSoldier, skinFS } from '../client/models.js';
 import { buildMapMesh, setCar, setProps } from '../client/mapmesh.js';
 import { GUNS } from '../client/guns.js';
 import { getMap, MAP_IDS } from '../shared/maps.js';
 import { SET_PIECES } from '../shared/campaign.js';
 let bad = 0; const no = (m) => { if (bad++ < 25) console.log('✗ ' + m); };
 const dir = new URL('../client/models/', import.meta.url), idx = JSON.parse(fs.readFileSync(new URL('models.json', dir)));
-const KIND = { common_a: 'common', common_b: 'common', common_c: 'common', common_d: 'common', lurker: 'lurker', tether: 'tether', bloater: 'bloater', spitter: 'spitter', brute: 'brute', weeper: 'weeper', rammer: 'rammer', crawler: 'crawler', vanguard: 'vanguard' };
+const KIND = { common_a: 'common', common_b: 'common', common_c: 'common', common_d: 'common', lurker: 'lurker', tether: 'tether', bloater: 'bloater', spitter: 'spitter', brute: 'brute', weeper: 'weeper', rammer: 'rammer', crawler: 'crawler', vanguard: 'vanguard', spider: 'spider' };
 /** Triangles close up, never below Left 4 Dead 2: about 5,000 for its common infected and 13,836 for its average player model. */
 const floorOf = (n) => n.startsWith('common') ? 5000 : 13836;
 let poses = 0, bytes = 0;
@@ -24,7 +24,8 @@ for (const [name, k] of Object.entries(KIND)) {
   const J = m.j, N = ['pelvis', 'spine', 'chest', 'neck', 'head', 'uaL', 'laL', 'haL', 'uaR', 'laR', 'haR', 'thL', 'caL', 'ftL', 'thR', 'caR', 'ftR'], at = (B, i, v) => [0, 1, 2].map(r => B[i * 12 + r * 4] * v[0] + B[i * 12 + r * 4 + 1] * v[1] + B[i * 12 + r * 4 + 2] * v[2] + B[i * 12 + r * 4 + 3]), D = (a, b) => Math.hypot(a[0] - b[0], a[1] - b[1], a[2] - b[2]);
   for (let st = 0; st < 13; st++) for (let s = 0; s < 40; s++) for (const corpse of [null, { t0: 0 }, { t0: 0, hs: 1 }]) {
     if (corpse && st) continue; poses++;
-    const e = { k, rx: 5, ry: 1.5, rz: -7, ra: s, st, walk: s * 1.37, speed: s % 4 * 2.2, seed: (s + 0.5) / 40, atk: s % 5 * 0.1 }, p = pose(J, e, s * 0.22, { corpse });
+    const e = { k, rx: 5, ry: 1.5, rz: -7, ra: s, st, walk: s * 1.37, speed: s % 4 * 2.2, seed: (s + 0.5) / 40, atk: s % 5 * 0.1 }, p = k === 'spider' ? poseSpider(J, idx.spiderarm.j, e, s * 0.22, { corpse }) : pose(J, e, s * 0.22, { corpse });
+    if (p.arms) for (const B of p.arms) { if (B.some(v => !Number.isFinite(v))) no('spider arms: NaN'); for (const [a, b2] of [[5, 6], [6, 7], [8, 9], [9, 10]]) { const Q = idx.spiderarm.j, g = D(at(B, a, Q[N[b2]]), at(B, b2, Q[N[b2]])); if (g > 0.03) no(`spider extra arm state ${st}: gap ${g.toFixed(3)}`); } if (!corpse) for (const h of [7, 10]) { const y = at(B, h, idx.spiderarm.j[N[h]])[1] - 1.5; if (y < -0.02 || y > 1.9) no(`spider extra hand at ${y.toFixed(2)} in state ${st}`); } }
     if (p.B.some(v => !Number.isFinite(v))) { no(`${name} state ${st}: NaN`); continue; }
     for (const [a, b2] of [[5, 6], [6, 7], [8, 9], [9, 10], [11, 12], [12, 13], [14, 15], [15, 16], [0, 1], [1, 2], [2, 3], [3, 4]]) {       // both ends of every joint agree: nothing tears
       const g = D(at(p.B, a, J[N[b2]]), at(p.B, b2, J[N[b2]])); if (g > 0.03) no(`${name} state ${st}${corpse ? ' corpse' : ''} seed ${s}: ${N[a]}-${N[b2]} gap ${g.toFixed(3)}`); }
@@ -47,10 +48,12 @@ for (const name of ops) {
     if (!lying) for (const [i, k] of [[0, 7], [1, 10]]) { const arm = (a, b) => Math.hypot(...J[a].map((v, q) => v - J[b][q])), S_ = i ? 'R' : 'L'; if (Math.hypot(...p.T[k - 2].map((v, a) => v - w[i][a])) > 1.27 * (arm('ua' + S_, 'la' + S_) + arm('la' + S_, 'ha' + S_))) continue; /* no gun is held that far out */ const g = Math.hypot(...p.T[k].map((v, a) => v - w[i][a])); if (g > 0.04) no(`${name} seed ${s}: hand ${i ? 'R' : 'L'} misses the gun by ${g.toFixed(2)}`); }
   }
 }
-const car = fs.readFileSync(new URL('car.bin', dir)); bytes += car.length; if (car.length % 60) no('car.bin is not whole triangles');
-let y1 = 0, hx = 0, hz = 0; for (let o = 0; o < car.length; o += 20) { hx = Math.max(hx, Math.abs(car.readFloatLE(o))); y1 = Math.max(y1, car.readFloatLE(o + 4)); hz = Math.max(hz, Math.abs(car.readFloatLE(o + 8))); }
-if (hx > 1.12 || hz > 2.25 || y1 > 1.68 || y1 < 1.5) no(`car no longer matches its collision box: ${hx.toFixed(2)} ${y1.toFixed(2)} ${hz.toFixed(2)}`);
-setCar(car.buffer.slice(car.byteOffset, car.byteOffset + car.length));
+const cars = ['car', 'car_hatch', 'car_suv'].map(n => {
+  const car = fs.readFileSync(new URL(n + '.bin', dir)); bytes += car.length; if (car.length % 60) no(n + '.bin is not whole triangles'); if (car.length / 60 < 14000 || car.length / 60 > 24000) no(`${n}: ${car.length / 60} triangles`);
+  let y1 = 0, hx = 0, hz = 0; for (let o = 0; o < car.length; o += 20) { hx = Math.max(hx, Math.abs(car.readFloatLE(o))); y1 = Math.max(y1, car.readFloatLE(o + 4)); hz = Math.max(hz, Math.abs(car.readFloatLE(o + 8))); }
+  if (hx > 1.12 || hz > 2.27 || y1 > 1.70 || y1 < 1.5) no(`${n} no longer matches its collision box: ${hx.toFixed(2)} ${y1.toFixed(2)} ${hz.toFixed(2)}`); return car.buffer.slice(car.byteOffset, car.byteOffset + car.length);
+});
+setCar(cars);
 const read = (f) => { const b = fs.readFileSync(new URL(f, dir)); bytes += b.length; return b; }, buf = (b) => b.buffer.slice(b.byteOffset, b.byteOffset + b.length);
 for (const f of ['props', 'big']) {
   const b = read(f + '.bin'), ix = JSON.parse(read(f + '.json')); let end = 0;

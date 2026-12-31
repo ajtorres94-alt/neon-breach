@@ -19,11 +19,15 @@ SIDE = lambda s: rot(s * math.pi / 2, 'Y')
 
 def police():
     car.shape(); W, K = (.74, .75, .76), (.035, .037, .042)
+    body = next(o for o in car.parts if o.name == 'body'); WH, BK = (.66, .67, .68), (.045, .048, .055)
+    for nm, reg in [('door', car.prism([(.868, .30), (.868, .925), (-1.00, .945), (-.99, .82), (-.785, .56), (-.768, .30)], *sorted((s * .5, s * 1.3)), 'X')) for s in (-1, 1)] + [('roof', box((3, .6, 1.12), (0, 1.735, -.24)))]:      # the white panels are cut along the door gaps and the edge of the roof
+        w = body.copy(); w.data = body.data.copy(); bpy.context.collection.objects.link(w); w.name = nm; c = obj('c', reg, 0); car.parts.pop(); mod(w, 'BOOLEAN', object=c, operation='INTERSECT', solver='EXACT'); mod(body, 'BOOLEAN', object=c, operation='DIFFERENCE', solver='EXACT'); bpy.data.objects.remove(c); w['cls'], w['col'] = PAINT, WH; car.parts.append(w)
     for o in car.parts:
-        if o['cls'] == PAINT: o['col'] = (1, 1, 1)
-    for s in (-1, 1): text('POLICE', .30, (s * .948, .70, -.06), SIDE(s), (.02, .035, .10)); text('911', .13, (s * .925, .70, -1.72), SIDE(s), (.6, .6, .6))
-    text('POLICE', .2, (0, .80, -2.135), rot(math.pi, 'Y'), (.7, .7, .7))
-    bar((1.12, .05, .26), (0, 1.625, -.28), TRIM, BLK, .015); [bar((.44, .12, .22), (s * .32, 1.70, -.28), LAMP, (.5, .03, .03) if s < 0 else (.03, .08, .6), .03, 2) for s in (-1, 1)]; bar((.16, .10, .2), (0, 1.70, -.28), TRIM, (.5, .5, .5), .02)      # light bar
+        if o['cls'] == PAINT and not o.name.startswith(('door', 'roof')): o['col'] = BK
+    car.thin()
+    for s in (-1, 1): text('POLICE', .30, (s * .924, .66, -.06), SIDE(s), (.02, .035, .10)); text('911', .13, (s * .905, .66, -1.72), SIDE(s), (.6, .6, .6))
+    text('POLICE', .2, (0, .90, -2.200), rot(math.pi, 'Y'), (.7, .7, .7))
+    bar((1.12, .05, .26), (0, 1.545, -.28), TRIM, BLK, .015); [bar((.44, .12, .22), (s * .32, 1.615, -.28), LAMP, (.5, .03, .03) if s < 0 else (.03, .08, .6), .03, 2) for s in (-1, 1)]; bar((.16, .10, .2), (0, 1.615, -.28), TRIM, (.5, .5, .5), .02)      # light bar
     for s in (-1, 1): bar((.05, .42, .06), (s * .38, .55, 2.22), TRIM, BLK, .015); obj('spot', cyl(.07, .12, (s * .90, 1.16, .66), 'Z', 16), TRIM, (.4, .4, .4))
     bar((1.1, .06, .06), (0, .70, 2.23), TRIM, BLK, .02); bar((1.1, .06, .06), (0, .42, 2.23), TRIM, BLK, .02); tubep('ant', [(-.3, .98, -1.8), (-.3, 1.75, -1.95)], .006, TRIM, BLK, 6)
     for o in car.parts:                                                                                    # the front has met a wall: everything ahead of the windscreen is folded back and up
@@ -151,8 +155,8 @@ def goods():                # what stood on it
 
 def livery(r):
     """Black and white, with the front scraped to bare metal where it hit."""
-    p = r['p'].astype(float); paint = (r['c'] == 0); door = (p[:, 2] > -1.0) & (p[:, 2] < .80) & (p[:, 1] < .985) | (p[:, 1] > 1.42); q = np.repeat(door.reshape(-1, 3).mean(1) > .5, 3); s = r['s'][:, :3] / 255.; base = np.where(q[:, None], C(.66, .67, .68), C(.045, .048, .055)); hit = sst(1.05, 1.6, p[:, 2]) * sst(.42, .62, fbm(p, 7, 3, 41)); dirt = sst(.45, .7, fbm(p, 4, 4, 42) + .25 * (1 - sst(.3, .8, p[:, 1])))
-    c = lerp(lerp(base, C(.22, .19, .17), .8 * hit), C(.13, .11, .09), .45 * dirt) * s; r['s'][paint, :3] = np.round(np.clip(c, 0, 1)[paint] * 255); r['s'][paint, 3] = 0; return r
+    p = r['p'].astype(float); paint = (r['c'] == 0); door = (p[:, 2] > -1.0) & (p[:, 2] < .80) & (p[:, 1] < .985) | (p[:, 1] > 1.42); q = np.repeat(door.reshape(-1, 3).mean(1) > .5, 3); s = r['s'][:, :3] / 255.; base = np.ones((len(p), 3));  hit = sst(1.05, 1.6, p[:, 2]) * sst(.42, .62, fbm(p, 7, 3, 41)); dirt = sst(.45, .7, fbm(p, 4, 4, 42) + .25 * (1 - sst(.3, .8, p[:, 1])))
+    c = lerp(lerp(base, C(.22, .19, .17) / np.maximum(s, .05), .8 * hit), C(.13, .11, .09) / np.maximum(s, .05), .45 * dirt) * s; r['s'][paint, :3] = np.round(np.clip(c, 0, 1)[paint] * 255); r['s'][paint, 3] = 0; return r
 def grubby(r, k=.35):
     p = r['p'].astype(float); d = (sst(.45, .72, fbm(p * C(1, .35, 1), 3.2, 4, 51)) * k + .5 * k * (1 - sst(.2, .9, p[:, 1]))) * (r["c"] < 2); r['s'][:, :3] = np.round(lerp(r['s'][:, :3] / 255., C(.10, .085, .07), d) * 255); r['s'][:, 3] = np.where(r['c'] == 0, 0, r['s'][:, 3]); return r
 if __name__ == '__main__':

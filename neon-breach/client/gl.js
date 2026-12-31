@@ -95,7 +95,7 @@ uniform vec4 uLP[NL]; uniform vec3 uLC[NL]; uniform vec4 uLD[NL];   // dynamic l
 uniform float uMicro; uniform sampler2D uDet; uniform float uDetOn;
 uniform float uShadowOn; uniform float uShadowTexel; uniform float uShadowQ; uniform float uRim; uniform float uOutlineOn;
 #ifdef HDR
-uniform float uWorld; uniform float uWet;                                                 // uWorld: 1 = the map itself; uWet: how much of this material can stand under water
+uniform float uWorld; uniform float uWet; uniform float uCar;                                                 // uWorld: 1 = the map itself; uWet: how much of this material can stand under water
 /** One light on one surface: Lambert plus GGX highlight (Smith visibility, Schlick fresnel), in the game's light units. */
 vec3 brdf(vec3 n, vec3 v, vec3 l, vec3 alb, vec3 f0, float rough, vec3 bleed){
   float nl = dot(n, l), nv = max(dot(n, v), 0.02); vec3 h = normalize(l + v); float nh = max(dot(n, h), 0.0), vh = max(dot(v, h), 0.0), a = rough * rough, a2 = a * a;
@@ -156,6 +156,13 @@ void main(){
     base = mix(base, base * vec3(0.90, 0.97, 1.04), smoothstep(0.55, 0.8, big.x) * 0.6);
     float run = vnoise3(vec3(vWorld.x * 2.6, vWorld.y * 0.16, vWorld.z * 2.6)).x; base *= 1.0 - side * 0.42 * smoothstep(0.58, 0.82, run) * smoothstep(0.35, 0.65, big.x);
     float foot = vWorld.y < -0.2 ? 9.0 : vWorld.y; base *= mix(vec3(1.0), vec3(0.50, 0.46, 0.42), side * smoothstep(0.75, 0.0, foot + (mid.x - 0.5) * 0.7) * 0.75);
+    if (uCar > 0.5) {                                   // a car that has stood in the street for weeks: dust settled on top and streaked by rain, road dirt along the sills, rust where the paint gave way. 1 = paint, 2 = glass
+      float upw = smoothstep(0.45, 0.95, gn.y), cs = 1.0 - smoothstep(0.35, 0.8, abs(gn.y)), hh = vWorld.y < -0.2 ? 1.0 : vWorld.y, lowd = 1.0 - smoothstep(0.18, 0.72, hh); vec4 a = vnoise3(vWorld * 2.1 + 9.0), b = vnoise3(vWorld * 8.3); float fine = vnoise3(vWorld * 88.0).x, grit = vnoise3(vWorld * 31.0).x, runs = vnoise3(vec3(vWorld.x * 19.0, vWorld.y * 0.8, vWorld.z * 19.0)).x;
+      base = texture2D(uTex, vUV).rgb * vCol * (uCar < 1.5 ? 0.93 + 0.14 * fine : 1.0); glossy = 1.28;
+      float dust = clamp(upw * (0.22 + 0.62 * a.x) * (0.55 + 0.7 * b.x) + cs * 0.55 * smoothstep(0.52, 0.86, runs) * (0.4 + a.x) + lowd * (0.30 + 0.75 * b.x) * (0.6 + 0.6 * grit), 0.0, 0.88);
+      base = mix(base, vec3(0.098, 0.086, 0.070) * (0.65 + 0.5 * b.x + 0.3 * fine), dust * (uCar < 1.5 ? 0.80 : 0.62)); glossy *= 1.0 - 0.9 * dust;
+      if (uCar < 1.5) { float ru = smoothstep(0.640, 0.690, a.x * 0.50 + b.x * 0.32 + grit * 0.18 + 0.07 * lowd), hal = smoothstep(0.590, 0.650, a.x * 0.50 + b.x * 0.32 + grit * 0.18 + 0.07 * lowd); base = mix(base, base * vec3(0.75, 0.55, 0.42), hal * 0.7); base = mix(base, mix(vec3(0.060, 0.022, 0.010), vec3(0.165, 0.062, 0.022), fine * 0.7 + grit * 0.4), ru); glossy *= 1.0 - ru; }
+    }
     if (uWet > 0.0 && gn.y > 0.85) { float q = big.x * 0.62 + vnoise3(vec3(vWorld.x * 0.95, 7.0, vWorld.z * 0.95)).x * 0.28 + mid.x * 0.10; damp = smoothstep(0.30, 0.58, q) * uWet; wet = smoothstep(0.535, 0.60, q) * uWet; }
   }
 #endif
@@ -780,10 +787,10 @@ void main(){ vec4 c = texture2D(uM, v), m = vec4(0.0); for (int i = 0; i < 12; i
       if (g.noShadow && state.hideCeil) continue;
       const h = texQ !== 'low' && hi[g.tex || g.mat], det = h && h.d ? 1 : 0;
       if (det) { gl.activeTexture(gl.TEXTURE2); gl.bindTexture(gl.TEXTURE_2D, h.d); gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, h.c); state.curTex = ''; } else setTex(g.tex || g.mat);
-      gl.uniform1f(U.uDetOn, det); if (hdr) gl.uniform1f(U.uWet, g.emit ? 0 : (WET[g.mat] ?? 0) * (state.wetK ?? 1)); gl.uniform1f(U.uEmit, g.emit); gl.uniform1f(U.uMicro, g.emit ? 0 : det ? 0.06 : (MICRO[g.mat] ?? 0.2)); gl.uniform1f(U.uSpec, g.emit ? 0 : det ? 0.5 : (SPEC[g.mat] ?? 0));
+      gl.uniform1f(U.uDetOn, det); if (hdr) gl.uniform1f(U.uCar, g.mat === 'carpaint' ? 1 : g.mat === 'carglass' ? 2 : 0), gl.uniform1f(U.uWet, g.emit ? 0 : (WET[g.mat] ?? 0) * (state.wetK ?? 1)); gl.uniform1f(U.uEmit, g.emit); gl.uniform1f(U.uMicro, g.emit ? 0 : det ? 0.06 : (MICRO[g.mat] ?? 0.2)); gl.uniform1f(U.uSpec, g.emit ? 0 : det ? 0.5 : (SPEC[g.mat] ?? 0));
       bindMesh(g); drawParts(g, see);
     }
-    gl.uniform1f(U.uDetOn, 0); gl.uniform1f(U.uMicro, 0); gl.uniform1f(U.uSpec, 0); gl.uniform1f(U.uEmit, 0); if (hdr) { gl.uniform1f(U.uWorld, 0); gl.uniform1f(U.uWet, 0); } drawNotes(); resetUC();
+    gl.uniform1f(U.uDetOn, 0); gl.uniform1f(U.uMicro, 0); gl.uniform1f(U.uSpec, 0); gl.uniform1f(U.uEmit, 0); if (hdr) { gl.uniform1f(U.uWorld, 0); gl.uniform1f(U.uWet, 0); gl.uniform1f(U.uCar, 0); } drawNotes(); resetUC();
     setTex('plain'); boundMesh = null;
     drawStains(see); drawSky(cam, aspect, dim);
   }

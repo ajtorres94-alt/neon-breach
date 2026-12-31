@@ -6,7 +6,7 @@ import numpy as np
 from scipy.signal import butter, sosfilt, resample_poly, fftconvolve
 SR = 44100; SFX = os.environ.get('SND_SFX', '/home/claude/snd/dl/game-sound-effects-0.2.6/package/public/sounds'); VC = os.environ.get('SND_VCSL', '/home/claude/snd/VCSL'); OUT = os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', 'client', 'sounds')
 rng = np.random.default_rng(7); cache = {}; MAN = {}
-MOST = {'melee': .55, 'throw': .5, 'heal': 2., 'gun:launcher': 2.2, 'radio': 2.4, 'bile': 1.6, 'rasp': 2.6, 'groan': 3.2, 'die': 4., 'crawler': 2.4, 'sdie': 2.4}      # longest take, seconds
+MOST = {'melee': .55, 'throw': .5, 'heal': 2., 'gun:launcher': 2.2, 'radio': 2.4, 'bile': 1.6, 'rasp': 2.6, 'groan': 3.2, 'die': 4., 'crawler': 2.4, 'sdie': 2.4} | {k + '_idle': 2.4 for k in ('lurker', 'tether', 'bloater', 'spitter', 'rammer', 'crawler', 'vanguard', 'spider', 'brute')} | {k + '_atk': 2.0 for k in ('lurker', 'tether', 'bloater', 'spitter', 'rammer', 'crawler', 'vanguard', 'spider', 'brute')}      # longest take, seconds
 def load(name):
     if name in cache: return cache[name].copy()
     p = name if name.startswith('/') else next(iter(glob.glob(f'{SFX}/*/{name}.mp3')), None); assert p, name
@@ -116,6 +116,34 @@ def infected():
     r = np.random.default_rng(9); N = sec(6); y = np.zeros(N)
     for k in range(330): x = cut(lp(pitch(load(f'footstep_concrete_00{r.integers(5)}'), r.uniform(.75, 1.1)), r.uniform(700, 3800)), .16); at = r.integers(N); i = (at + np.arange(len(x))) % N; y[i] += x * r.uniform(.15, 1)
     loop('feetloop', circ_verb(y, room(.7, 1500, (), 24), .3), .7)
+def voices():
+    """Two sounds for every special and boss, and no two kinds alike: <kind>_idle while it waits and moves about, <kind>_atk the moment it strikes."""
+    knock = lambda k: mix((pitch(load(f'impactPlank_medium_00{k}'), .55), 1, 0), (pitch(load(f'impactWood_heavy_00{k}'), .5), .9, .004), (sub(95, 50, .16, .03), .6, 0)); P = lambda n, r, t=9, f=.05: cut(pitch(load(n), r), t, f)
+    slam = lambda k: cut(load(f'ground_slam-{k % 5 + 1}'), .5, .2); skitter = lambda seed, n, t, r0=1.5: (lambda r: mix(*[(cut(hp(pitch(load(f'impactWood_light_00{r.integers(5)}'), r0 * r.uniform(.8, 1.35)), 700), .07), r.uniform(.4, 1), i * t / n + r.uniform(0, .02)) for i in range(n)]))(np.random.default_rng(seed))
+    gulps = lambda seed, n, dt, r0: (lambda r: mix(*[(cut(pitch(load(f'bubbles-{r.integers(5) + 1}'), r0 * r.uniform(.8, 1.25)), .5, .2), r.uniform(.5, 1), i * dt) for i in range(n)]))(np.random.default_rng(seed))
+    A = lambda n, i, a: (put(n + '_idle', i, .72), put(n + '_atk', a, .95))
+    # Lurker: board wheels ticking over a crack in the pavement and a thin whistle of breath; then the shriek of the leap
+    roll = lambda seed: (lambda r: mix((lp(hp(noise(1.5), 250), 1300) * np.hanning(sec(1.5)), .55, 0), *[(cut(pitch(load('impactPlank_medium_001'), 1.9), .1), .8, .25 + k * .52 + o) for k in range(2) for o in (0, .085)]))(0)
+    A('lurker', [mix((roll(1), .8, 0), (vox([('breath-1', 1.5, .8, 0), ('hiss-3', 1.5, .3, .3)], 1.6, .3, 9000), .9, .5)), mix((roll(2), .8, 0), (vox([('laugh-1', .82, .8, 0)], 1.8, .4, 5200), .55, .55))], [vox([('scream-1', 1.34, 1, 0), ('hiss-1', 1.1, .35, .05), ('roar-3', 1.8, .4, .1)], 2.6, .45, 9500), vox([('scream-1', 1.16, 1, 0), ('cat-2', .8, .6, .05)], 2.6, .45, 9500)])
+    # Tether: a smoker's cough from the bottom of a well; then the tongue: a slap of wet rope and a choking gulp
+    A('tether', [vox([('zombie-5', .62, 1, 0), ('burp-1', .8, .5, .1), ('zombie-5', .55, .9, .62), ('zombie-5', .58, .7, 1.05)], 2, .35), vox([('snore-1', .6, .8, 0), ('zombie-5', .52, 1, .7), ('zombie-5', .57, .8, 1.1)], 2, .35)], [mix((P('whoosh-2', 1.3, .5), .9, 0), (P('squish-4', .8, .6), 1, .16), (vox([('zombie-4', .7, 1, 0), ('burp-2', .9, .6, .1)], 2.6, .3), .9, .10)), mix((P('whoosh-4', 1.2, .5), .9, 0), (P('squish-2', .75, .6), 1, .16), (vox([('roar-2', 1.0, .8, 0), ('burp-4', .8, .7, .15)], 2.6, .3), .9, .10))])
+    # Bloater: a stomach talking to itself; then the heave
+    A('bloater', [mix((gulps(1, 6, .22, .55), .9, 0), (vox([('burp-2', .5, .8, 0)], 1.6, .2, 2600), .8, .5)), mix((gulps(2, 7, .2, .5), .9, 0), (vox([('burp-3', .46, .8, 0)], 1.6, .2, 2600), .8, .7))], [mix((vox([('burp-4', .62, 1, 0), ('roar-5', .8, .7, .05)], 2.8, .3, 5200), 1, 0), (P('spray-1', .5, 1.1, .4), .9, .25), (P('slime_000', .6, .8), .7, .2)), mix((vox([('burp-1', .56, 1, 0), ('roar-3', .75, .7, .05)], 2.8, .3, 5200), 1, 0), (P('spray-1', .45, 1.1, .4), .9, .25), (P('slime_001', .6, .8), .7, .2))])
+    # Spitter: a kettle that never quite boils; then hawk and spit
+    A('spitter', [vox([('hiss-4', .7, .8, 0), ('bubbles-5', 1.8, .5, .1), ('breath-2', 1.2, .4, .4)], 1.6, .25, 9500), vox([('hiss-2', .62, .8, 0), ('bubbles-3', 1.7, .5, .2)], 1.6, .25, 9500)], [mix((vox([('zombie-4', 1.6, .9, 0), ('snore-3', 1.7, .7, 0)], 2.6, .3, 9000), 1, 0), (P('spray-1', 1.0, .5, .2), .9, .42), (P('squish-1', 1.3, .4), .8, .42), (P('hiss-1', 1.0, .9, .4), .5, .45)), mix((vox([('zombie-3', 1.7, .9, 0), ('snore-2', 1.7, .7, 0)], 2.6, .3, 9000), 1, 0), (P('spray-1', 1.1, .5, .2), .9, .42), (P('squish-3', 1.3, .4), .8, .42))])
+    # Rammer: a bull breathing and pawing the ground; then the bellow and the gallop
+    snort = lambda r, t: (vox([('breath-3', r, 1, 0), ('horse-1', r * .8, .5, 0)], 2.2, .2, 3400), .9, t)
+    A('rammer', [mix(snort(.7, 0), (slam(1), .5, .55), (slam(3), .45, .85), snort(.6, .95)), mix((slam(2), .5, 0), snort(.62, .2), (slam(4), .45, 1.0))], [mix((vox([('roar-5', .62, 1, 0), ('roar-1', .55, .8, .08), ('horse-1', .6, .5, .05)], 3, .4), 1, 0), *[(slam(j), .7, .45 + j * .15) for j in range(6)]), mix((vox([('roar-1', .66, 1, 0), ('roar-5', .56, .8, .08)], 3, .4), 1, 0), *[(slam(j + 2), .7, .45 + j * .15) for j in range(6)])])
+    # Crawler: nails and a dragged body on stone; then a bark right at your feet
+    drag = lambda k: mix((lp(cut(pitch(load(f'sawing-{k}'), .55), 1.2, .5), 2400), .6, 0), (skitter(k, 7, 1.0, 1.0), .6, .1), (vox([('snore-3', .8, 1, 0)], 1.4, .2, 3200), .5, .5))
+    A('crawler', [drag(1), drag(2)], [vox([('dog-2', .62, 1, 0), ('roar-3', .95, .9, .02), ('squish-1', .8, .5, .1)], 3, .25), vox([('dog-4', .6, 1, 0), ('roar-4', 1.0, .9, .02), ('squish-5', .8, .5, .1)], 3, .25)])
+    # Vanguard: a chest like a barrel behind two doors of bone; then both of them at once
+    A('vanguard', [mix((knock(1), .6, 0), (vox([('zombie-1', .42, 1, 0)], 1.8, .35, 2400), .9, .15), (knock(3), .5, 1.2)), mix((vox([('zombie-2', .42, 1, 0)], 1.8, .35, 2400), .9, 0), (knock(2), .6, .7), (knock(0), .5, .95))], [mix((vox([('roar-2', .62, 1, 0)], 2.8, .3, 4200), .9, 0), (P('whoosh-1', .7, .4), .6, 0), (knock(k), 1, .14), (knock(k + 1), 1, .20), (sub(88, 32, .4, .05), .9, .14)) for k in (1, 3)])
+    # Spider: a run of hard little feet and a throat that clicks; then a screech with a rip of silk in it
+    clicks = lambda seed: (lambda r: mix(*[(cut(pitch(load(f'click_00{r.integers(5) + 1}'), r.uniform(.5, .75)), .05), r.uniform(.5, 1), t) for t in np.cumsum(r.uniform(.03, .07, 16))]))(np.random.default_rng(seed))
+    A('spider', [mix((skitter(11, 22, 1.0), .9, 0), (clicks(3), .8, .55), (vox([('hiss-3', .7, .7, 0)], 1.6, .3, 8000), .45, .5)), mix((clicks(4), .8, 0), (skitter(12, 26, 1.1), .9, .35), (vox([('pig-3', .6, .6, 0)], 1.8, .3, 4200), .5, .6))], [mix((vox([('scream-1', .8, .9, 0), ('pig-5', 1.2, .7, .02), ('hiss-1', .8, .7, .05)], 3.2, .4, 9500), 1, 0), (P('whoosh-5', 1.4, .5), .8, .1), (hp(P('sawing-2', 1.9, .35, .1), 900), .5, .12), (skitter(13, 9, .3), .5, .3)), mix((vox([('scream-1', .7, .9, 0), ('pig-2', 1.1, .7, .02), ('hiss-4', .8, .7, .05)], 3.2, .4, 9500), 1, 0), (P('whoosh-3', 1.4, .5), .8, .1), (hp(P('sawing-1', 1.9, .35, .1), 900), .5, .12))])
+    # Brute: something the size of a van breathing; then all of it
+    A('brute', [mix((vox([('breath-2', .42, 1, 0), ('snore-1', .42, .8, .2)], 2, .4, 2200), 1, 0), (sub(48, 30, 1.2, .3), .6, .1), (slam(1), .6, 1.0)), mix((slam(3), .6, 0), (vox([('zombie-1', .36, 1, 0)], 2, .4, 2000), 1, .3), (sub(46, 30, 1.2, .3), .6, .3))], [mix((vox([('roar-1', .5, 1, 0), ('roar-5', .46, .9, .06)], 3.6, .4, 4200), 1, 0), (P('whoosh-1', .5, .6), .7, .05), (sub(70, 27, 1., .15), .9, .1)), mix((vox([('roar-4', .5, 1, 0), ('roar-2', .44, .9, .06)], 3.6, .4, 4200), 1, 0), (P('whoosh-2', .5, .6), .7, .05), (sub(70, 27, 1., .15), .9, .1))])
 def circ_verb(x, ir, w): n = len(x); y = np.fft.irfft(np.fft.rfft(x) * np.fft.rfft(np.r_[ir, np.zeros(max(0, n - len(ir)))][:n]), n); return x + norm(y, np.abs(x).max()) * w
 LOOPS = {}
 def loop(name, x, peak=.8, br='64k', pad=.5):
@@ -248,7 +276,7 @@ def music():
     put('lost', [sting([(cut(PNO(n), 7, 4), t, .4, 0, 1.4) for n, t in (('D3', 0), ('C#3', .9), ('A2', 1.8), ('D2', 2.8))] + [(cut(PED('D1'), 6, 3), 2.8, .4, 0, .6)])], .8, '80k'); put('win', [sting([(cut(PNO(n), 7, 4), t, .32, 0, 1.4) for n, t in (('D3', 0), ('A3', .3), ('D4', .6), ('F#4', .9), ('A4', 1.4))] + [(cut(swell(VIB('D4'), .5, 3), 5), .8, .2, 0, 1)])], .7, '80k')
 
 if __name__ == '__main__':
-    os.makedirs(OUT, exist_ok=True); fj = f'{OUT}/manifest.json'; G = dict(guns=guns, infected=infected, foley=foley, ambience=ambience, music=music); want = sys.argv[1:] or list(G)
+    os.makedirs(OUT, exist_ok=True); fj = f'{OUT}/manifest.json'; G = dict(guns=guns, infected=infected, voices=voices, foley=foley, ambience=ambience, music=music); want = sys.argv[1:] or list(G)
     if os.path.exists(fj): MAN.update(json.load(open(fj)))
     for g in want: G[g](); print(g, 'done', flush=True)
     json.dump(MAN, open(fj, 'w'), indent=0, sort_keys=True); used = {f for v in MAN.values() for f in ([v] if isinstance(v, str) else [v['f']] if isinstance(v, dict) else v)}

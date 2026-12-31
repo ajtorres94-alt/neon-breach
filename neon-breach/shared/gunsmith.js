@@ -3,6 +3,9 @@
 import { WEAPONS, MELEE } from './weapons.js';
 
 export const SLOTS = [['scope', 'Scope'], ['barrel', 'Barrel'], ['mag', 'Magazine'], ['grip', 'Grip'], ['stock', 'Stock'], ['extra', 'Attachment']];
+/** What colour each sort of part glows when you find one (0-1 RGB), the same everywhere it is shown. None of them is used for guns, ammo, healing or things to throw. */
+export const SLOT_COLORS = { scope: [0.10, 0.42, 1], barrel: [1, 0.20, 0.14], mag: [0.72, 1, 0.12], grip: [0.10, 0.95, 0.85], stock: [1, 0.36, 0.72], extra: [0.62, 0.36, 1] };
+export const slotCss = (key) => `rgb(${SLOT_COLORS[key].map(v => Math.round(v * 255)).join(',')})`;
 /** m: multipliers on the gun's numbers (dmg rate mag reserve reload spread ads recoil range move swap aim noise); anything else is a special property.
  *  zoom replaces the gun's own zoom. pen adds enemies a bullet can pass through. */
 export const PARTS = {

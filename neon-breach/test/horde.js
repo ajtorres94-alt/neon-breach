@@ -56,7 +56,7 @@ console.log('Sprint');
 console.log('Headshots and the Brute');
 { ok(INF.brute.hp === 6000, 'the Brute has 50% more health (6000)'); let bad = []; const hp = { brute: INF.brute.hp, special: 250, common: INF.common.hp };
   for (const id of Object.keys(WEAPONS)) { if (id === 'launcher' || id === 'golden') continue; const w = GS.obWeapon(id), row = Object.values(hp).map(h => [GS.ttk(w, h, false), GS.ttk(w, h, true)]); if (row.some(([b, h]) => b.shots > 1 && h.time >= b.time - 1e-9)) bad.push(id); } ok(!bad.length, 'every gun kills every size of infected faster with headshots' + (bad.length ? ': not ' + bad : ''));
-  const { ob, me, tick } = make(), n = onWay(ob, 95, 2), e = ob.spawnInfected('brute', n), ends = []; ob.shotThrough(me, GS.obWeapon('rifle'), 'rifle', [e.x, e.y + 1, e.z + 4], [0, 0, -1], 60, ends); const body = 6000 - e.hp; ob.shotThrough(me, GS.obWeapon('rifle'), 'rifle', [e.x, e.y + 2.35, e.z + 4], [0, 0, -1], 60, ends); ok(6000 - e.hp - body > body * 2.5, 'measured on a real shot too'); }
+  const { ob, me, tick } = make(), n = onWay(ob, 95, 2), e = ob.spawnInfected('brute', n), ends = []; ob.shotThrough(me, GS.obWeapon('rifle'), 'rifle', [e.x, e.y + 1, e.z + 4], [0, 0, -1], 60, ends); const body = 6000 - e.hp; ob.shotThrough(me, GS.obWeapon('rifle'), 'rifle', [e.x, e.y + 2.82, e.z + 4], [0, 0, -1], 60, ends); ok(6000 - e.hp - body > body * 2.5, 'measured on a real shot too'); }
 
 console.log('Gun parts');
 { ok(GS.SLOTS.length === 6 && GS.SLOTS.every(([s]) => GS.PARTS[s].length === 8 && new Set(GS.PARTS[s].map(p => p.id)).size === 8), 'eight different parts in each of six slots'); ok(GS.SLOTS.every(([s]) => GS.PARTS[s].every(p => GS.describe(p).length)), 'each of them changes something');

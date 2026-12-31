@@ -1,7 +1,7 @@
 // Menus, staging area, overlays and the settings panel. Game logic lives in game.js.
 import { game, initGame, join, leave, send, sendVote, setTeam, sendCfg, startMatch, backToLobby, setOperator, isHost, requestLock, releaseLock, takeScreenshot, gunPicture } from './game.js';
 import * as OB from './outbreak.js';
-import { SLOTS, PARTS, EMPTY, slotOk, cleanKit, obWeapon, describe } from '/shared/gunsmith.js';
+import { SLOTS, slotCss, PARTS, EMPTY, slotOk, cleanKit, obWeapon, describe } from '/shared/gunsmith.js';
 import { settings, saveSettings, resetSection, onSettings, ACTIONS, bindLabel, OPERATORS, teamInfo, DEFAULTS, setTeamNames } from './settings.js';
 import { input } from './input.js';
 import * as audio from './audio.js';
@@ -368,7 +368,7 @@ function statRows(rows) { return rows.map(([l, x, y, dir, d, u = '']) => { const
 function benchPanel() {
   const wrap = document.createElement('div'); wrap.className = 'full gunsmith'; const list = TYPES[gsType][1]; if (!list.includes(gsGun)) gsGun = list.find(id => game.S.inv[id]) || list[0];
   const arm = MELEE[gsGun], held = (id) => !!game.S.inv[id], stock = OB.benchStock(benchAt), found = OB.OB.found || new Set();
-  const head = `<p class="ghint">${arm ? '<b>Take one melee weapon.</b> It has its own slot (key 3) next to your main gun and sidearm.' : `<b>${found.size} of 48 parts found.</b> ${(n => n ? `${['', 'One more lies', 'Two more lie', 'Three more lie'][n] || n + ' more lie'} on this bench. ` : '')(stock.filter(k => !OB.hasPart(k)).length)}You keep parts until you die. Click one you don't have to look for it: its case glows pink when you get close, and it fits itself when you pick it up.`}</p>
+  const head = `<p class="ghint">${arm ? '<b>Take one melee weapon.</b> It has its own slot (key 3) next to your main gun and sidearm.' : `<b>${found.size} of 48 parts found.</b> ${(n => n ? `${['', 'One more lies', 'Two more lie', 'Three more lie'][n] || n + ' more lie'} on this bench. ` : '')(stock.filter(k => !OB.hasPart(k)).length)}You keep parts until you die. Click one you don't have to look for it: its outline blinks white when you get close, and it fits itself when you pick it up.`}</p>
     <div class="gtypes">${TYPES.map(([n], i) => `<button class="${i === gsType ? 'on' : ''}" data-type="${i}">${n}</button>`).join('')}</div>
     <div class="gguns">${list.map(id => `<button class="${id === gsGun ? 'on' : ''}" data-gun="${id}">${esc(nameOfGun(id))}${held(id) ? ' <em>carried</em>' : ''}</button>`).join('')}</div>`;
   const pic = `<div class="gpic" title="Drag to turn it, double-click to put it back"><img id="gs-pic" draggable="false" alt="${esc(nameOfGun(gsGun))}"><span>Drag to turn it</span></div>`;
@@ -382,7 +382,7 @@ function benchPanel() {
     const rows = [['Damage', a.dmg * a.pellets, b.dmg * b.pellets, 1, 0], ['Headshot', a.dmg * a.pellets * a.hs, b.dmg * b.pellets * b.hs, 1, 0], ['Shots a second', a.rate, b.rate, 1, 1], ['Magazine', a.mag, b.mag, 1, 0], ['Spare ammo', a.reserve, b.reserve, 1, 0], ['Reload', a.reload, b.reload, -1, 2, ' s'], ['Hip spread', a.spread * 100, b.spread * 100, -1, 1], ['Aimed spread', a.adsSpread * 100, b.adsSpread * 100, -1, 2], ['Recoil', a.recoil * 1000, b.recoil * 1000, -1, 0], ['Range', a.range, b.range, 1, 0, ' m'], ['Move speed', 100, b.move * 100, 1, 0, '%'], ['Zoom', a.zoom, b.zoom, 1, 1, 'x']];
     const chip = (n, p) => `<button class="gpart ${+code[gsSlot] === n ? 'on' : ''} ${have(n) ? onBench(n) ? 'stock' : '' : 'lock'}" data-part="${n}"><b>${esc(p ? p.name : 'Factory')}${onBench(n) ? ' <em>on the bench</em>' : have(n) ? '' : ` <em>${+plan[gsSlot] === n ? 'looking for it' : 'not found'}</em>`}</b><span>${p ? describe(p).map(q => `<i class="${q.good ? 'up' : 'dn'}">${esc(q.text)}</i>`).join('') : 'as it comes'}</span></button>`;
     wrap.innerHTML = `${head}<div class="gtop">${pic}<table class="gstat">${statRows(rows)}</table></div>
-    <div class="gslots">${slots.map(q => `<button class="${q.i === gsSlot ? 'on' : ''}" data-slot="${q.i}">${q.l}${lying(q.i) ? ' <em>•</em>' : ''}<small>${esc(+code[q.i] ? PARTS[q.k][+code[q.i] - 1].name : 'Factory')}</small></button>`).join('')}</div>
+    <div class="gslots">${slots.map(q => `<button class="${q.i === gsSlot ? 'on' : ''}" data-slot="${q.i}"><i class="dot" style="background:${slotCss(q.k)}"></i>${q.l}${lying(q.i) ? ' <em>•</em>' : ''}<small>${esc(+code[q.i] ? PARTS[q.k][+code[q.i] - 1].name : 'Factory')}</small></button>`).join('')}</div>
     <div class="gparts">${chip(0, null)}${PARTS[SLOTS[gsSlot][0]].map((p, i) => chip(i + 1, p)).join('')}</div>`;
   }
   wrap.addEventListener('click', (e) => {

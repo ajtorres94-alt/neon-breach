@@ -43,9 +43,9 @@ export class Director {
   get diff() { return DIFFICULTY[this.ob.room.settings.difficulty] || DIFFICULTY.normal; }
 
   // -------------------------------------------------------------- chapter set-up
-  /** Choose this run's boss event: Brute, Weeper or nothing, never the same as the last chapter's (shuffled, no back-to-back repeats). */
+  /** Choose this run's boss event: Brute, Spider, Weeper or nothing, never the same as the last chapter's (shuffled, no back-to-back repeats). */
   setup(lastBoss) {
-    const ob = this.ob, map = ob.map, opts = ['brute', 'weeper', 'none'].filter(k => k !== lastBoss);
+    const ob = this.ob, map = ob.map, opts = ['brute', 'spider', 'weeper', 'none'].filter(k => k !== lastBoss);
     const kind = map.finale ? 'weeper' : pick(opts);
     const flow = map.routeLen * rnd(0.35, 0.72);
     this.boss = { kind, flow, done: false };
@@ -223,8 +223,8 @@ export class Director {
     }
     // boss on the escape route (low frequency; not affected by pacing)
     const b = this.boss;
-    if (b && !b.done && b.kind === 'brute' && ob.teamFlow && ob.teamFlow.max >= b.flow) {
-      b.done = true; this.spawnBrute();
+    if (b && !b.done && (b.kind === 'brute' || b.kind === 'spider') && ob.teamFlow && ob.teamFlow.max >= b.flow) {
+      b.done = true; this.spawnBrute(b.kind);
     }
     // crescendo / finale waves
     for (const P of [...this.panics]) {
@@ -267,12 +267,13 @@ export class Director {
     for (let i = 0; i < n; i++) this.ob.spawnInfected('common', node, { rush: true, jitter: 2, delay: i * 0.05 });
     this.ob.room.emit({ e: 'horde', big: 0, x: Math.round(node.x), z: Math.round(node.z) });
   }
-  spawnBrute() {
+  /** One of the two that hunt: the Brute or the Spider. */
+  spawnBrute(kind = 'brute') {
     const ob = this.ob, node = this.spawnAnywhere(Math.random() < 0.6 ? 'ahead' : 'behind', { min: 20, max: 50 });
     if (!node) return false;
-    if (!(ob.versus && ob.offerBrute(node))) ob.spawnInfected('brute', node);
-    ob.room.emit({ e: 'brute' });
-    this.log.push({ t: Math.round(ob.now - this.startedAt), ev: 'brute' });
+    if (kind !== 'brute' || !(ob.versus && ob.offerBrute(node))) ob.spawnInfected(kind, node);
+    ob.room.emit({ e: 'brute', k: kind });
+    this.log.push({ t: Math.round(ob.now - this.startedAt), ev: kind });
     return true;
   }
 
@@ -300,14 +301,14 @@ export class Director {
     f.k = st.k; f.until = st.secs ? ob.now + st.secs * (st.k === 'panic' && !this.hardFinale ? 0.8 : 1) : 0;
     if (st.k === 'panic') this.startPanic(st.secs * (this.hardFinale ? 1 : 0.8), st.size, (ob.finale || {}).mob || 1);
     if (st.k === 'brute' || st.brute && this.hardFinale) {      // on easy and normal the last push is the horde alone
-       this.spawnBrute(); f.bruteUntil = ob.now + 75; }
+       f.boss = st.k === 'brute' ? 'brute' : 'spider'; this.spawnBrute(f.boss); f.bruteUntil = ob.now + 75; }
     if (st.k === 'escape') { this.startPanic(st.secs, 0.6, (ob.finale || {}).mob || 1); ob.onRescueArrived(); }
     const fi = ob.finale || {}, msg = f.stage === 0 && fi.coming || st.k === 'escape' && fi.here || st.msg; if (msg) ob.room.emit({ e: 'banner', msg });
     this.log.push({ t: Math.round(ob.now - this.startedAt), ev: 'finale', stage: f.stage, k: st.k });
   }
   tickFinale(t) {
     const f = this.finale;
-    if (f.k === 'brute') { if (!this.ob.bossAlive('brute') || t > f.bruteUntil) this.nextStage(); return; }
+    if (f.k === 'brute') { if (!this.ob.bossAlive(f.boss || 'brute') || t > f.bruteUntil) this.nextStage(); return; }
     if (f.k === 'escape') { if (t >= f.until) this.ob.rescueLeaves(); return; }
     if (f.until && t >= f.until && (f.k !== 'panic' || !this.panic)) this.nextStage();
   }

@@ -31,6 +31,14 @@
 "bloater1.mp3",
 "bloater2.mp3"
 ],
+"bloater_atk": [
+"bloater_atk1.mp3",
+"bloater_atk2.mp3"
+],
+"bloater_idle": [
+"bloater_idle1.mp3",
+"bloater_idle2.mp3"
+],
 "block": [
 "block1.mp3",
 "block2.mp3",
@@ -56,6 +64,14 @@
 "brass6.mp3"
 ],
 "brute": "brute.mp3",
+"brute_atk": [
+"brute_atk1.mp3",
+"brute_atk2.mp3"
+],
+"brute_idle": [
+"brute_idle1.mp3",
+"brute_idle2.mp3"
+],
 "claw": [
 "claw1.mp3",
 "claw2.mp3",
@@ -63,6 +79,14 @@
 "claw4.mp3"
 ],
 "crawler": "crawler.mp3",
+"crawler_atk": [
+"crawler_atk1.mp3",
+"crawler_atk2.mp3"
+],
+"crawler_idle": [
+"crawler_idle1.mp3",
+"crawler_idle2.mp3"
+],
 "cyl": "cyl.mp3",
 "cylclose": "cylclose.mp3",
 "die": "die.mp3",
@@ -263,6 +287,14 @@
 "lurker1.mp3",
 "lurker2.mp3"
 ],
+"lurker_atk": [
+"lurker_atk1.mp3",
+"lurker_atk2.mp3"
+],
+"lurker_idle": [
+"lurker_idle1.mp3",
+"lurker_idle2.mp3"
+],
 "magin": "magin.mp3",
 "magout": "magout.mp3",
 "melee": [
@@ -316,6 +348,14 @@
 "rack": "rack.mp3",
 "radio": "radio.mp3",
 "rammer": "rammer.mp3",
+"rammer_atk": [
+"rammer_atk1.mp3",
+"rammer_atk2.mp3"
+],
+"rammer_idle": [
+"rammer_idle1.mp3",
+"rammer_idle2.mp3"
+],
 "rasp": [
 "rasp1.mp3",
 "rasp2.mp3"
@@ -347,7 +387,23 @@
 "sob2.mp3",
 "sob3.mp3"
 ],
+"spider_atk": [
+"spider_atk1.mp3",
+"spider_atk2.mp3"
+],
+"spider_idle": [
+"spider_idle1.mp3",
+"spider_idle2.mp3"
+],
 "spitter": "spitter.mp3",
+"spitter_atk": [
+"spitter_atk1.mp3",
+"spitter_atk2.mp3"
+],
+"spitter_idle": [
+"spitter_idle1.mp3",
+"spitter_idle2.mp3"
+],
 "squeak": "squeak.mp3",
 "step": [
 "step1.mp3",
@@ -377,6 +433,14 @@
 "tablehit4.mp3"
 ],
 "tether": "tether.mp3",
+"tether_atk": [
+"tether_atk1.mp3",
+"tether_atk2.mp3"
+],
+"tether_idle": [
+"tether_idle1.mp3",
+"tether_idle2.mp3"
+],
 "throw": [
 "throw1.mp3",
 "throw2.mp3"
@@ -394,6 +458,14 @@
 "vanguard": [
 "vanguard1.mp3",
 "vanguard2.mp3"
+],
+"vanguard_atk": [
+"vanguard_atk1.mp3",
+"vanguard_atk2.mp3"
+],
+"vanguard_idle": [
+"vanguard_idle1.mp3",
+"vanguard_idle2.mp3"
 ],
 "weapon": "weapon.mp3",
 "weeperrage": "weeperrage.mp3",

@@ -182,7 +182,7 @@ def build(name, S):
         cover |= (v[:, 1] < waist - 0.045) & (v[:, 1] > ank + 0.05) & (arm < 0.3)
     if S.get('dress'):
         keep = np.ones(len(v), bool); o = mesh_obj('dress', v, G['helper-skirt'], W, SHIRT); mod(o, 'SUBSURF', levels=1, render_levels=1); p = co(o); b = boundary(o)
-        ctr = J['pelvis'] * C(1, 0, 1); p = p + nor(o) * 0.006; setco(o, p)
+        ctr = J['pelvis'] * C(1, 0, 1); p = p + nor(o) * 0.006; dn_ = np.clip(J['pelvis'][1] - p[:, 1], 0, None); p[:, 1] -= dn_ * (S.get('coat', 1) - 1); p[:, [0, 2]] *= (1 + (0.22 * sst(0, 0.7, dn_) if S.get('coat') else 0 * dn_))[:, None]; setco(o, p)
         simulate(o, collider, 34, 0.12, np.where((b < 2) & (p[:, 1] > J['pelvis'][1] - 0.02), 1.0, 0.0), 5)
         # skirt weights: split smoothly between the pelvis and the two thighs
         p = co(o); dn = 1 - sst(J['caL'][1] - 0.05, J['pelvis'][1] - 0.02, p[:, 1]); r = sst(-0.13, 0.13, p[:, 0]); nw = np.zeros((len(p), 17)); nw[:, 0] = 1 - dn * 0.8; nw[:, 14] = dn * 0.8 * r; nw[:, 11] = dn * 0.8 * (1 - r)
@@ -204,7 +204,11 @@ def build(name, S):
         rag = S.get('rag', 0.05); raw = noise(p, 16, 40) * 0.6 + noise(p, 45, 41) * 0.4; lim = {'shirt': hem, 'pants': ank, 'dress': p[:, 1].min()}[key]
         cut = (low & ~sleeve & (p[:, 1] < lim + rag * sst(0.35, 0.75, raw) * 1.6))
         if key == 'shirt': aT = np.where(p[:, 0] > 0, along(p, 'uaR', 'haR'), along(p, 'uaL', 'haL')); cut |= sleeve & (aT > sl - rag * 2.2 * sst(0.35, 0.75, raw))
+        if S.get('coat'):                                                                                          # a coat hangs open: a V down the chest, and a gap from the belt to the hem
+            fr_ = p[:, 2] < J['chest'][2] + 0.02; y0 = J['pelvis'][1] + 0.10; ax_ = np.abs(p[:, 0] - 0.012) + 0.018 * (noise(p, 14, 43) - 0.5)
+            cut |= fr_ & (ax_ < (0.008 + 0.060 * sst(y0, J['neck'][1], p[:, 1]))) & (p[:, 1] > y0) & (np.abs(p[:, 0]) < 0.2) if key == 'shirt' else (fr_ & (ax_ < 0.012 + 0.070 * sst(0, 0.75, J['pelvis'][1] - p[:, 1]))) if key == 'dress' else np.zeros(len(p), bool)
         for i, (q, r, kind) in enumerate(OPEN):
+            if S.get('only'): continue
             if kind not in ('jaw', 'skull'): cut |= np.linalg.norm((p - q) / (r + 0.012), axis=1) < 0.78 + 0.62 * noise(p, 19, 401 + i) - 0.10 * noise(p * C(1, 0.15, 1), 90, 411)
         return cut
     # skin may only go where whole cloth really lies over it: not near a tear or an edge, and not where the cloth hangs somewhere else
@@ -225,7 +229,10 @@ def build(name, S):
     if S.get('hair') == 'long':
         o = mesh_obj('hair', v, G['helper-hair'], W, HAIR); mod(o, 'SOLIDIFY', thickness=0.012 * hs, offset=0); mod(o, 'REMESH', mode='VOXEL', voxel_size=0.006 * hs); mod(o, 'SMOOTH', factor=0.5, iterations=8)
         P = co(o); half = S.get('part', 0.058) * hs * (0.8 + 0.5 * noise(P * C(0, 1, 0), 38, 7)); dy = (P[:, 1] - eye[1] + 0.03 * hs) / (0.088 * hs); face = (P[:, 2] < eye[2] + 0.055 * hs) & (np.abs(P[:, 0]) < half * np.sqrt(np.clip(1 - np.clip(dy, 0, None) ** 2, 0, 1)))
-        tips = P[:, 1] < P[:, 1].min() + 0.11 * hs * sst(0.25, 0.8, noise(P * C(1, 0, 1), 60, 8)); drop(o, face | tips)          # part it over the face, ragged ends
+        if S.get('sweep'): face = (P[:, 2] < eye[2] + 0.055 * hs) & (np.abs(P[:, 0] - (S['sweep'] - 0.35 * np.clip(P[:, 1] - eye[1], 0, 0.06)) * hs) < half * np.sqrt(np.clip(1 - np.clip(dy * 0.9, 0, None) ** 2, 0, 1)))           # the fringe falls over one eye
+        tips = P[:, 1] < P[:, 1].min() + 0.11 * hs * sst(0.25, 0.8, noise(P * C(1, 0, 1), 60, 8))
+        if S.get('hairlen'): tips = P[:, 1] < eye[1] - (S['hairlen'] - 0.055 * noise(P * C(1, 0, 1), 55, 8)) * hs
+        drop(o, face | tips)          # part it over the face, ragged ends
         src = mesh_obj('hsrc', v, G['helper-hair'], W); active(o)
         from mathutils.kdtree import KDTree
         hv = np.unique(np.concatenate([np.array(f) for f in G['helper-hair']])); kd = KDTree(len(hv)); [kd.insert(v[i], k) for k, i in enumerate(hv)]; kd.balance()
@@ -249,7 +256,10 @@ def build(name, S):
     if S.get('costume'):                                                                                                     # the horde's specialists: hats, wigs and badges on an ordinary infected
         fn = dict(mesh_obj=mesh_obj, mod=mod, co=co, nor=nor, setco=setco, drop=drop, boundary=boundary, noise=noise, faces=faces, along=along, BONES=BONES, OTHER=OTHER, G=G)
         gear.headgear(S | {'kit': S['costume']}, parts, GEAR, v, W, J, eye, hs, fn)
-        if 'hair' in parts and S['costume']['hat'] != 'wig': P = co(parts['hair']); drop(parts['hair'], P[:, 1] > eye[1] + 0.06 * hs)
+        if 'hair' in parts and S['costume'].get('hat') not in ('wig', None): P = co(parts['hair']); drop(parts['hair'], P[:, 1] > eye[1] + 0.06 * hs)
+    if S.get('only') == 'arms':
+        cover |= W[:, 5:11].sum(1) < 0.42
+        for k in ('eyes', 'mouth'): bpy.data.objects.remove(parts.pop(k))
     if clean: bpy.data.objects.remove(parts.pop('mouth'))
     drop(body, cover[np.unique(np.concatenate([np.array(f) for f in G['body']]))])
     bpy.data.objects.remove(collider)
@@ -319,6 +329,18 @@ def build(name, S):
                 a = np.arctan2(p[:, 0], -(p[:, 2] - J['chest'][2])) * .17; u = a / .085; q = p[:, 1] / .078; row = np.floor(q); u = u + .5 * (row % 2); dd = np.hypot((u % 1 - .5) * .085, (q % 1 - .5) * .078); on = 1 - sst(.017, .020, dd); hue = np.array([(.75, .05, .05), (.05, .2, .65), (.08, .5, .15)])[((np.floor(u) + row) % 3).astype(int)]; c = lerp(c, hue * base[:, None], on); tint *= 1 - on
             if key == 'shirt' and S['shirt'].get('trim') is not None: sl_ = np.abs(p[:, 0]) > abs(J['uaL'][0]) + .02; aT = np.where(p[:, 0] > 0, along(p, 'uaR', 'haR'), along(p, 'uaL', 'haL')); k = np.maximum(sl_ * (aT > sl - .07), (p[:, 1] > neckY - .03) * 1.); c = lerp(c, np.array(S['shirt']['trim']) * base[:, None], k); tint *= 1 - k
             if key == 'shirt' and S['shirt'].get('stripes'): c *= np.where(((p[:, 1] / 0.034) % 1 < 0.5)[:, None], 1.0, 0.62)
+            if key == 'pants' and (S.get('pants') or {}).get('studs'):                                                # a belt with two rows of studs, a chain on the hip
+                b = p[:, 1] > waist - 0.05; a = np.arctan2(p[:, 0], -p[:, 2]) * 0.15 / 0.017; q = np.hypot((a % 1 - 0.5) * 0.017, ((p[:, 1] - waist) % 0.018) - 0.009) < 0.0052; c = np.where(b[:, None], np.where(q[:, None], 0.62, 0.035), c); tint = np.where(b, 0, tint); disp += 0.004 * (b & q); spec += 0.7 * (b & q)
+            if key == 'shirt' and S['shirt'].get('cuffs'):                                                            # red and black hoops from the elbow down
+                aT = np.where(p[:, 0] > 0, along(p, 'uaR', 'haR'), along(p, 'uaL', 'haL')); k = (np.abs(p[:, 0]) > abs(J['uaL'][0]) + .02) & (aT > .50); c = np.where(k[:, None], np.where(((aT * 13) % 1 < .5)[:, None], C(.30, .022, .032), C(.030, .028, .034)) * base[:, None] * 1.2, c); tint = np.where(k, 0, tint)
+            if key == 'shirt' and S['shirt'].get('print'):                                                            # a cracked white skull with crosses for eyes across the chest
+                f = p[:, 2] < J['chest'][2]; x = p[:, 0]; y = p[:, 1] - J['chest'][1] + .02; inside = (np.hypot(x / .062, (y - .012) / .055) < 1) | ((np.abs(x) < .034) & (y < -.02) & (y > -.068)); X_ = np.minimum(np.abs(np.abs(np.abs(x) - .026) - np.abs(y - .010)), 9) < .0052; eyes_ = X_ & (np.hypot(np.abs(x) - .026, y - .010) < .019); teeth = (y < -.036) & (np.abs((x / .0115 + .5) % 1 - .5) < .13); nose_ = np.hypot(x / .008, (y + .018) / .010) < 1
+                k = f & inside & ~eyes_ & ~teeth & ~nose_ & (fbm(p, 60, 3, 93) > .40); c = np.where(k[:, None], C(.62, .60, .56) * base[:, None], c); tint = np.where(k, 0, tint)
+            if key in ('shirt', 'dress') and S.get('coat'):                                                           # trench coat: lapels, two rows of buttons, a storm flap, a belt, a vent up the back
+                f = p[:, 2] < J['chest'][2]; y0 = J['pelvis'][1] + 0.10; t_ = np.clip((p[:, 1] - y0) / (J['neck'][1] - y0), 0, 1); ax_ = np.abs(p[:, 0] - .012); lap = f & (p[:, 1] > y0 + .06) & (ax_ < .055 + .11 * t_) & (np.abs(p[:, 0]) < .19); line = f & (np.abs(ax_ - (.055 + .11 * t_)) < .003) & (p[:, 1] > y0 + .06)
+                c = np.where(lap[:, None], c * 1.18, c); c = np.where(line[:, None], c * .45, c); disp += .005 * lap; bt = f & (np.hypot(ax_ - .085, ((p[:, 1] - y0) % .11) - .055) < .011) & (p[:, 1] < y0 + .16) & (key == 'shirt'); c = np.where(bt[:, None], C(.05, .035, .025), c); tint = np.where(bt, 0, tint); disp += .005 * bt; spec += .5 * bt
+                belt = np.abs(p[:, 1] - J['pelvis'][1] - .075) < .024; c = np.where(belt[:, None], c * .62, c); disp += .007 * belt; bk = belt & f & (np.abs(p[:, 0] - .05) < .026) & ~(np.abs(p[:, 0] - .05) < .017); c = np.where(bk[:, None], C(.45, .40, .28), c); tint = np.where(bk, 0, tint); spec += .7 * bk
+                flap = (~f) & (np.abs(p[:, 1] - J['chest'][1] + .10 + .05 * np.cos(p[:, 0] * 9)) < .003); vent = (~f) & (np.abs(p[:, 0]) < .003) & (key == 'dress'); c = np.where((flap | vent)[:, None], c * .4, c); wet_ = sst(.5, .75, fbm(p * C(1, .25, 1), 9, 4, 94)); c *= (1 - .45 * wet_)[:, None]; spec += .16 + .2 * wet_
             if clean:
                 tint *= 0; tie = 0
                 if S.get('camo'): c = c * gear.camo(p, S['camo'], fbm, sst, lerp) * 1.15
@@ -337,6 +359,9 @@ def build(name, S):
         elif key == 'boots':
             c = np.tile(C(0.16, 0.12, 0.09), (N, 1)) * (0.7 + 0.6 * fbm(p, 18, 3, 95))[:, None]; sole = 1 - sst(0.022, 0.028, p[:, 1]); c = lerp(c, C(0.06, 0.06, 0.06), sole); f = p[:, 2] - np.where(p[:, 0] > 0, J['ftR'][2], J['ftL'][2])
             x = p[:, 0] - np.where(p[:, 0] > 0, 1, -1) * abs(J['ftL'][0]) + 0 * f; lace = (n[:, 1] > 0.35) * (f < -0.015) * (f > -0.1) * (np.abs(np.sin(f * 330)) > 0.72); c = lerp(c, C(0.5, 0.46, 0.38), 0.8 * lace); disp += 0.0022 * lace + 0.002 * (fbm(p, 50, 3, 96) - 0.5); c = lerp(c, C(0.2, 0.15, 0.11), 0.6 * dirt); spec += 0.25; tint *= 0
+            if S.get('shoes') == 'skate':                                                                                 # canvas skate shoes: thick white rubber, a checked side, fat laces
+                sole = 1 - sst(0.030, 0.034, p[:, 1]); chk = ((np.floor(f / 0.013) + np.floor(p[:, 1] / 0.013)) % 2 == 0) & (n[:, 1] < 0.55) & (f > -0.03); c = np.tile(C(.030, .028, .034), (N, 1)) * (0.8 + 0.4 * fbm(p, 30, 3, 95))[:, None]; c = np.where((chk & (sole < .5))[:, None], C(.50, .48, .44), c); c = lerp(c, C(.55, .53, .48), sole); c = np.where(((sole > .5) & (np.abs(p[:, 1] - .024) < .0025))[:, None], C(.30, .02, .03), c)
+                fat = (n[:, 1] > 0.35) * (f < -0.015) * (f > -0.1) * (np.abs(np.sin(f * 210)) > 0.55); c = lerp(c, C(.58, .56, .50), .9 * fat); c = lerp(c, C(0.16, 0.12, 0.09), 0.65 * dirt)
         elif key in GEAR:
             g = GEAR[key]; soft = g.get('cloth') or g.get('molle'); base = 0.82 + 0.36 * (fbm(p, 16, 4, 171) - 0.5) + (0.1 * (np.sin(p[:, 1] * 2200) * np.sin((p[:, 0] + p[:, 2]) * 2200)) if soft else 0)
             c = np.array(g['col']) * base[:, None]; disp += (0.0016 if soft else 0.0004) * (fbm(p, 45, 3, 172) - 0.5)

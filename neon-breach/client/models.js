@@ -6,7 +6,7 @@
 // .m.webp masks (R = how much the per-zombie tint applies, G = wet/shiny, B = glows).
 
 const BONES = 17, PEL = 0, SPI = 1, CHE = 2, NEC = 3, HEA = 4, ARM = [[5, 6, 7], [8, 9, 10]], LEG = [[11, 12, 13], [14, 15, 16]];
-const KINDS = { common: ['common_a', 'common_b', 'common_c', 'common_d'], lurker: ['lurker'], tether: ['tether'], bloater: ['bloater'], spitter: ['spitter'], brute: ['brute'], weeper: ['weeper'], rammer: ['rammer'], crawler: ['crawler'], vanguard: ['vanguard'], clown: ['clown'], cop: ['cop'], coach: ['coach'] };
+const KINDS = { common: ['common_a', 'common_b', 'common_c', 'common_d'], lurker: ['lurker'], tether: ['tether'], bloater: ['bloater'], spitter: ['spitter'], brute: ['brute'], weeper: ['weeper'], rammer: ['rammer'], crawler: ['crawler'], vanguard: ['vanguard'], spider: ['spider'], clown: ['clown'], cop: ['cop'], coach: ['coach'] };
 
 // ---------------------------------------------------------------- small vector / matrix kit (3x3 column-major)
 const sub = (a, b) => [a[0] - b[0], a[1] - b[1], a[2] - b[2]], add = (a, b, k = 1) => [a[0] + b[0] * k, a[1] + b[1] * k, a[2] + b[2] * k];
@@ -37,6 +37,57 @@ const mix = (a, b, k) => a + (b - a) * k, clamp01 = (v) => Math.max(0, Math.min(
 const GAIT = {
   common: { hunch: 0.3 }, lurker: { hunch: 0.5, prowl: true }, tether: { hunch: 0.2 }, bloater: { hunch: 0.02, wide: 0.2, out: 0.3 }, spitter: { hunch: 0.34 }, brute: { hunch: 0.42, wide: 0.24, out: 0.34 }, weeper: { hunch: 0.22 }, rammer: { hunch: 0.36, wide: 0.19, out: 0.3 }, crawler: { hunch: 0.3, prone: true }, vanguard: { hunch: 0.2, wide: 0.2, out: 0.3, guard: true },
 };
+
+const NAMES = ['pelvis', 'spine', 'chest', 'neck', 'head', 'uaL', 'laL', 'haL', 'uaR', 'laR', 'haR', 'thL', 'caL', 'ftL', 'thR', 'caR', 'ftR'];
+/** Skinning matrices: x' = R*(x - rest)*S + T, packed as three vec4 rows per bone. */
+function pack(J, R, T, S, headless) {
+  const B = new Float32Array(BONES * 12);
+  for (let b = 0; b < BONES; b++) {
+    const k = b === HEA && headless ? 0.02 : S, M = R[b], off = sub(T[b], app(M, J[NAMES[b]]).map(v => v * k));
+    for (let r = 0; r < 3; r++) { B[b * 12 + r * 4] = M[r] * k; B[b * 12 + r * 4 + 1] = M[3 + r] * k; B[b * 12 + r * 4 + 2] = M[6 + r] * k; B[b * 12 + r * 4 + 3] = off[r]; }
+  }
+  return B;
+}
+/** One arm or leg: joints from IK, then a frame per bone built the same way at rest and in the pose. */
+function reachLimb(J, R, T, S, ids, root, [ja, jb, jc], target, hint, restHint, endR) {
+  const l1 = len(sub(J[ja], J[jb])) * S, l2 = len(sub(J[jb], J[jc])) * S, q = ik(root, target, l1, l2, hint), r1 = frame(sub(J[jb], J[ja]), restHint), r2 = frame(sub(J[jc], J[jb]), restHint);
+  T[ids[0]] = root; T[ids[1]] = q.mid; T[ids[2]] = q.end; R[ids[0]] = mulT(frame(sub(q.mid, root), q.bend), r1); R[ids[1]] = mulT(frame(sub(q.end, q.mid), q.bend), r2); R[ids[2]] = endR || R[ids[1]];
+}
+
+/** The Spider: a body slung low between eight limbs. J = her joints, A = joints of the extra pair of arms (drawn twice, sunk into her sides); returns their matrices as `arms`. */
+export function poseSpider(J, A, e, t, o = {}) {
+  const idx = Math.floor((e.seed || 0.5) * 9973), S = 1.22 + zh(idx) * 0.05, st = e.st, yaw = e.ra, R = new Array(BONES), T = new Array(BONES), fwd = [-Math.sin(yaw), 0, -Math.cos(yaw)], right = [Math.cos(yaw), 0, -Math.sin(yaw)], up = [0, 1, 0];
+  const amp = Math.min(1, (e.speed || 0) / 5), ph = (e.walk || 0) * 3.6 + idx, atk = e.atk == null ? 9 : e.atk, swing = st === 2 ? 0.5 + 0.5 * Math.sin(t * 11 + idx) : atk < 0.4 ? Math.sin(atk / 0.4 * Math.PI) : 0, pin = st === 5, stun = st === 3, wind = st === 8, clb = st === 13;
+  const age = o.corpse ? t - o.corpse.t0 : 0, lie = o.corpse ? ease(age / 0.55) : 0, sink = age > 9 ? (age - 9) * 0.22 : 0, floor = e.ry - sink, breath = Math.sin(t * 2.3 + idx) * 0.015;
+  let hipH = (0.66 + Math.abs(Math.sin(ph * 2)) * 0.035 * amp + breath) * S, pit = -1.42 + swing * 0.30 + (wind ? 0.55 : 0) + (stun ? 0.12 : 0) + (pin ? -0.12 + Math.sin(t * 9) * 0.07 : 0), roll = Math.sin(ph) * 0.05 * amp, tw = Math.sin(ph) * 0.08 * amp, back = 0.42 * S;
+  if (stun) hipH = 0.36 * S; if (clb) { pit = -0.22; hipH = 0.75 * S; back = 0.1; } if (lie) { hipH = mix(hipH, 0.30 * S, lie); pit = mix(-1.42, 1.50, lie); roll = 0.12 * lie; back = mix(back, -0.35, lie); }             // dead: over on her back
+  R[PEL] = ypr(yaw + tw, pit - 0.10 * (1 - lie), roll); T[PEL] = [e.rx - fwd[0] * back, floor + hipH, e.rz - fwd[2] * back]; const child = (b, p, jb, jp) => { T[b] = add(T[p], app(R[p], sub(J[jb], J[jp])), S); };
+  R[SPI] = ypr(yaw, pit, roll * 0.5); child(SPI, PEL, 'spine', 'pelvis'); R[CHE] = ypr(yaw - tw, pit + 0.12 * (1 - lie), -roll); child(CHE, SPI, 'chest', 'spine');
+  const twitch = Math.sin(t * 6.1 + idx) > 0.9 ? 0.25 : 0, hp = lie ? pit * lie : pin ? -0.75 : 0.10 + swing * 0.25 - (wind ? 0.1 : 0); R[NEC] = ypr(yaw, (pit + hp) / 2, 0); child(NEC, CHE, 'neck', 'chest'); R[HEA] = ypr(yaw + twitch * 0.6, hp, twitch + Math.sin(t * 1.1 + idx) * 0.10); child(HEA, NEC, 'head', 'neck');
+  // where each of the eight stands: how far out, how far forward of its root; neighbours step in turn
+  const foot = (k, s, root, out, ahead, reach) => {
+    if (lie) { const c = add(add(root, right, s * (0.20 + 0.10 * (k & 1)) * S), up, (0.42 + 0.10 * Math.sin(k * 2.1 + s)) * S), f = add(add(root, right, s * out * S), fwd, ahead * S); f[1] = floor + 0.05; const q = f.map((v, i) => mix(v, c[i], lie)); if (t - o.corpse.t0 < 2.5) q[1] += Math.sin(t * 21 + k * 2 + s) * 0.05 * (1 - (age / 2.5)); return q; }      // legs folded over her, still kicking
+    const f = ph + ((k + (s > 0 ? 1 : 0)) % 2) * Math.PI + k * 0.22, q = add(add(root, right, s * out * S), fwd, (ahead + Math.sin(f) * 0.34 * amp) * S); q[1] = floor + 0.05 + Math.max(0, Math.cos(f)) * 0.20 * amp * S + (amp < 0.1 && Math.sin(t * 1.3 + k * 1.9 + s + idx) > 0.93 ? 0.09 : 0);
+    if (clb) q[1] = root[1] + ahead * S + Math.sin(f) * 0.25 * S; return q;
+  };
+  const knee = (s, k) => lie ? add(right.map(v => v * s * 1.4), [0, 0.4, 0]) : add(add(right.map(v => v * s * 0.55), up, 1.25), fwd, k);
+  for (let i = 0; i < 2; i++) {
+    const s = i ? 1 : -1, sd = i ? 'R' : 'L', hip = add(T[PEL], app(R[PEL], sub(J['th' + sd], J.pelvis)), S), sh = add(T[CHE], app(R[CHE], sub(J['ua' + sd], J.chest)), S);
+    const a = foot(3, s, hip, 0.42, -0.46); a[1] = Math.max(a[1], floor + 0.06); reachLimb(J, R, T, S, LEG[i], hip, ['th' + sd, 'ca' + sd, 'ft' + sd], a, knee(s, -0.5), [0, 0, -1], ypr(yaw - s * 0.7, lie ? 0.6 : -0.75));
+    let h = foot(0, s, sh, 0.34, 0.62); const jab = pin ? Math.max(0, Math.sin(t * 13 + i * Math.PI)) : swing * (i === (idx & 1) ? 1 : 0.8);
+    if (!lie && (jab > 0 || wind)) h = add(add(add(sh, fwd, (0.72 + jab * 0.25) * S), right, s * (0.30 - jab * 0.16) * S), up, (wind ? 0.45 : pin ? -0.42 + jab * 0.5 : 0.10 + jab * 0.15) * S);
+    reachLimb(J, R, T, S, ARM[i], sh, ['ua' + sd, 'la' + sd, 'ha' + sd], h, knee(s, 0.2), [0, 0, 1]);
+  }
+  const B = pack(J, R, T, S, o.corpse && o.corpse.hs), arms = [];
+  if (A) for (const [k, q, out, ahead] of [[1, 0.24, 0.80, 0.26], [2, 0.80, 0.78, -0.20]]) {                            // the extra pairs: everything that is not arm hangs rigidly on her back
+    const r = new Array(BONES), p = new Array(BONES), W = R[q < 0.5 ? CHE : SPI], mid = A.uaL.map((v, i) => (v + A.uaR[i]) / 2), c = T[CHE].map((v, i) => mix(v, T[PEL][i], q)), S2 = S * 0.92, at = (n) => add(c, app(W, sub(A[n], mid)), S2);
+    for (let b = 0; b < BONES; b++) { r[b] = W; p[b] = at(NAMES[b]); }
+    for (let i = 0; i < 2; i++) { const s = i ? 1 : -1, sd = i ? 'R' : 'L', root = add(at('ua' + sd), right, -s * 0.05); reachLimb(A, r, p, S2, ARM[i], root, ['ua' + sd, 'la' + sd, 'ha' + sd], foot(k, s, root, out - 0.18, ahead), knee(s, ahead), [0, 0, 1]); }
+    arms.push(pack(A, r, p, S2));
+  }
+  const eye = add(T[HEA], app(R[HEA], sub(J.headTop, J.head)), S * 0.5), gaze = (s) => add(T[HEA], app(R[HEA], [s * 0.032 + J.headTop[0] - J.head[0], (J.headTop[1] - J.head[1]) * 0.20, -0.088]), S);
+  return { B, arms, head: eye, look: app(R[HEA], [0, 0, -1]), eyes: [gaze(-1), gaze(1)], hands: [T[7], T[10]], S };
+}
 
 const pinned = (e) => !!e.pin;
 /** Works out every bone for one infected. J = rest joints of the model. Returns { B: Float32Array(17*12), head, wound }. */
@@ -130,11 +181,7 @@ export function pose(J, e, t, o = {}) {
     limb(ARM[i], sh, ['ua' + sd, 'la' + sd, 'ha' + sd], hand, hint, l1, l2, [0, 0, 1], mulT(mul(fr, [1, 0, 0, 0, cR, -sR, 0, sR, cR]), rest));
   }
   // ---- skinning matrices: x' = R*(x - rest)*S + T, packed as three vec4 rows per bone
-  const NAMES = ['pelvis', 'spine', 'chest', 'neck', 'head', 'uaL', 'laL', 'haL', 'uaR', 'laR', 'haR', 'thL', 'caL', 'ftL', 'thR', 'caR', 'ftR'], B = new Float32Array(BONES * 12);
-  for (let b = 0; b < BONES; b++) {
-    const k = b === HEA && body && body.hs ? 0.02 : S, M = R[b], off = sub(T[b], app(M, J[NAMES[b]]).map(v => v * k));
-    for (let r = 0; r < 3; r++) { B[b * 12 + r * 4] = M[r] * k; B[b * 12 + r * 4 + 1] = M[3 + r] * k; B[b * 12 + r * 4 + 2] = M[6 + r] * k; B[b * 12 + r * 4 + 3] = off[r]; }
-  }
+  const B = pack(J, R, T, S, body && body.hs);
   const eye = add(T[HEA], app(R[HEA], sub(J.headTop, J.head)), S * 0.5);
   const look = app(R[HEA], [0, 0, -1]), gaze = (s) => add(T[HEA], app(R[HEA], [s * 0.032 + J.headTop[0] - J.head[0], (J.headTop[1] - J.head[1]) * 0.20, -0.088]), S);
   return { B, head: eye, look, eyes: [gaze(-1), gaze(1)], hands: [T[7], T[10]], S };
@@ -207,7 +254,10 @@ const Z = {
   pants: [[0.15, 0.17, 0.22], [0.25, 0.22, 0.18], [0.12, 0.12, 0.12], [0.3, 0.28, 0.22], [0.2, 0.25, 0.32], [0.35, 0.32, 0.26]],
   hair: [[0.12, 0.1, 0.08], [0.3, 0.2, 0.11], [0.42, 0.39, 0.36], [0.07, 0.06, 0.06], [0.5, 0.38, 0.2]],
 };
-const DRESS = { lurker: { pants: [0.16, 0.16, 0.19] }, tether: { shirt: [0.34, 0.36, 0.3], pants: [0.2, 0.22, 0.2] }, bloater: { shirt: [0.72, 0.68, 0.56], pants: [0.2, 0.23, 0.3] }, spitter: { hair: [0.09, 0.09, 0.07], shirt: [0.27, 0.24, 0.3], pants: [0.14, 0.14, 0.13] }, brute: { pants: [0.2, 0.19, 0.18] }, clown: { shirt: [0.86, 0.72, 0.2], pants: [0.3, 0.12, 0.42] }, cop: { shirt: [0.16, 0.24, 0.42], pants: [0.06, 0.075, 0.13], hair: [0.1, 0.08, 0.06] }, coach: { shirt: [0.62, 0.1, 0.08], pants: [0.42, 0.4, 0.36], hair: [0.42, 0.39, 0.36] }, vanguard: { pants: [0.21, 0.2, 0.17] }, rammer: { shirt: [0.6, 0.27, 0.07], pants: [0.17, 0.18, 0.2] }, weeper: { shirt: [0.8, 0.78, 0.74], hair: [0.86, 0.85, 0.8] } };
+const DRESS = { lurker: { shirt: [0.058, 0.054, 0.066], pants: [0.075, 0.075, 0.095], hair: [0.035, 0.030, 0.042] }, tether: { shirt: [0.150, 0.112, 0.068], pants: [0.13, 0.13, 0.14] }, spider: { pants: [0.13, 0.12, 0.11] }, bloater: { shirt: [0.72, 0.68, 0.56], pants: [0.2, 0.23, 0.3] }, spitter: { hair: [0.09, 0.09, 0.07], shirt: [0.27, 0.24, 0.3], pants: [0.14, 0.14, 0.13] }, brute: { pants: [0.2, 0.19, 0.18] }, clown: { shirt: [0.86, 0.72, 0.2], pants: [0.3, 0.12, 0.42] }, cop: { shirt: [0.16, 0.24, 0.42], pants: [0.06, 0.075, 0.13], hair: [0.1, 0.08, 0.06] }, coach: { shirt: [0.62, 0.1, 0.08], pants: [0.42, 0.4, 0.36], hair: [0.42, 0.39, 0.36] }, vanguard: { pants: [0.21, 0.2, 0.17] }, rammer: { shirt: [0.6, 0.27, 0.07], pants: [0.17, 0.18, 0.2] }, weeper: { shirt: [0.8, 0.78, 0.74], hair: [0.86, 0.85, 0.8] } };
+
+// the specials' skin: the paint (art/specs.py, shade) and this together make it 30% darker and greener than it was. Wounds are masked out, so they stay red
+for (const k of ['lurker', 'tether', 'bloater', 'spitter', 'rammer', 'crawler', 'vanguard', 'brute']) (DRESS[k] ||= {}).skin = [0.60, 0.61, 0.50]; DRESS.spider.skin = [0.78, 0.78, 0.68];
 
 const ONE = [1, 1, 1];
 
@@ -242,23 +292,24 @@ export function createModels(r) {
   async function preload() {
     if (index) return; index = {};
     const bin = (n) => fetch(n).then(q => { if (!q.ok) throw new Error('missing ' + n); return n.endsWith('.json') ? q.json() : q.arrayBuffer(); });
-    Promise.all([bin('/models/car.bin'), bin('/models/props.bin'), bin('/models/props.json'), bin('/models/big.bin'), bin('/models/big.json'), bin('/models/scene.bin'), bin('/models/scene.json'), bin('/models/story.bin'), bin('/models/story.json'), bin('/models/heli.bin'), bin('/models/heli.json'), bin('/models/fair.bin'), bin('/models/fair.json')]).then(a => r.setScenery(...a)).catch(e => console.warn('street models: ' + e.message));       // maps keep the simple shapes then
+    Promise.all([Promise.all(['car', 'car_hatch', 'car_suv'].map(n => bin(`/models/${n}.bin`))), bin('/models/props.bin'), bin('/models/props.json'), bin('/models/big.bin'), bin('/models/big.json'), bin('/models/scene.bin'), bin('/models/scene.json'), bin('/models/story.bin'), bin('/models/story.json'), bin('/models/heli.bin'), bin('/models/heli.json'), bin('/models/fair.bin'), bin('/models/fair.json')]).then(a => r.setScenery(...a)).catch(e => console.warn('street models: ' + e.message));       // maps keep the simple shapes then
     if (dead) return;
     try { const q = await fetch('/models/models.json'); if (!q.ok) throw new Error('no models.json'); index = await q.json(); } catch (e) { return fail(e); } 
-    for (const op of [true, false]) { for (const n of Object.keys(index)) if (n.startsWith('op_') === op) await load(n); if (op && r.ready) r.ready(); }       // survivors first (the menu shows them), then the infected
+    for (const op of [true, false]) { const todo = Object.keys(index).filter(n => n.startsWith('op_') === op); await Promise.all([0, 1, 2].map(async () => { while (todo.length) await load(todo.shift()); })); if (op && r.ready) r.ready(); }       // survivors first (the menu shows them), then the infected
   }
 
   function draw(e, t, o = {}) {
     if (dead || !index) return null;
     const idx = Math.floor((e.seed || 0.5) * 9973), list = KINDS[e.k] || KINDS.common, m = set[list[(idx >> 2) % list.length]];
-    if (!m || !m.ready) return null;
+    if (!m || !m.ready) return null; const limbs = e.k === 'spider' ? set.spiderarm : null; if (e.k === 'spider') { if (!limbs || !limbs.ready) return null; m.J2 = limbs.J; }
     // a figure far away is posed less often and carried along in between; a corpse that has settled is never posed again
     const pc = e.pc, cam = r.state.cam; let p;
-    if (pc && pc.p && pc.st === e.st && pc.m === m && --pc.n > 0) { p = pc.p; const d = [e.rx - pc.x, e.ry - pc.y, e.rz - pc.z]; if (d[0] || d[1] || d[2]) { for (let b = 0; b < BONES; b++) for (let k = 0; k < 3; k++) p.B[b * 12 + k * 4 + 3] += d[k]; for (const v of [p.head, ...p.eyes, ...p.hands]) for (let k = 0; k < 3; k++) v[k] += d[k]; } }
-    else { p = pose(m.J, e, t, o); if (pc) { const d = Math.hypot(e.rx - cam[0], e.rz - cam[2]); pc.p = p; pc.st = e.st; pc.m = m; pc.n = o.corpse ? (t - o.corpse.t0 > 0.8 ? 1e9 : 1) : d > 34 ? 4 : d > 24 ? 3 : d > 15 ? 2 : 1; } }
+    if (pc && pc.p && pc.st === e.st && pc.m === m && --pc.n > 0) { p = pc.p; const d = [e.rx - pc.x, e.ry - pc.y, e.rz - pc.z]; if (d[0] || d[1] || d[2]) { for (const Q of [p.B, ...(p.arms || [])]) for (let b = 0; b < BONES; b++) for (let k = 0; k < 3; k++) Q[b * 12 + k * 4 + 3] += d[k]; for (const v of [p.head, ...p.eyes, ...p.hands]) for (let k = 0; k < 3; k++) v[k] += d[k]; } }
+    else { p = m.J2 ? poseSpider(m.J, m.J2, e, t, o) : pose(m.J, e, t, o); if (pc) { const d = Math.hypot(e.rx - cam[0], e.rz - cam[2]); pc.p = p; pc.st = e.st; pc.m = m; pc.n = o.corpse ? (t - o.corpse.t0 > 0.8 ? 1e9 : 1) : d > 34 ? 4 : d > 24 ? 3 : d > 15 ? 2 : 1; } }
     if (pc) { pc.x = e.rx; pc.y = e.ry; pc.z = e.rz; }
     const D = DRESS[e.k] || {}, pick = (a, k) => a[k % a.length], T = [D.skin || (e.k === 'common' ? pick(Z.skin, idx) : [1, 1, 1]), D.shirt || pick(Z.shirt, idx >> 3), D.pants || pick(Z.pants, idx >> 5), D.hair || pick(Z.hair, idx >> 4), [1, 1, 1]];
     submit(m, p.B, [e.rx, e.ry, e.rz], T, o.heat ? 1.6 : o.corpse && o.corpse.fire ? 0.2 : 0.8, o.corpse ? 2 : e.k === 'weeper' && e.st === 6 ? 2.35 : 3, o.ghost ? 0.35 : 1, !!o.batch, o.heat ? 0.75 : 0);
+    if (p.arms) for (const Q of p.arms) submit(limbs, Q, [e.rx, e.ry, e.rz], T, o.heat ? 1.6 : o.corpse && o.corpse.fire ? 0.2 : 0.8, o.corpse ? 2 : 3, o.ghost ? 0.35 : 1, !!o.batch, o.heat ? 0.75 : 0);
     return p;
   }
   const lodOf = (m, at) => { const cam = r.state.cam, dist = Math.hypot(at[0] - cam[0], at[1] - cam[1], at[2] - cam[2]), zoom = r.state.fov < 0.7 ? 2 : 1, k = rows > 40 ? 0.7 : 1; return m.lods[Math.min(m.lods.length - 1, dist > 24 * zoom * k ? 2 : dist > 11 * zoom * k ? 1 : 0)]; };

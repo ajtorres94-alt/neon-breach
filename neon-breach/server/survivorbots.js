@@ -37,9 +37,9 @@ function pickTarget(ob, p, all) {
   const open = all.filter(x => !x.sh), threats = open.length ? open : all;                                                    // don't empty a magazine into a shield while there is something else to hit
   const pinners = threats.filter(x => x.a.pinV);
   if (pinners.length) return pinners[0];
-  const sp = threats.filter(x => x.k !== 'common' && x.k !== 'weeper' && x.k !== 'brute');
+  const sp = threats.filter(x => x.k !== 'common' && x.k !== 'weeper' && x.k !== 'brute' && x.k !== 'spider');
   if (sp.length) return sp[0];
-  const br = threats.find(x => x.k === 'brute' || x.k === 'weeper'); if (br && br.d < 26) return br;
+  const br = threats.find(x => x.k === 'brute' || x.k === 'spider' || x.k === 'weeper'); if (br && br.d < 26) return br;
   const cm = threats.find(x => x.k === 'common'); return cm || null;
 }
 
@@ -140,7 +140,7 @@ export function survivorBotThink(ob, p, dt, t) {
   if (p.use) { if (p.use.kind === 'revive' && t - p.use.start > 0.2) return; if (p.use.kind === 'heal') return; }
 
   // ---- shove commons hugging us, and specials pinning someone next to us
-  const close = b.threats.find(x => x.d < 1.5 && (x.k === 'common' || (x.k !== 'brute' && x.k !== 'weeper')));
+  const close = b.threats.find(x => x.d < 1.5 && (x.k === 'common' || (x.k !== 'brute' && x.k !== 'spider' && x.k !== 'weeper')));
   const pinnedMate = ob.survivors().find(q => q !== p && q.pinBy && !q.dead && Math.hypot(q.x - p.x, q.z - p.z) < 2);
   if ((close || pinnedMate) && t - p.lastShove > SURV.shoveCd + 0.1) { if (pinnedMate) p.yaw = Math.atan2(-(pinnedMate.x - p.x), -(pinnedMate.z - p.z)); ob.shove(p); }
 

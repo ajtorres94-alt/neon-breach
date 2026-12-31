@@ -40,7 +40,7 @@ export class Usables {
     ob.areas = ob.areas.filter(a => !(a.kind === 'fire' && Math.hypot(a.x - x, a.z - z) < E.radius + a.r * 0.3));
     ob.areas.push({ id: ob.nextEnt++, kind: 'mist', x, y: p.y - 1.15, z, r: E.radius, born: t, until: t + E.time, owner }); ob.room.emit({ e: 'extb', x: r2(p.x), y: r2(p.y), z: r2(p.z), cx: r2(x), cz: r2(z) });
     for (const e of ob.ents) {
-      if (e.dead || e.delay > t || !near(e)) continue; e.burnUntil = 0; if (e.pinV) ob.release(e.pinV, 'shove'); if (e.k === 'brute' || e.k === 'weeper' || e.trav || e.st === 'air' || e.st === 'lie') continue;
+      if (e.dead || e.delay > t || !near(e)) continue; e.burnUntil = 0; if (e.pinV) ob.release(e.pinV, 'shove'); if (e.k === 'brute' || e.k === 'spider' || e.k === 'weeper' || e.trav || e.st === 'air' || e.st === 'lie') continue;
       const dx = e.x - x, dz = e.z - z, d = Math.hypot(dx, dz) || 1; if (e.st === 'idle') e.st = 'chase'; e.st = 'stun'; e.stunUntil = t + E.stun * (e.k === 'common' ? 1 : 0.7); e.vx = dx / d * 4; e.vz = dz / d * 4;
     }
     for (const q of ob.infectedPlayers()) if (q.alive && !q.ghost && near(q)) { if (q.pinV) ob.release(q.pinV, 'shove'); if (q.cls !== 'brute') q.stunUntil = t + 1; }

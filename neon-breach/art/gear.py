@@ -189,6 +189,47 @@ def headgear(S, parts, GEAR, v, W, J, eye, hs, fn, solid=None):
         for i in range(rings):
             for a in range(40): bm.faces.new((rows[i][a], rows[i][(a + 1) % 40], rows[i + 1][(a + 1) % 40], rows[i + 1][a]))
         bm.faces.new(rows[0]); bm.faces.new(rows[-1]); finish(add(bm, S['haircol'], key='tail', strands=True, spec=.2, tris=420)); box((.036, .02, .03), a0 + np.array([0, .004, .012]), blk, .008)
+    if K.get('hood'):                                                                          # a hood thrown back: a thick roll of cloth round the neck that hangs down between the shoulders
+        bm = bmesh.new(); rows = []; nk = J['neck']; seg = 44
+        for i in range(12):
+            a = i / 12 * math.tau; row = []
+            for k in range(seg):
+                th = k / (seg - 1) * (math.tau - 1.0) + .5; bk = .5 - .5 * math.cos(th); rr = .026 + .034 * bk ** 2; mid = .088 + .045 * bk; hang = .085 * bk ** 3
+                row.append(bm.verts.new((nk[0] + math.sin(th) * (mid + rr * math.cos(a)) * 1.12, nk[1] + .012 - hang + rr * math.sin(a) * (1 + .5 * bk) + .006 * math.sin(th * 7 + a), nk[2] + .012 - math.cos(th) * (mid + rr * math.cos(a)))))
+            rows.append(row)
+        for i in range(12):
+            for k in range(seg - 1): bm.faces.new((rows[i][k], rows[i][k + 1], rows[(i + 1) % 12][k + 1], rows[(i + 1) % 12][k]))
+        for k in (0, seg - 1): bm.faces.new([rows[i][k] for i in range(12)])
+        o = add(bm, K['hood'], key='hood', cloth=True, tris=520); finish(o, 2)
+        for d in (-1, 1): bm = bmesh.new(); bmesh.ops.create_cone(bm, cap_ends=True, segments=8, radius1=.0032, radius2=.0032, depth=.15, matrix=Matrix.Translation((d * .042, nk[1] - .085, nk[2] - .125)) @ Matrix.Rotation(math.pi / 2 + .12, 4, 'X')); finish(add(bm, (.5, .48, .44), tris=40), 2)
+    if K.get('board'):                                                                         # his skateboard, strapped across his back
+        ch = J['chest']; zb = v[(np.abs(v[:, 0]) < .08) & (np.abs(v[:, 1] - ch[1]) < .12), 2].max() + .062; M = Matrix.Translation((0, ch[1] - .06, zb)) @ Matrix.Rotation(.42, 4, 'Z') @ Matrix.Rotation(-.10, 4, 'X'); L_, Wd = .40, .104
+        def plate(off, col, key, **g):
+            bm = bmesh.new(); rows = []
+            for i in range(29):
+                t = i / 28 * 2 - 1; w_ = Wd * (1 - max(0, (abs(t) - .74) / .26) ** 2.4) ** .5 if abs(t) < 1 else .002; kick = .055 * max(0, abs(t) - .70) ** 1.5 / .30 ** 1.5
+                rows.append([bm.verts.new((max(w_, .004) * x, t * L_, off - kick * 1.0 + .010 * x * x)) for x in np.linspace(-1, 1, 9)])
+            for i in range(28):
+                for k in range(8): bm.faces.new((rows[i][k], rows[i][k + 1], rows[i + 1][k + 1], rows[i + 1][k]))
+            bmesh.ops.transform(bm, matrix=M, verts=bm.verts); o = add(bm, col, key=key, **g); mod(o, 'SOLIDIFY', thickness=.006, offset=0); finish(o, 2)
+        plate(0, (.030, .030, .032), 'grip', tris=420); plate(.0075, (.36, .045, .055), 'deck', spec=.35, tris=420)
+        for t in (-1, 1):
+            q = M @ Matrix.Translation((0, t * .235, .030)); bm = bmesh.new(); bmesh.ops.create_cube(bm, size=1, matrix=q @ Matrix.Diagonal((.052, .055, .032, 1))); finish(add(bm, (.42, .42, .44), .004, spec=.8, tris=80), 2)
+            bm = bmesh.new(); bmesh.ops.create_cone(bm, cap_ends=True, segments=10, radius1=.0055, radius2=.0055, depth=.19, matrix=q @ Matrix.Translation((0, 0, .018)) @ Matrix.Rotation(math.pi / 2, 4, 'Y')); finish(add(bm, (.42, .42, .44), spec=.8, tris=60), 2)
+            for s in (-1, 1): bm = bmesh.new(); bmesh.ops.create_cone(bm, cap_ends=True, segments=26, radius1=.027, radius2=.027, depth=.034, matrix=q @ Matrix.Translation((s * .084, 0, .018)) @ Matrix.Rotation(math.pi / 2, 4, 'Y')); finish(add(bm, (.66, .62, .50), .005, spec=.4, tris=150), 2)
+        f_ = v[(np.abs(v[:, 0]) < .1) & (np.abs(v[:, 1] - ch[1]) < .1), 2].min(); st = bmesh.new(); rows = []
+        for i in range(25): t = i / 24; x = -.17 + .34 * t; yy = ch[1] + .14 - .30 * t; w2 = v[(np.abs(v[:, 0] - x) < .03) & (np.abs(v[:, 1] - yy) < .04) & (W[:, 5:11].sum(1) < .4)]; z = (w2[:, 2].min() if len(w2) else f_) - .030; rows.append([st.verts.new((x + e * .012, yy + e * .014, z)) for e in (-1, 1)])
+        for i in range(24): st.faces.new((rows[i][0], rows[i][1], rows[i + 1][1], rows[i + 1][0]))
+        o = add(st, (.05, .045, .045), key='strapb', tris=90); mod(o, 'SMOOTH', factor=.5, iterations=6); mod(o, 'SOLIDIFY', thickness=.005, offset=0); finish(o, 2)
+    if K.get('collar'):                                                                        # a coat collar turned up round the neck, open at the front
+        bm = bmesh.new(); nk = J['neck']; rows = []
+        for i in range(8):
+            t = i / 7; row = []
+            for k in range(48): th = k / 47 * (math.tau - 1.25) + .625; bk = .5 - .5 * math.cos(th); rr = .082 + .050 * t + .010 * bk + .006 * math.sin(th * 5 + 1); row.append(bm.verts.new((nk[0] + math.sin(th) * rr * 1.15, nk[1] - .035 + t * (.115 + .035 * bk) + .008 * math.sin(th * 3), nk[2] + .018 - math.cos(th) * rr)))
+            rows.append(row)
+        for i in range(7):
+            for k in range(47): bm.faces.new((rows[i][k], rows[i][k + 1], rows[i + 1][k + 1], rows[i + 1][k]))
+        o = add(bm, K['collar'], key='collar', cloth=True, spec=.15, tris=620); mod(o, 'SOLIDIFY', thickness=.009, offset=0); finish(o, 2)
     if K.get('shades'):
         fz = min(v[hw & (np.abs(v[:, 0]) < .012) & (np.abs(v[:, 1] - eye[1]) < .012), 2].min(), eye[2] - .012 * hs)
         for d in (-1, 1): box((.054 * hs, .036 * hs, .006), (d * .031 * hs, eye[1] - .002, eye[2] - .024 * hs), (.018, .018, .022), .003, Matrix.Rotation(-d * .2, 4, 'Y'), spec=1.0); box((.004, .007, .095 * hs), (d * .0735 * hs, eye[1] + .008 * hs, eye[2] + .03 * hs), blk, .001, spec=.3)

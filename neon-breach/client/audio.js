@@ -406,6 +406,9 @@ Object.assign(SOUNDS, {
   door:   (t, v, p) => { noise('sfx', t, 0.5, 0.25 * v, 'lowpass', 600, 200, p, { a: 0.02, send: 0.3 }); clack(t + 0.45, v, p, 1400); },
   molotov:(t, v, p) => { noise('sfx', t, 0.2, 0.5 * v, 'highpass', 3000, 1500, p, { a: 0.001 }); noise('sfx', t + 0.05, 1.5, 0.25 * v, 'lowpass', 1600, 400, p, { a: 0.1, send: 0.4 }); },
 });
+// two voices each: waiting or moving about, and striking (recordings in client/sounds; these are the stand-ins)
+SOUNDS.spider = (t, v, p) => { for (let i = 0; i < 9; i++) noise('sfx', t + i * 0.05, 0.025, 0.3 * v, 'bandpass', 2600, 1800, p, { q: 3, a: 0.001 }); tone('sfx', t + 0.3, 1100, 1900, 0.5, 0.12 * v, 'sawtooth', p, { a: 0.02, lp: 4000, send: 0.5 }); };
+for (const k of ['lurker', 'tether', 'bloater', 'spitter', 'rammer', 'crawler', 'vanguard', 'spider', 'brute']) { SOUNDS[k + '_idle'] = (t, v, p) => SOUNDS[k](t, v * 0.55, p); SOUNDS[k + '_atk'] = (t, v, p) => { SOUNDS[k](t, v, p); growl(t, v * 0.7, p, 150, 0.4, 1.6); }; }
 
 // The dread score: a low minor drone and slow heartbeat. tension (0..1) brings in toms, a string ostinato and stabs;
 // the Brute gets its own brass and drums.

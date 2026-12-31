@@ -38,15 +38,21 @@ class FBuf {
 }
 
 // ---- the Blender car (art/car.py -> models/car.bin). setCar() is called once it has downloaded; maps built before that use the simple one below.
-let CAR = null;
-export function setCar(buf) {
+let CARS = null;                                                                                          // a sedan, a hatchback, an estate on tall wheels
+const which = (d) => CARS[Math.floor(hash(d.x * 1.7 + 3, d.z * 2.3) * CARS.length) % CARS.length];
+/** What a parked car was painted at the factory, long ago. The map says roughly which colour; half of them are the greys and blacks real streets are full of. */
+const FACTORY = { rust: [0.135, 0.030, 0.026], olive: [0.062, 0.078, 0.058], blue: [0.028, 0.050, 0.110], red: [0.205, 0.016, 0.016], white: [0.44, 0.44, 0.42], yellow: [0.27, 0.235, 0.165], gray: [0.115, 0.122, 0.130] }, GREYS = [[0.30, 0.31, 0.32], [0.018, 0.019, 0.022], [0.115, 0.122, 0.130], [0.44, 0.44, 0.42]];
+export function setCar(bufs) {
+  CARS = [].concat(bufs).map(readCar); unit().tcache.forEach((v, k, m) => { if (k.startsWith('car')) m.delete(k); });
+}
+function readCar(buf) {
   const n = buf.byteLength / 20, d = new DataView(buf), cls = [[], [], [], []];
   for (let i = 0, o = 0; i < n; i++, o += 20) cls[d.getUint8(o + 15)].push([d.getFloat32(o, true), d.getFloat32(o + 4, true), d.getFloat32(o + 8, true), d.getInt8(o + 12) / 127, d.getInt8(o + 13) / 127, d.getInt8(o + 14) / 127, d.getUint8(o + 16) / 255, d.getUint8(o + 17) / 255, d.getUint8(o + 18) / 255, d.getUint8(o + 19) / 255]);
-  CAR = cls; unit().tcache.forEach((v, k, m) => { if (k.startsWith('car')) m.delete(k); });
+  return cls;
 }
 /** A random point on a parked car's paint or glass, with the surface's normal: 'side' (doors, wings, windows) or 'top' (bonnet, boot, roof). Null until the model is here. */
 export function carSpot(d, r, where) {
-  if (!CAR) return null; const yaw = (d.alongZ === false ? Math.PI / 2 : 0) + (hash(d.x, d.z) < 0.5 ? Math.PI : 0), c = Math.cos(yaw), s = Math.sin(yaw);
+  if (!CARS) return null; const CAR = which(d), yaw = (d.alongZ === false ? Math.PI / 2 : 0) + (hash(d.x, d.z) < 0.5 ? Math.PI : 0), c = Math.cos(yaw), s = Math.sin(yaw);
   for (let g = 0; g < 160; g++) {
     const V = CAR[r() < 0.8 ? 0 : 2]; if (!V.length) continue; const i = Math.floor(r() * V.length / 3) * 3, [A, B, C] = [V[i], V[i + 1], V[i + 2]], u = r(), v = r() * (1 - u), e1 = [0, 1, 2].map(k => B[k] - A[k]), e2 = [0, 1, 2].map(k => C[k] - A[k]);
     const n = [e1[1] * e2[2] - e1[2] * e2[1], e1[2] * e2[0] - e1[0] * e2[2], e1[0] * e2[1] - e1[1] * e2[0]], l = Math.hypot(...n); if (l < 0.0016) continue; const m = n.map(q => q / l), p = [0, 1, 2].map(k => A[k] + e1[k] * u + e2[k] * v); if (m[0] * A[3] + m[1] * A[4] + m[2] * A[5] < 0) for (let k = 0; k < 3; k++) m[k] = -m[k];
@@ -56,7 +62,7 @@ export function carSpot(d, r, where) {
   return null;
 }
 /** One material of the car as a plain mesh; paint shows wherever the bake left it (alpha), rust and dirt elsewhere. */
-const carMesh = (c, paint) => cached('car' + c + (c ? '' : paint), () => { const out = new Float32Array(CAR[c].length * G.STRIDE); CAR[c].forEach((v, i) => { const k = i * G.STRIDE; for (let j = 0; j < 6; j++) out[k + j] = v[j]; for (let j = 0; j < 3; j++) out[k + 6 + j] = c ? v[6 + j] : v[6 + j] * (1 - v[9] + v[9] * paint[j]); }); return out; });
+const carMesh = (CAR, c, paint) => cached('car' + CARS.indexOf(CAR) + c + (c ? '' : paint), () => { const out = new Float32Array(CAR[c].length * G.STRIDE); CAR[c].forEach((v, i) => { const k = i * G.STRIDE; for (let j = 0; j < 6; j++) out[k + j] = v[j]; for (let j = 0; j < 3; j++) out[k + 6 + j] = c ? v[6 + j] : v[6 + j] * (1 - v[9] + v[9] * paint[j]); }); return out; });
 
 // ---- Blender street props (art/props.py -> models/props.bin + props.json). Class 0 is tinted per prop, 1 keeps its colour, 3 glows.
 let PROPS = null;
@@ -80,7 +86,7 @@ export function drawProp(R, name, pos, yaw, pitch = 0, shine = 0) {
   R.texture('plain'); return true;
 }
 
-export function buildMapMesh(map) {
+export function buildMapMesh(map, probe = null) {
   const groups = {};
   const out = (mat) => (groups[mat] ||= new FBuf());
   const boxes = map.boxes;
@@ -207,7 +213,36 @@ export function buildMapMesh(map) {
   });
 
   // ---- decor
-  const put = (mat, mesh, pos, R, scale, tint = [1, 1, 1], uvMul = 1) => G.appendMesh(out(mat), mesh, pos, R, scale, tint, uvMul);
+  // Windows, doors and shop fronts are planned before anything else is drawn. Every straight piece of trim (belts, cornices, pilasters, joints, downpipes) then cuts itself round them,
+  // so nothing ever runs across a window. Opening: { ax: the wall faces along x, p: where the wall stands on that axis, s: which way it faces, a0, a1: along the wall, y0, y1 }
+  const openings = [], byWall = new Map(), wallKey = (ax, p) => (ax ? 1e6 : 0) + Math.round(p); let plan = false, own = false, kind = 'trim';
+  const overlap = (o, q, m = 0) => o.ax === q.ax && o.s === q.s && Math.abs(o.p - q.p) < 0.6 && o.a0 < q.a1 + m && o.a1 > q.a0 - m && o.y0 < q.y1 + m && o.y1 > q.y0 - m;
+  const addOpening = (o) => { openings.push(o); const k = wallKey(o.ax, o.p); (byWall.get(k) || byWall.set(k, []).get(k)).push(o); };
+  // what is allowed to rule a window out: solid map boxes, the arms of wall lamps, a neighbour's pitched roof
+  const solids = [...(map.decor || []).flatMap(d => d.k === 'lamp' ? [{ x0: d.x - 0.15, x1: d.x + 1.05, z0: d.z - 0.15, z1: d.z + 0.15, y0: d.y || 0, y1: (d.y || 0) + (d.h || 5) + 0.1 }] : d.k === 'gable' ? [{ x0: d.x0 - 0.5, x1: d.x1 + 0.5, z0: d.z0 - 0.5, z1: d.z1 + 0.5, y0: d.y - 0.1, y1: d.y + 3.1 }] : d.k === 'rbox' && d.y1 - d.y0 > 1 && !d.yaw ? [d] : [])];
+  const blocks = (b, o) => { const [n0, n1, a0, a1] = o.ax ? [b.x0, b.x1, b.z0, b.z1] : [b.z0, b.z1, b.x0, b.x1], f = o.s > 0 ? [n0 - o.p, n1 - o.p] : [o.p - n1, o.p - n0]; return f[1] > 0.02 && f[0] < 0.35 && a0 < o.a1 - 0.1 && a1 > o.a0 + 0.1 && b.y0 < o.y1 - 0.1 && b.y1 > o.y0 + 0.15; };
+  const shutOff = (o) => { if (solids.some(b => blocks(b, o))) return true; const at = (a) => o.ax ? near(o.p, a) : near(a, o.p); for (let a = o.a0; a < o.a1 + 1; a += 1) for (const bi of at(Math.min(a, o.a1))) { const b = boxes[bi]; if (b.vis !== false && !b.dyn && blocks(b, o)) return true; } return false; };
+  /** Is there a window, door or shop front on this bit of wall? */
+  const openAt = (x, z, nx, nz, half, y0, y1) => openings.some(o => o.ax === (nx !== 0) && o.s === (nx || nz) && Math.abs(o.p - (nx ? x : z)) < 0.6 && o.a0 < (nx ? z : x) + half && o.a1 > (nx ? z : x) - half && o.y0 < y1 && o.y1 > y0);
+  /** The pieces of a box (centre, size) that are left once every opening it would cover is cut out of it. */
+  function cutRound(c, s) {
+    let P = [[c, s]];
+    for (const ax of [true, false]) { const i = ax ? 0 : 2, j = 2 - i, near = []; for (let k = Math.floor(c[i] - s[i] / 2 - 1); k <= Math.ceil(c[i] + s[i] / 2 + 1); k++) for (const o of byWall.get(wallKey(ax, k)) || []) near.push(o);
+      for (const o of new Set(near)) { const lo = o.s > 0 ? o.p - 0.05 : o.p - 0.45, hi = o.s > 0 ? o.p + 0.45 : o.p + 0.05, next = [];
+        for (const [q, z] of P) {
+          if (q[i] - z[i] / 2 >= hi || q[i] + z[i] / 2 <= lo || q[j] - z[j] / 2 >= o.a1 || q[j] + z[j] / 2 <= o.a0 || q[1] - z[1] / 2 >= o.y1 || q[1] + z[1] / 2 <= o.y0) { next.push([q, z]); continue; }
+          const m = z[j] >= z[1] ? j : 1, [a, b] = m === 1 ? [o.y0, o.y1] : [o.a0, o.a1], l = q[m] - z[m] / 2, h = q[m] + z[m] / 2;
+          for (const [e, f] of [[l, a], [b, h]]) if (f - e > 0.04) { const q2 = [...q], z2 = [...z]; q2[m] = (e + f) / 2; z2[m] = f - e; next.push([q2, z2]); }
+        } P = next; } }
+    return P;
+  }
+  const seen = probe ? [] : null;                                                                       // for test/windows.js: everything drawn that is not part of a window
+  const put = (mat, mesh, pos, R, scale, tint = [1, 1, 1], uvMul = 1) => {
+    if (plan) return;
+    if (!R && !own && openings.length && (mesh === U.cube || mesh === U.cyl)) { const k = mesh === U.cyl ? 2 : 1; for (const [q, z] of cutRound(pos, [scale[0] * k, scale[1], scale[2] * k])) { if (seen) seen.push([q, z, null, mat]); G.appendMesh(out(mat), mesh, q, null, [z[0] / k, z[1], z[2] / k], tint, uvMul); } return; }
+    if (seen && !own) { const lo = [1e9, 1e9, 1e9], hi = [-1e9, -1e9, -1e9], t = []; G.appendMesh(t, mesh, pos, R, scale, tint, uvMul); for (let i = 0; i < t.length; i += G.STRIDE) for (let j = 0; j < 3; j++) { lo[j] = Math.min(lo[j], t[i + j]); hi[j] = Math.max(hi[j], t[i + j]); } seen.push([lo.map((v, j) => (v + hi[j]) / 2), lo.map((v, j) => hi[j] - v), kind, mat]); }
+    G.appendMesh(out(mat), mesh, pos, R, scale, tint, uvMul);
+  };
   const Rm = new Float32Array(9);
   const yawR = (yaw) => G.rotYXZ(new Float32Array(9), yaw, 0, 0);
   const PAINT = { rust: [0.50, 0.30, 0.18], olive: [0.30, 0.36, 0.22], blue: [0.18, 0.32, 0.55], red: [0.60, 0.18, 0.15], white: [0.75, 0.75, 0.72], yellow: [0.78, 0.62, 0.16], gray: [0.4, 0.42, 0.45] };
@@ -245,7 +280,7 @@ export function buildMapMesh(map) {
     }
   }
   const WALLISH = new Set(['wall', 'concrete', 'brick', 'stone', 'marble']), CORR = new Set(['metal', 'rust', 'olive', 'blue', 'red']);
-  boxes.forEach((b, bi) => {
+  const trimBoxes = () => boxes.forEach((b, bi) => {
     if (b.vis === false || b.roof || b.st || b.y1 - b.y0 < 0.6) return;
     const mat = b.mat in TEX_SCALE ? b.mat : 'wall', w = b.x1 - b.x0, d = b.z1 - b.z0, h = b.y1 - b.y0, cx = (b.x0 + b.x1) / 2, cz = (b.z0 + b.z1) / 2, tone = 0.82 + hash(bi, 3) * 0.1;
     if (isSandWall(b)) { sandbags(b, bi); return; }
@@ -347,14 +382,20 @@ export function buildMapMesh(map) {
     front(d) {
       const ax = d.nx !== 0, len = Math.hypot(d.x1 - d.x0, d.z1 - d.z0), sg = ax ? Math.sign(d.z1 - d.z0) : Math.sign(d.x1 - d.x0), n = [d.nx, d.nz], H = d.y1 - d.y0, sd = hash(d.x0 + d.nx * 3.7, d.z0 + d.nz * 5.1), h1 = (i, k) => hash(i * 3.1 + sd * 91, k * 7.7 + sd * 37);
       const F = (mat, u, o, y, su, so, sy, tint, uv) => strip(mat, ax ? d.x0 + n[0] * o : d.x0 + sg * u, y, ax ? d.z0 + sg * u : d.z0 + n[1] * o, ax ? so : su, sy, ax ? su : so, tint, null, uv), at = (u, o) => ax ? [d.x0 + n[0] * o, d.z0 + sg * u] : [d.x0 + sg * u, d.z0 + n[1] * o];
+      const rect = (u, w, y, h) => { const c = ax ? d.z0 + sg * u : d.x0 + sg * u; return { ax, p: ax ? d.x0 : d.z0, s: ax ? d.nx : d.nz, a0: c - w / 2, a1: c + w / 2, y0: y, y1: y + h }; };
       const free = (u, w, y, h) => {
         const k = ax ? d.z0 + sg * u : d.x0 + sg * u; for (const q of d.holes || []) if (k + w / 2 > q[0] - 0.5 && k - w / 2 < q[1] + 0.5 && y + h > q[2] - 0.4 && y < q[3] + 0.5) return false;
         for (const e of [-w / 2, 0, w / 2]) for (const [o, solid] of [[0.35, true], [0.9, false]]) { const [x, z] = at(u + e, o); for (const bi of near(x, z)) { const b = boxes[bi]; if (x > b.x0 && x < b.x1 && z > b.z0 && z < b.z1 && !b.dyn && !(b.roof && d.style === 'station') && (b.y1 > y + 0.15 && b.y0 < y + h - 0.1 && solid || b.y0 >= y + h - 0.3 && b.y0 < y + 6)) return false; } }
-        { const [x, z] = at(u, 0); if (written(x, z, n[0], n[1], w / 2, y, y + h)) return false; }
+        { const [x, z] = at(u, 0); if (written(x, z, n[0], n[1], w / 2, y, y + h)) return false; if (escapes.some(q => overlap(rect(u, w, y, h), q))) return false; }
         const [bx, bz] = at(u, -0.3); return near(bx, bz).some(bi => { const b = boxes[bi]; return bx > b.x0 - 0.05 && bx < b.x1 + 0.05 && bz > b.z0 - 0.05 && bz < b.z1 + 0.05 && b.y0 < y + 0.3 && b.y1 > y + h - 0.2; });      // and there has to be a wall behind it
       };
       const TR = { apt: [0.62, 0.58, 0.52], office: [0.42, 0.43, 0.44], house: [0.72, 0.70, 0.65], dock: [0.30, 0.32, 0.33], station: [0.36, 0.38, 0.38], shop: [0.45, 0.43, 0.40] }[d.style] || [0.6, 0.57, 0.52], DK = [0.012, 0.014, 0.018];
-      const window_ = (u, y, w, h, r, o = {}) => {
+      const opening = (u, w, y0, y1, draw) => {                                                          // planned first; drawn later only if it was let in (two faces of one wall can overlap)
+        const o = { ...rect(u, w, y0, y1 - y0), id: d.x0 + '|' + d.z0 + '|' + d.nx + '|' + d.nz + '|' + u.toFixed(2) + '|' + y0.toFixed(2) };
+        if (plan) { if (!openings.some(q => overlap(o, q)) && !shutOff(o)) addOpening(o); return; }
+        if (!openings.some(q => q.id === o.id)) return; own = true; draw(); own = false;
+      };
+      const window_ = (u, y, w, h, r, o = {}) => opening(u, w + (d.style === 'house' ? 0.96 : 0.3), y - 0.12, y + h + 0.12, () => {
         const lit = r < (o.lit ?? 0.07), broken = r > 0.80, boards = r > 0.62 && r <= 0.80;
         if (lit) { F('glow', u, 0.012, y + h / 2, w, 0.02, h, r < 0.03 ? [2.3, 0.42, 0.18] : [1.5, 0.32, 0.18]); F('plain', u - w * 0.3, 0.03, y + h / 2, w * 0.26, 0.012, h, [0.22, 0.13, 0.08]); } else F('carglass', u, 0.012, y + h / 2, w, 0.02, h, broken ? DK : [0.030, 0.036, 0.044]);
         for (const e of [-1, 1]) F('wood', u + e * (w / 2 + 0.045), 0.05, y + h / 2, 0.09, 0.10, h + 0.18, TR); F('wood', u, 0.05, y + h + 0.045, w + 0.18, 0.10, 0.09, TR); F('concrete', u, 0.09, y - 0.05, w + 0.3, 0.2, 0.1, [0.72, 0.70, 0.66]);
@@ -364,10 +405,10 @@ export function buildMapMesh(map) {
         if (d.style === 'apt' && r > 0.36 && r < 0.44) { F('plain', u, 0.22, y + 0.24, 0.62, 0.44, 0.42, [0.40, 0.40, 0.38]); for (let k = 0; k < 5; k++) F('plain', u, 0.445, y + 0.1 + k * 0.07, 0.5, 0.01, 0.03, [0.10, 0.10, 0.10]); }          // air conditioner
         if (d.style === 'house') for (const e of [-1, 1]) F('wood', u + e * (w / 2 + 0.29), 0.04, y + h / 2, 0.36, 0.05, h + 0.06, sd < 0.5 ? [0.16, 0.22, 0.20] : [0.30, 0.14, 0.11]);
         if (d.style === 'apt' && r > 0.5 && r < 0.56) F('plain', u, 0.13, y - 0.55, w * 0.62, 0.02, 1.0, [0.62, 0.60, 0.55]);                          // a bed sheet hung out for the helicopter
-      };
-      const door = (u, y, r) => { const c = [[0.20, 0.08, 0.06], [0.07, 0.13, 0.10], [0.10, 0.12, 0.17], [0.16, 0.12, 0.08]][Math.floor(r * 4) % 4]; F('wood', u, 0.03, y + 1.08, 1.02, 0.05, 2.14, c); for (const [a, b] of [[-0.24, 1.55], [0.24, 1.55], [-0.24, 0.6], [0.24, 0.6]]) F('wood', u + a, 0.065, y + b, 0.34, 0.02, 0.7, c.map(v => v * 1.5)); for (const e of [-1, 1]) F('wood', u + e * 0.58, 0.06, y + 1.15, 0.13, 0.12, 2.3, TR); F('wood', u, 0.06, y + 2.3, 1.32, 0.12, 0.16, TR); F('metal', u + 0.4, 0.1, y + 1.05, 0.05, 0.06, 0.14, [0.6, 0.55, 0.4]); F('concrete', u, 0.28, y + 0.07, 1.5, 0.55, 0.14, [0.7, 0.68, 0.64]); if (r > 0.45) for (let k = 0; k < 3; k++) F('wood', u, 0.1 + 0.02 * (k % 2), y + 0.5 + k * 0.6, 1.35, 0.03, 0.18, [0.6, 0.48, 0.34]); };
-      const shop = (u, y, w, r) => { const c = [[0.26, 0.06, 0.05], [0.06, 0.14, 0.20], [0.10, 0.18, 0.09], [0.28, 0.20, 0.05]][Math.floor(r * 4) % 4]; if (r > 0.5) { const m = Math.round(2.4 / 0.11); for (let k = 0; k < m; k++) F('metal', u, 0.03 + 0.012 * (k % 2), y + 0.1 + k * 0.11, w, 0.03, 0.10, [0.46, 0.47, 0.48]); } else { F('carglass', u, 0.012, y + 1.45, w, 0.02, 2.0, DK); F('wood', u, 0.05, y + 0.22, w, 0.1, 0.44, c); for (let k = 0; k <= 2; k++) F('wood', u - w / 2 + k * w / 2, 0.05, y + 1.45, 0.08, 0.09, 2.0, c); for (let k = 0; k < 3; k++) F('wood', u + (h1(k, 9) - 0.5) * 0.4, 0.09, y + 0.8 + k * 0.62, w * 0.96, 0.03, 0.2, [0.6, 0.48, 0.34]); }
-        F('wood', u, 0.09, y + 2.78, w + 0.3, 0.16, 0.44, c); for (let k = 0; k < 7; k++) F('plain', u - w / 2 + (k + 0.5) * w / 7, 0.55, y + 2.52, w / 7, 1.0, 0.03, k % 2 ? [0.52, 0.50, 0.45] : c); };
+      });
+      const door = (u, y, r) => opening(u, 1.36, y, y + 2.4, () => { const c = [[0.20, 0.08, 0.06], [0.07, 0.13, 0.10], [0.10, 0.12, 0.17], [0.16, 0.12, 0.08]][Math.floor(r * 4) % 4]; F('wood', u, 0.03, y + 1.08, 1.02, 0.05, 2.14, c); for (const [a, b] of [[-0.24, 1.55], [0.24, 1.55], [-0.24, 0.6], [0.24, 0.6]]) F('wood', u + a, 0.065, y + b, 0.34, 0.02, 0.7, c.map(v => v * 1.5)); for (const e of [-1, 1]) F('wood', u + e * 0.58, 0.06, y + 1.15, 0.13, 0.12, 2.3, TR); F('wood', u, 0.06, y + 2.3, 1.32, 0.12, 0.16, TR); F('metal', u + 0.4, 0.1, y + 1.05, 0.05, 0.06, 0.14, [0.6, 0.55, 0.4]); F('concrete', u, 0.28, y + 0.07, 1.5, 0.55, 0.14, [0.7, 0.68, 0.64]); if (r > 0.45) for (let k = 0; k < 3; k++) F('wood', u, 0.1 + 0.02 * (k % 2), y + 0.5 + k * 0.6, 1.35, 0.03, 0.18, [0.6, 0.48, 0.34]); });
+      const shop = (u, y, w, r) => opening(u, w + 0.3, y, y + 3.02, () => { const c = [[0.26, 0.06, 0.05], [0.06, 0.14, 0.20], [0.10, 0.18, 0.09], [0.28, 0.20, 0.05]][Math.floor(r * 4) % 4]; if (r > 0.5) { const m = Math.round(2.4 / 0.11); for (let k = 0; k < m; k++) F('metal', u, 0.03 + 0.012 * (k % 2), y + 0.1 + k * 0.11, w, 0.03, 0.10, [0.46, 0.47, 0.48]); } else { F('carglass', u, 0.012, y + 1.45, w, 0.02, 2.0, DK); F('wood', u, 0.05, y + 0.22, w, 0.1, 0.44, c); for (let k = 0; k <= 2; k++) F('wood', u - w / 2 + k * w / 2, 0.05, y + 1.45, 0.08, 0.09, 2.0, c); for (let k = 0; k < 3; k++) F('wood', u + (h1(k, 9) - 0.5) * 0.4, 0.09, y + 0.8 + k * 0.62, w * 0.96, 0.03, 0.2, [0.6, 0.48, 0.34]); }
+        F('wood', u, 0.09, y + 2.78, w + 0.3, 0.16, 0.44, c); for (let k = 0; k < 7; k++) F('plain', u - w / 2 + (k + 0.5) * w / 7, 0.55, y + 2.52, w / 7, 1.0, 0.03, k % 2 ? [0.52, 0.50, 0.45] : c); });
       if (d.style === 'house') { const k = Math.max(1, Math.round(len / 3)); for (let f = 0; f < 2; f++) for (let i = 0; i < k; i++) { const u = (i + 0.5) * len / k, r = h1(i, f), y = d.y0 + (f ? 3.75 : 0.95); if (free(u, 1.1, y, 1.35)) window_(u, y, 1.05, 1.35, r, { lit: 0.12 }); } F('wood', len / 2, 0.06, d.y0 + 3.05, len, 0.1, 0.2, TR); F('wood', len / 2, 0.08, d.y1 - 0.1, len, 0.16, 0.2, TR); for (const e of [0.08, len - 0.08]) if (free(e, 0.1, d.y0 + 3.4, 1.5)) F('wood', e, 0.04, d.y0 + H / 2, 0.16, 0.08, H, TR); return; }
       if (d.style === 'station') {                                                                      // tiled wall, a sign band, enamel strips, lit cabin windows high up
         const k = Math.max(1, Math.round(len / 2.6)); for (const y of [1.15, 2.95]) for (let i = 0; i < k; i++) { const u = (i + 0.5) * len / k; if (free(u, 1.2, y - 0.1, 0.2)) F('plain', u, 0.02, y, len / k, 0.03, 0.12, sd < 0.5 ? [0.10, 0.17, 0.14] : [0.22, 0.09, 0.06]); }
@@ -403,9 +444,9 @@ export function buildMapMesh(map) {
     },
     car(d) {
       const col = PAINT[d.paint || d.mat] || PAINT.rust, yaw = d.alongZ === false ? Math.PI / 2 : 0, R = yawR(yaw);
-      if (CAR) {
-        const flip = hash(d.x, d.z) < 0.5 ? yawR(yaw + Math.PI) : R;                                  // half of them face the other way
-        ['carpaint', 'plain', 'carglass'].forEach((mat, c) => put(mat, carMesh(c, col), [d.x, d.y || 0, d.z], flip, [1, 1, 1], [1, 1, 1])); return;
+      if (CARS) {
+        const h2 = hash(d.z * 3.1, d.x * 1.9), fac = h2 < 0.5 ? GREYS[Math.floor(h2 * 8) % 4] : FACTORY[d.paint || d.mat] || FACTORY.gray, flip = hash(d.x, d.z) < 0.5 ? yawR(yaw + Math.PI) : R;                                  // half of them face the other way
+        ['carpaint', 'plain', 'carglass'].forEach((mat, c) => put(mat, carMesh(which(d), c, fac), [d.x, d.y || 0, d.z], flip, [1, 1, 1], [1, 1, 1])); return;
       }
       const L = (lx, ly, lz) => [d.x + R[0] * lx + R[6] * lz, ly + (d.y || 0), d.z + R[2] * lx + R[8] * lz];
       put('plain', rbox(0.95, 0.42, 2.1, 0.22), L(0, 0.57, 0), R, [1, 1, 1], col);
@@ -525,9 +566,15 @@ export function buildMapMesh(map) {
       }
     },
   };
-  for (const d of map.decor || []) DECOR[d.k]?.(d);
-  scatterClutter(map, { put, prop, written, rbox: (hx, hy, hz, r) => cached(`cb${hx.toFixed(3)},${hy.toFixed(3)},${hz.toFixed(3)},${r.toFixed(3)}`, () => G.genRBox(hx, hy, hz, r, 1e9, true)), frustum, U, boxes, near });
+  // a fire escape has its strip of wall to itself, from its lowest landing to the roof
+  const escapes = (map.decor || []).filter(d => d.k === 'balcony').map(d => { const ax = Math.abs(d.hx - d.cx) > Math.abs(d.hz - d.cz), c = ax ? d.cz : d.cx, s = Math.sign(ax ? d.cx - d.hx : d.cz - d.hz); return { ax, p: ax ? d.hx : d.hz, s, a0: c - d.len / 2 - 0.1, a1: c + d.len / 2 + 0.1, y0: d.y - 0.7, y1: d.up ? d.top : d.y + d.h + 0.3 }; });
+  plan = true; for (const d of map.decor || []) if (d.k === 'front') DECOR.front(d); plan = false;
+  for (const q of map.notes || []) if (q.kind === 'paint') { const ax = Math.abs(q.nx) > 0.5, c = ax ? q.z : q.x, o = { ax, p: ax ? q.x : q.z, s: Math.sign(ax ? q.nx : q.nz), a0: c - 1.35, a1: c + 1.35, y0: q.y - 0.25, y1: q.y + 0.95 }, k = wallKey(o.ax, o.p); (byWall.get(k) || byWall.set(k, []).get(k)).push(o); }      // trim keeps clear of what survivors painted on the walls, too
+  trimBoxes();
+  for (const d of map.decor || []) { own = d.k === 'balcony'; kind = d.k; DECOR[d.k]?.(d); own = false; } kind = 'clutter';
+  scatterClutter(map, { put, prop, written, openAt, rbox: (hx, hy, hz, r) => cached(`cb${hx.toFixed(3)},${hy.toFixed(3)},${hz.toFixed(3)},${r.toFixed(3)}`, () => G.genRBox(hx, hy, hz, r, 1e9, true)), frustum, U, boxes, near });
 
+  if (probe) probe(openings, seen);
   for (const k of Object.keys(groups)) groups[k] = groups[k].done();
   return groups;
 }
