@@ -390,8 +390,9 @@ export function outlines(t) {
   for (const p of s.players.values()) {
     if (p.id === C.game.myId || !p.o || p.team !== 0 || !(p.al || p.o.st === ST.DOWN) || p.o.st === ST.DEAD) continue;
     const need = p.o.st === ST.DOWN || p.o.st === ST.PINNED, col = s.team === 1 ? (p.o.st === ST.DOWN ? [1, 0.8, 0.2] : [1, 0.25, 0.18]) : need ? [1, 0.28, 0.24] : p.o.bw ? [0.92, 0.92, 0.92] : [0.42, 0.85, 1];
+    const far = Math.hypot(p.rx - s.body.x, p.rz - s.body.z), fade = clamp(((s.team === 1 || need ? 80 : 42) - far) / 14, 0, 1); if (!fade) continue;                      // the line has a fixed width: far away a whole person would shrink to a glowing ring in mid air
     if (t > (p.losAt || 0)) { p.losAt = t + 0.15; p.los = C.los(p.rx, p.ry + 1.2, p.rz); }
-    out.push({ tag: p.id, col, a: need ? 0.75 + 0.25 * Math.sin(t * 7) : s.team === 1 ? 0.9 : p.los ? clamp(Math.hypot(p.rx - s.body.x, p.rz - s.body.z) / 22, 0.1, 0.4) : 0.95 });
+    out.push({ tag: p.id, col, a: fade * (need ? 0.75 + 0.25 * Math.sin(t * 7) : s.team === 1 ? 0.9 : p.los ? clamp(far / 22, 0.1, 0.4) : 0.95) });
   }
   return out;
 }

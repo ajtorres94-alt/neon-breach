@@ -2,7 +2,7 @@
 // opened with `link`. Streets are authored in the same (u, v) coordinates as the campaign's lanes: u across (-6.5 .. 6.5), v along.
 import { Lanes, furnish, write, darker } from './campaign.js';
 import { floorAt, hitBox, raycast } from './physics.js';
-const LW = 6.5;
+const LW = 6.5, HOUSE = 1.3;                 // half a street; how far a balcony's house stands out of a fence
 export class Town extends Lanes {
   constructor(cols, rows, looks = {}) { super('id'); this.cols = cols; this.rows = rows; this.hx = cols * 7; this.hz = rows * 7; this.looks = looks; this.frames = []; this.cells = new Map(); this.links = new Map(); this.raised = []; this.starts = []; this.shelters = 0; }
   /** World x of the west edge of column c, its middle, and the middle of row r. */
@@ -51,7 +51,7 @@ export class Town extends Lanes {
         if (mat !== 'rail' && !lk && !(+h >= 6 && (mat === 'brick' || mat === 'concrete'))) { box(1, 0, +h, mat); continue; }
         if (mat !== 'rail') {                                                                                                     // in town: one building after another, each with its own height
           let a = s; const hash = (q) => { const v = Math.sin(q * 12.7 + p * 3.1) * 43758.5; return v - Math.floor(v); }; while (a < e - 0.01) { let b = a + 10 + hash(a) * 8; if (e - b < 7) b = e; const K = (lk ? this.looks[lk] : look(mat)).h, y1 = Math.max(lk ? +h : 0, K[Math.floor(hash(a + 1) * K.length)]), m2 = mat === 'brick' && hash(a + 2) > 0.6 ? 'stone' : mat, x0 = a === s ? a - 0.5 : a, x1 = b === e ? b + 0.5 : b;
-            this.raw(alongX ? [x0, x1, p - 0.5, p + 0.5] : [p - 0.5, p + 0.5, x0, x1], 0, y1, m2); for (const q of [-1, 1]) this.mb.deco({ k: 'front', x0: alongX ? a : p + q * 0.5, x1: alongX ? b : p + q * 0.5, z0: alongX ? p + q * 0.5 : a, z1: alongX ? p + q * 0.5 : b, nx: alongX ? 0 : q, nz: alongX ? q : 0, y0: 0, y1, style: (lk ? this.looks[lk] : look(mat)).style }); a = b; }
+            this.raw(alongX ? [x0, x1, p - 0.5, p + 0.5] : [p - 0.5, p + 0.5, x0, x1], 0, y1, m2); for (const q of [-1, 1]) this.mb.deco({ k: 'front', x0: alongX ? a : p + q * 0.5, x1: alongX ? b : p + q * 0.5, z0: alongX ? p + q * 0.5 : a, z1: alongX ? p + q * 0.5 : b, nx: alongX ? 0 : q, nz: alongX ? q : 0, y0: 0, y1, style: (lk ? this.looks[lk] : look(mat)).style }); (this.rows1 ||= []).push({ alongX, p, a: x0, b: x1, ends: [a === s, b === e], y1, mat: m2, style: (lk ? this.looks[lk] : look(mat)).style }); a = b; }
           continue;
         }
         box(0.5, -1, 0.35, 'concrete'); box(0.12, 0.92, 1.04, 'metal'); box(0.3, 0.35, 9, 'metal', { vis: false, clip: true });          // the quay: a kerb, a rail, and nobody falls in
@@ -70,19 +70,55 @@ export class Town extends Lanes {
   }
   boxcar(l, u, v, dv, tint) { this.block(l, u, v, 3.2, dv, 3.3, 'metal', tint, 'train'); }
   logs(l, u, v, len) { for (let i = 0; i < 3; i++) for (let k = 0; k < 3 - i; k++) { const a = this.pt(l, u - len / 2, v - 0.9 + k * 0.9 + i * 0.45), b = this.pt(l, u + len / 2, v - 0.9 + k * 0.9 + i * 0.45); this.mb.deco({ k: 'pipe', x0: a[0], y0: 0.44 + i * 0.76, z0: a[1], x1: b[0], y1: 0.44 + i * 0.76, z1: b[1], r: 0.44, mat: 'wood' }); } this.box(l, u, v, len, 2.7, 0, 2.3, 'wood', { vis: false }); }
-  /** A window with a balcony on the wall on side s, on a fire escape: the infected climb out of it. Where the wall is only a fence or a rock face, a building stands behind it. */
-  balcony(l, s, v, y = 3.5) {
-    const r = this.lrect(l, s > 0 ? 4.7 : -LW, s > 0 ? LW : -4.7, v - 2.3, v + 2.3), [hx, hz] = this.pt(l, s * 6.5, v), [cx, cz] = this.pt(l, s * 5.6, v), [wx, wz] = this.pt(l, s * 7, v), W = this.mb.boxes.filter(b => wx > b.x0 && wx < b.x1 && wz > b.z0 && wz < b.z1), top = Math.max(0, ...W.map(b => b.y1)), wall = (q) => { const [x, z] = this.pt(l, s * 7, q); return this.mb.boxes.some(b => x > b.x0 && x < b.x1 && z > b.z0 && z < b.z1 && b.y1 > 3); }; if (![-2.4, -1.2, 0, 1.2, 2.4].every(q => wall(v + q))) return; this.raw(r, y - 0.18, y, 'metal');
-    let t = top, off = 0; if (!this.mb.decor.some(d => d.k === 'front' && Math.abs((d.x0 + d.x1) / 2 - hx) <= Math.abs(d.x1 - d.x0) / 2 + 0.2 && Math.abs((d.z0 + d.z1) / 2 - hz) <= Math.abs(d.z1 - d.z0) / 2 + 0.2)) { t = 7; off = 0.12; let a = v - 2.4, b = v + 2.4; while (a > v - 4.6 && wall(a - 0.3)) a -= 0.3; while (b < v + 4.6 && wall(b + 0.3)) b += 0.3; this.box(l, s * 7, (a + b) / 2, 1.24, b - a, 0, t, 'brick'); this.front(l, 'u', s * 6.38, -s, a, b, 0, t, 'apt'); }
+  /** A window with a balcony on the wall on side s, on a fire escape: the infected climb out of it. Where the wall is only a fence or a rock face, a whole house stands there: it comes forward out of the wall and has a depth, four faces and a roof. */
+  balcony(l, s, v, y = 3.5, o = {}) {
+    const [wx, wz] = this.pt(l, s * 7, v), wall = (q) => { const [x, z] = this.pt(l, s * 7, q); return this.mb.boxes.some(b => x > b.x0 && x < b.x1 && z > b.z0 && z < b.z1 && b.y1 > 3); }; if (![-2.4, -1.2, 0, 1.2, 2.4].every(q => wall(v + q))) return;
+    const top = Math.max(0, ...this.mb.boxes.filter(b => wx > b.x0 && wx < b.x1 && wz > b.z0 && wz < b.z1).map(b => b.y1)), at = (x, z) => (d) => d.k === 'front' && Math.abs((d.x0 + d.x1) / 2 - x) <= Math.abs(d.x1 - d.x0) / 2 + 0.2 && Math.abs((d.z0 + d.z1) / 2 - z) <= Math.abs(d.z1 - d.z0) / 2 + 0.2;
+    let t = top, off = 0, D = 0, h = (this.houses ||= []).find(q => wx > q.x0 && wx < q.x1 && wz > q.z0 && wz < q.z1);
+    if (!h && !this.mb.decor.some(at(...this.pt(l, s * 6.5, v)))) h = this.house(l, s, v, wall, o);
+    if (h) { t = h.t; off = 0.12; D = h.near.l === l && h.near.s === s ? h.near.D : h.far; }
+    const U = (u) => s * (u - D), r = this.lrect(l, Math.min(U(4.7), U(LW)), Math.max(U(4.7), U(LW)), v - 2.3, v + 2.3), [hx, hz] = this.pt(l, U(6.5), v), [cx, cz] = this.pt(l, U(5.6), v); this.raw(r, y - 0.18, y, 'metal');
     const F = this.mb.decor.filter(d => d.k === 'front' && Math.abs(d.nx * (cx - hx) + d.nz * (cz - hz)) > 0.1 && Math.hypot(Math.max(0, Math.abs((d.x0 + d.x1) / 2 - hx) - Math.abs(d.x1 - d.x0) / 2), Math.max(0, Math.abs((d.z0 + d.z1) / 2 - hz) - Math.abs(d.z1 - d.z0) / 2)) < 0.3), k = Math.abs(hx - cx) > 0.1 ? hz : hx; for (const d of F) (d.holes ||= []).push([k - 1.1, k + 1.1, y, y + 2.3]);
     this.mb.deco({ k: 'balcony', cx, cz, len: 4.6, dep: 1.8, y, w: 1.9, h: 2.2, hx, hz, off: off + 0.02, up: true, top: t, style: 'escape' }); this.clips.push({ x0: r[0] - 0.4, x1: r[1] + 0.4, z0: r[2] - 0.4, z1: r[3] + 0.4, y0: y - 0.18, y1: y + 6 });
-    this.perch(l, s * 5.4, v, y, [[s * 4.1, v], [s * 4.1, v + 1.6]], { window: true }); const [bx, bz] = this.pt(l, s * 6.1, v); this.lights.push({ kind: 'bulb', x: bx, y: y + 2.1, z: bz, r: 7, c: [1, 0.72, 0.4], flick: 1 });
+    this.perch(l, U(5.4), v, y, [[U(4.1), v], [U(4.1), v + 1.6]], { window: true }); const [bx, bz] = this.pt(l, U(6.1), v); this.lights.push({ kind: 'bulb', x: bx, y: y + 2.1, z: bz, r: 7, c: [1, 0.72, 0.4], flick: 1 });
+  }
+  /** The house behind such a balcony. Over open country it goes 7 m back; between two streets it stands out by the same amount on both sides of the wall, unless o says otherwise: near / far = how far on this side and the other, half = half its length. */
+  house(l, s, v, wall, { near = HOUSE, far: back = HOUSE, half = 4.6 } = {}) {
+    const cell = (u) => { const [x, z] = this.pt(l, u, v); return this.cells.get(Math.floor((x + this.hx) / 14) + ',' + Math.floor((z + this.hz) / 14)); }, here = cell(0), far = cell(s * 14), [mx, mz] = this.pt(l, s * 14, v), G = (here && here.y) || 0;
+    let a = v - 2.4, b = v + 2.4; while (a > v - half && wall(a - 0.3)) a -= 0.3; while (b < v + half && wall(b + 0.3)) b += 0.3;
+    const mass = far ? 0 : Math.max(0, ...this.mb.boxes.filter(q => mx > q.x0 && mx < q.x1 && mz > q.z0 && mz < q.z1 && q.y1 < 12).map(q => q.y1)) - G, t = Math.max(7, mass + 0.6), f0 = 6.38 - near, f1 = 7.62 + (far ? back : 6), u0 = Math.min(s * f0, s * f1), u1 = Math.max(s * f0, s * f1), pitched = !here || /wood|rock|stone/.test(here.wall);
+    const B = this.box(l, (u0 + u1) / 2, (a + b) / 2, u1 - u0, b - a, 0, t, 'brick'); if (!far || far.y < G) B.y0 = -3; this.front(l, 'u', s * f0, -s, a, b, 0, t, 'apt'); if (far) this.front(l, 'u', s * f1, s, a, b, 0, t, 'apt'); this.front(l, 'v', a + 0.3, -1, u0, u1, 0, t, 'apt'); this.front(l, 'v', b - 0.3, 1, u0, u1, 0, t, 'apt');
+    if (pitched) this.gable(l, (u0 + u1) / 2, (a + b) / 2, u1 - u0, b - a, t); else this.box(l, (u0 + u1) / 2, (a + b) / 2, u1 - u0 + 0.3, b - a + 0.3, t, t + 0.18, 'stone');
+    const h = { x0: B.x0, x1: B.x1, z0: B.z0, z1: B.z1, t, near: { l, s, D: near }, far: back }; this.houses.push(h); return h;
+  }
+  /** A row of houses is a wall 1 m thick. Where it stops in the open you would see that edge, so its last house is built out into the street, where nothing is in the way and 2.4 m stay free all round it. Called when everything else has been put down. */
+  corners() {
+    // what had been put down where a house now stands is moved out in front of it
+    for (const h of this.houses || []) {
+      const out = (p) => { if (p.x < h.x0 - 0.35 || p.x > h.x1 + 0.35 || p.z < h.z0 - 0.35 || p.z > h.z1 + 0.35) return null; const c = [[h.x0 - 0.45 - p.x, 0], [h.x1 + 0.45 - p.x, 0], [0, h.z0 - 0.45 - p.z], [0, h.z1 + 0.45 - p.z]].filter(([a, b]) => this.cells.has(Math.floor((p.x + a + this.hx) / 14) + ',' + Math.floor((p.z + b + this.hz) / 14))); return c.sort((a, b) => Math.hypot(...a) - Math.hypot(...b))[0] || null; };
+      const lamps = this.mb.decor.filter(d => d.k === 'lamp'); for (const d of lamps) { const m = out(d); if (m) { for (const b of this.lights) if (Math.hypot(b.x - d.x, b.z - d.z) < 1.2 && b.y > (d.y || 0) + 3) { b.x += m[0]; b.z += m[1]; } d.x += m[0]; d.z += m[1]; } }
+      for (const p of [...this.items, ...this.weapons, ...this.mb.decor.filter(d => d.k === 'scene')]) { const m = out(p); if (m) { p.x += m[0]; p.z += m[1]; } }
+      for (const p of this.props) { const m = out(p), d = m && this.dyn.find(q => q.id === p.id); if (!m) continue; p.x += m[0]; p.z += m[1]; if (d) { d.box.x0 += m[0]; d.box.x1 += m[0]; d.box.z0 += m[1]; d.box.z1 += m[1]; } }
+    }
+    const boxes = [...this.mb.boxes, ...this.clips.map(c => ({ ...c, clip: true })), ...this.dyn.map(d => d.box)], open = (x, z) => this.cells.has(Math.floor((x + this.hx) / 14) + ',' + Math.floor((z + this.hz) / 14)), pts = [...this.items, ...this.weapons, ...this.lights, ...this.props, ...this.exts, ...this.closets, ...this.beacons, ...(this.benches || []), ...this.crescendos.flatMap(c => [c, ...(c.sw || []), ...(c.off ? [c.off] : [])]), ...this.perches.flatMap(p => [p, ...(p.drops || p.to2 || [])]), ...this.mb.decor.filter(d => d.x !== undefined && d.k !== 'front')].filter(p => p.x !== undefined); let made = 0;
+    const hit = (R, y, w) => boxes.some(b => !(w.alongX ? b.z1 <= w.p + 0.51 && b.z0 >= w.p - 0.51 : b.x1 <= w.p + 0.51 && b.x0 >= w.p - 0.51) && b.x1 > R[0] && b.x0 < R[1] && b.z1 > R[2] && b.z0 < R[3] && b.y1 > y + 0.12 && b.y0 < y + 7), near = (R, m) => pts.some(p => p.x > R[0] - m && p.x < R[1] + m && p.z > R[2] - m && p.z < R[3] + m) || this.mb.decor.some(d => d.k !== 'front' && d.x0 !== undefined && Math.max(d.x0, d.x1) > R[0] && Math.min(d.x0, d.x1) < R[1] && Math.max(d.z0, d.z1) > R[2] && Math.min(d.z0, d.z1) < R[3]) || this.mb.decor.some(d => d.k === 'balcony' && Math.abs(d.cx - (R[0] + R[1]) / 2) < (R[1] - R[0]) / 2 + 2.6 && Math.abs(d.cz - (R[2] + R[3]) / 2) < (R[3] - R[2]) / 2 + 2.6);
+    const rect = (w, a0, a1, p0, p1) => { const [a, b, p, q] = [Math.min(a0, a1), Math.max(a0, a1), Math.min(p0, p1), Math.max(p0, p1)]; return w.alongX ? [a, b, p, q] : [p, q, a, b]; };
+    for (const w of this.rows1 || []) for (const e of [0, 1]) {
+      if (!w.ends[e]) continue; const E = e ? w.b : w.a, dir = e ? 1 : -1, tip = rect(w, E + dir * 0.05, E + dir * 0.6, w.p - 0.4, w.p + 0.4), [ex, ez] = [(tip[0] + tip[1]) / 2, (tip[2] + tip[3]) / 2]; if (!open(ex, ez)) continue;
+      const cell = (x, z) => this.cells.get(Math.floor((x + this.hx) / 14) + ',' + Math.floor((z + this.hz) / 14)); if (boxes.some(b => !b.clip && b.y1 > 5 && b.y0 < 2 && b.x1 > tip[0] && b.x0 < tip[1] && b.z1 > tip[2] && b.z0 < tip[3])) continue;
+      const side = [0, 0], len = [0, 0];
+      for (const q of [0, 1]) { const n = q ? 1 : -1; let best = 0; for (const T of [2.4, 1.9, 1.5, 1.1]) for (const L of [8, 6.5, 5, 3.8]) { if (L > w.b - w.a || T * L <= best) continue; const R = rect(w, E - dir * 0.02, E - dir * L, w.p + n * 0.58, w.p + n * (0.5 + T)), c = cell((R[0] + R[1]) / 2, (R[2] + R[3]) / 2); if (!c || c.roof || hit(rect(w, E + dir * 2.4, E - dir * (L + 2.4), w.p + n * 0.58, w.p + n * (0.5 + T + 2.4)), c.y, w) || near(R, 0.75)) continue; best = T * L; side[q] = T; len[q] = L; } }
+      if (!side[0] && !side[1]) continue; made++; const y0 = 0, tipAt = E + dir * 0.03;
+      for (const q of [0, 1]) if (side[q]) { const n = q ? 1 : -1, F = w.p + n * (0.5 + side[q]), B = E - dir * len[q], R = rect(w, tipAt, B, w.p + n * 0.45, F); boxes.push(this.raw(R, -1, w.y1, w.mat)); const [a, b] = [Math.min(tipAt, B), Math.max(tipAt, B)]; this.mb.deco({ k: 'front', x0: w.alongX ? a : F, x1: w.alongX ? b : F, z0: w.alongX ? F : a, z1: w.alongX ? F : b, nx: w.alongX ? 0 : n, nz: w.alongX ? n : 0, y0, y1: w.y1, style: w.style }); }
+      const p0 = w.p - 0.5 - side[0], p1 = w.p + 0.5 + side[1]; this.mb.deco({ k: 'front', x0: w.alongX ? tipAt : p0, x1: w.alongX ? tipAt : p1, z0: w.alongX ? p0 : tipAt, z1: w.alongX ? p1 : tipAt, nx: w.alongX ? dir : 0, nz: w.alongX ? 0 : dir, y0, y1: w.y1, style: w.style });
+    }
+    this.cornerHouses = made; return made;
   }
   /** Two balconies back to back on one wall: the infected climb in at one and out at the other. a, b: [lane, side, v]. */
   through(a, b) { const n = this.perches.length; this.balcony(...a); this.balcony(...b); if (this.perches.length !== n + 2) throw new Error('no wall for a way through'); const [p, q] = this.perches.slice(n); p.id = 'w' + n; q.id = p.id + 'b'; q.to = p.id; }
   /** An alarm: a wall across the street with a gate in it. o.open = seconds to hold; o.sw = more switches that must be thrown; o.off = where the noise can be stopped (then the gate opens at once and the horde keeps coming until somebody gets there). */
   alarm(l, v, wall, h, id, panel, o) {
-    if (wall) this.across(l, v, h, wall, [[-2, 2]], 0.8); this.dynBox(id, 'gate', l, 0, v, 4, 0.5, h, 'metal'); this.bulb(l, 0, v - 1.6, h + 0.2, [1, 0.25, 0.15], 10);
+    if (wall) this.across(l, v, h, wall, [[-2, 2]], 0.8); this.dynBox(id, 'gate', l, 0, v, 4, 0.5, h, 'metal'); this.box(l, 0, v, 4.5, 0.5, h, h + 0.55, 'metal'); this.bulb(l, 0, v - 0.6, h + 0.2, [1, 0.25, 0.15], 10);                 // the warning light sits on a beam that stays when the gate is gone
     const at = ([q, a, b]) => { const [x, z] = this.pt(q, a, b); return { x, y: 1.3, z }; }; this.crescendos.push({ l, ...at(panel), gate: id, open: o.open, panic: o.panic, label: o.label, sw: (o.sw || []).map(at), off: o.off ? { ...at(o.off), label: o.offLabel } : null, note: o.note || '', mob: o.mob || 1 });
   }
   /** One of the three places a run can begin. If it isn't this run's, its door is welded shut. */
@@ -95,7 +131,7 @@ export class Town extends Lanes {
   }
   /** Everything a finished map needs. o.names: what each place to start is called; o.ys: how high its ground is; o.ends: lane rectangles of the safe rooms; the rest of o goes into the map as it is. */
   assemble(o) {
-    const mb = this.mb, boxes = mb.boxes, ys = o.ys || [], plain = boxes.filter(b => !b.dyn && !b.clip && !b.roof), fy = (x, z, h = 0) => Math.max(h || 0, floorAt(plain, x, z, (h || 0) + 2.2)), zone = (r, y = 0) => ({ x0: r[0], x1: r[1], z0: r[2], z1: r[3], y });
+    this.corners(); const mb = this.mb, boxes = mb.boxes, ys = o.ys || [], plain = boxes.filter(b => !b.dyn && !b.clip && !b.roof), fy = (x, z, h = 0) => Math.max(h || 0, floorAt(plain, x, z, (h || 0) + 2.2)), zone = (r, y = 0) => ({ x0: r[0], x1: r[1], z0: r[2], z1: r[3], y });
     const rects = this.starts.map(q => this.lrect(q.l, -LW, LW, 0, 8.5)), starts = this.starts.map((q, i) => { const y = ys[q.way] || 0; return { way: q.way, door: q.door, name: o.names[q.way], zone: zone(rects[i], y), spawns: [[-3, 3.6], [3, 3.6], [-1.2, 5.4], [1.2, 5.4], [-1.2, 3.4], [1.2, 3.4]].map(([u, v]) => { const [x, z] = this.pt(q.l, u, v), [fx, fz] = this.pt(q.l, u, v + 3); return { x, z, y, yaw: Math.atan2(-(fx - x), -(fz - z)) }; }) }; });
     const spawns = starts[0].spawns, y0 = spawns[0].y; furnish(this, boxes, fy, { ends: [...rects, ...(o.ends || [])] });
     const pickups = []; for (const w of this.weapons) pickups.push({ x: w.x, z: w.z, y: fy(w.x, w.z, w.h0), kind: w.tier === 2 ? 'rifle' : 'smg', tier: w.tier, fixed: w.fixed, spot: 'weapon' });

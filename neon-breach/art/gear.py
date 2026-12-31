@@ -1,18 +1,9 @@
-"""Clothes paint and kit for the survivors (used by infected.build when a spec has `kit`)."""
+"""Clothes paint and kit for the survivors (used by infected.build when a spec has `kit`; the clothes of each survivor are in outfits.py)."""
 import math
 import numpy as np
 import bpy, bmesh
 from mathutils import Matrix, Vector
-from mathutils.bvhtree import BVHTree
-
-CAMO = {   # base, then three blotch colours
-    'urban': [(.30, .32, .35), (.19, .21, .24), (.42, .44, .46), (.10, .11, .13)], 'desert': [(.60, .51, .37), (.47, .38, .26), (.70, .62, .48), (.34, .27, .19)],
-    'wood': [(.27, .31, .18), (.16, .20, .11), (.36, .30, .19), (.08, .09, .06)], 'multi': [(.42, .39, .28), (.27, .31, .20), (.52, .47, .35), (.21, .16, .11)],
-}
-def camo(p, kind, fbm, sst, lerp):
-    k = CAMO[kind]; q = p * np.array([1, 1.7, 1]); c = np.tile(np.array(k[0]), (len(p), 1))
-    for i, (f, a) in enumerate(((9, .53), (12, .57), (15, .62))): c = lerp(c, np.array(k[i + 1]), sst(a - .012, a + .012, fbm(q, f, 3, 300 + i * 9)))
-    return c
+import outfits
 
 def clean_skin(p, w, J, eye, mouth, hs, tone, hair, S, fbm, noise, sst, lerp):
     """Living skin: warm cheeks and nose, lips, brows, stubble, optional balaclava and chin strap. Returns colour, spec, displacement."""
@@ -51,43 +42,21 @@ def build_kit(S, parts, GEAR, v, W, J, eye, hs, fn):
             gr = o.vertex_groups.new(name=nm)
         if bevel: mod(o, 'BEVEL', width=bevel, segments=2)
         m = o.data; m.shade_smooth()
+        if w is None:                                                                           # follows the body under it, point by point
+            for i, q in enumerate(m.vertices):
+                a = near(q.co)
+                for b in np.nonzero(a > .004)[0]: o.vertex_groups[int(b)].add([i], float(a[b]), 'REPLACE')
         for b in range(len(BONES)):
-            if w[b] > .004: o.vertex_groups[b].add(list(range(len(m.vertices))), float(w[b]), 'REPLACE')
+            if w is not None and w[b] > .004: o.vertex_groups[b].add(list(range(len(m.vertices))), float(w[b]), 'REPLACE')
         o['region'] = OTHER; parts[key] = o; GEAR[key] = dict(col=col, tris=tris) | g; return o
     def box(s, at, col, w=None, r=.008, rot=None, **g):
         bm = bmesh.new(); bmesh.ops.create_cube(bm, size=1); bmesh.ops.transform(bm, matrix=Matrix.Translation(at) @ (rot or Matrix()) @ Matrix.Diagonal((*s, 1)), verts=bm.verts); return solid(bm, col, near(Vector(at)) if w is None else w, bevel=min(r, min(s) * .45), **g)
     one = lambda b: np.eye(len(BONES))[b]; HEAD, CH = one(4), J['chest']; sc = S['scale']
 
     # ---- cuffs that meet the separately drawn gun hands, and the team armband
-    shell('cuffs', (arm > .5) & (armT > .8) & (armT < .99), .004, .003, 3, col=(.1, .097, .085) if not K.get('suit') else (.75, .75, .77), spec=.12)
+    if K.get('cuffs'): shell('cuffs', (arm > .5) & (armT > .8) & (armT < .99), .004, .003, 3, col=K['cuffs'], spec=.12)
     shell('band', (arm > .5) & (x < 0) & (armT > .24) & (armT < .44), .014, .003, 2, col=(1, 1, 1), tint=1, emit=.3)
-    if K.get('suit'): return
-    legs = (W[:, 11:17].sum(1) > .5)
-    knee = np.minimum(np.linalg.norm(v - J['caL'], axis=1), np.linalg.norm(v - J['caR'], axis=1)); shell('pads', legs & (knee < .105) & (z < J['caL'][2] + .0), .017, .009, 5, col=blk, spec=.3)
-    shell('belt', (np.abs(y - J['pelvis'][1] - .035) < .042) & (arm < .3), .017, .004, 3, col=blk, spec=.25); fb = J['pelvis'][1] + .03
-    # ---- plate carrier
-    lo, hi = J['pelvis'][1] + .1, J['neck'][1] - .035; sx = abs(J['uaL'][0]); keep = (y > lo) & (y < hi) & (np.abs(x) < sx * .86) & (arm < .55); vest = shell('vest', keep, .02, .012, 7, col=web, molle=True, spec=.06)
-    s = parts['shirt']; p = co(s); drop(s, (p[:, 1] > lo + .05) & (p[:, 1] < hi - .07) & (np.abs(p[:, 0]) < sx * .5)); p = co(vest)
-    tree = BVHTree.FromPolygons(p.tolist(), [f.vertices[:] for f in vest.data.polygons])
-    def surf(px, py, d): h = tree.ray_cast(Vector((px, py, d * 2)), Vector((0, 0, -d))); return h[0][2] if h[0] is not None else CH[2] + d * .13
-    F = lambda px, py, out: (px, py, surf(px, py, -1) - out); Bk = lambda px, py, out: (px, py, surf(px, py, 1) + out); base = lo + .1
-    dk = tuple(c * .72 for c in tan)
-    for i in (-1, 0, 1):
-        q = F(i * .078, base, .014); box((.068, .125, .042), q, tan, r=.012, cloth=True); box((.07, .05, .046), (q[0], q[1] + .05, q[2] - .002), dk, r=.01, cloth=True); box((.014, .016, .012), (q[0], q[1] + .032, q[2] - .026), blk, r=.003, spec=.5)
-    q = F(0, base + .135, .008); box((.15, .062, .02), q, dk, r=.008, cloth=True); box((.13, .02, .008), (q[0], q[1] + .004, q[2] - .012), (1, 1, 1), r=.003, tint=1, emit=.45)
-    q = F(-.105, base + .15, .012); box((.045, .1, .032), q, blk, r=.01, spec=.3); a = Vector((q[0] - .012, q[1] + .05, q[2])); bm = bmesh.new(); bmesh.ops.create_cone(bm, cap_ends=True, segments=8, radius1=.005, radius2=.003, depth=.16); solid(bm, blk, near(a), rot=Matrix.Translation(a + Vector((0, .075, 0))) @ Matrix.Rotation(math.pi / 2, 4, 'X'))
-    for d in (-1, 1): box((.05, .13, .1), (d * (np.abs(p[np.abs(p[:, 1] - base) < .02, 0]).max() + .012), base - .005, CH[2]), tan if d < 0 else dk, r=.014, cloth=True)
-    # shoulder straps
-    for d in (-1, 1): shell(f'strap{d}', (np.abs(x - d * sx * .56) < .035) & (y > J['chest'][1] + .03) & (arm < .75) & (y > hi - .16), .034, .006, 3, col=dk, cloth=True)
-    # ---- pack
-    if K.get('pack', True):
-        h = K.get('packh', .36); q = Bk(0, base + .1, .065); wq = near(Vector((0, q[1], CH[2] + .08))); box((.28, h, .13), q, tan, wq, r=.04, cloth=True); box((.21, h * .42, .05), (0, q[1] - h * .2, q[2] + .078), dk, wq, r=.02, cloth=True); box((.23, .07, .1), (0, q[1] + h * .47, q[2] + .005), dk, wq, r=.03, cloth=True)
-        for d in (-1, 1): box((.02, h * 1.02, .006), (d * .075, q[1], q[2] + .067 + .002), blk, wq, r=.002); box((.05, h * .5, .085), (d * .155, q[1] - h * .18, q[2] - .01), dk, wq, r=.02, cloth=True)
-        if K.get('roll'):
-            bm = bmesh.new(); bmesh.ops.create_cone(bm, cap_ends=True, segments=20, radius1=.058, radius2=.058, depth=.36); solid(bm, K['roll'], wq, bevel=.012, rot=Matrix.Translation((0, q[1] - h * .5 - .045, q[2])) @ Matrix.Rotation(math.pi / 2, 4, 'Y'), cloth=True)
-    # ---- holster on the right thigh, pouch on the left hip
-    tw = one(14); q = J['thR'] + (J['caR'] - J['thR']) * .33; hx = v[(np.abs(y - q[1]) < .03) & legs, 0].max(); box((.035, .17, .085), (hx + .022, q[1], q[2]), blk, tw, r=.012, spec=.3); box((.03, .07, .04), (hx + .024, q[1] + .095, q[2] + .02), (.09, .09, .095), tw, r=.01, spec=.5); box((.045, .1, .11), (-hx - .006, fb - .03, J['pelvis'][2] + .02), tan, near(Vector((-.12, fb, 0))), r=.018, cloth=True)
-    box((.05, .04, .012), (0, fb, v[(np.abs(y - fb) < .03) & (arm < .3), 2].min() - .03), (.3, .3, .3), one(0), r=.004, spec=.7)
+    outfits.kit(S, parts, GEAR, v, W, J, eye, hs, fn, shell, solid, box, near)
 
     # ---- headgear, sized from the skull
 from mathutils import Vector
@@ -117,12 +86,24 @@ def headgear(S, parts, GEAR, v, W, J, eye, hs, fn, solid=None):
     front = c0[2] - R[2]; top = c0[1] + R[1]; blk = (.05, .05, .055); hc = K.get('hatcol', (.2, .2, .2)); fr = lambda th: .5 + .5 * math.cos(th)
     rimh = lambda th: .052 * fr(th) ** 2 - .035 * (1 - fr(th)) + .03 * math.exp(-((abs(math.sin(th)) - 1) / .18) ** 2) * (abs(math.cos(th)) < .5)
     if hat == 'helmet':
-        dome(.021, rimh, hc, 2.4, key='hat', camo=K.get('camo'), spec=.1, tris=900); box((.05, .045, .018), (0, top - .035, front - .012), blk, spec=.4)
+        dome(.021, rimh, hc, 2.4, key='hat', spec=.1, tris=900); box((.05, .045, .018), (0, top - .035, front - .012), blk, spec=.4)
         for d in (-1, 1): box((.012, .022, .11), (d * (R[0] + .024), c0[1] + .018, c0[2]), blk, .004, spec=.3); box((.018, .06, .062), (d * (R[0] + .012), eye[1] - .012 * hs, c0[2] - .004), blk, .012, spec=.3)
         box((.05, .035, .012), (0, c0[1] + .06, c0[2] + R[2] + .012), (1, 1, 1), .003, tint=1, emit=.5)
         for d in (-1, 1): box((.062, .042, .022), (d * .034, c0[1] + .045, front - .024), blk, .01, Matrix.Rotation(-d * .22, 4, 'Y'), spec=.4); box((.048, .03, .008), (d * .035, c0[1] + .045, front - .036), (.1, .16, .19), .004, Matrix.Rotation(-d * .22, 4, 'Y'), spec=1)
+    elif hat == 'fire':                                                                        # high crown with ridges, a brim that runs long down the back, a leather shield on the front
+        rim = lambda th: .058 * fr(th) - .004 * (1 - fr(th)); dome(.026, rim, hc, 2.3, key='hat', spec=.45, tris=900); bm = bmesh.new(); seg, w = 64, 7; rows = []
+        for i in range(w): rows.append([bm.verts.new((math.sin(th) * (R[0] + .024 + e), eye[1] + rim(th) * hs + .004 - .28 * e - .10 * e * (1 - fr(th)), c0[2] - math.cos(th) * (R[2] + .024 + e))) for th in (a / seg * math.tau for a in range(seg)) for e in ((i / (w - 1)) * (.040 + .070 * (1 - fr(th)) ** 2.2),)])
+        [bm.faces.new((rows[i][a], rows[i][(a + 1) % seg], rows[i + 1][(a + 1) % seg], rows[i + 1][a])) for i in range(w - 1) for a in range(seg)]; o = add(bm, hc, key='brim', spec=.45, tris=520); mod(o, 'SOLIDIFY', thickness=.006, offset=0); finish(o)
+        for az in (0, math.pi / 4, -math.pi / 4, math.pi / 2):                                  # ridges over the crown
+            bm = bmesh.new(); rows = []
+            for i in range(25):
+                f = i / 24 * 2 - 1; e = f * 1.28; rr = lambda k: (math.sin(az) * math.sin(e) * (R[0] + .026 + k), c0[1] + (R[1] + .026 + k) * math.cos(e) ** .8, c0[2] - math.cos(az) * math.sin(e) * (R[2] + .026 + k)); sd = (math.cos(az) * .005, 0, math.sin(az) * .005); rows.append([bm.verts.new([a + s_ * b for a, b in zip(rr(k), sd)]) for k, s_ in ((-.010, -1), (.007 if az == 0 else .004, -1), (.007 if az == 0 else .004, 1), (-.010, 1))])
+            [bm.faces.new((rows[i][k], rows[i][k + 1], rows[i + 1][k + 1], rows[i + 1][k])) for i in range(24) for k in range(3)]; finish(add(bm, tuple(c * .85 for c in hc), key=f'ridge{az:.1f}', spec=.45, tris=150))
+        box((.078, .098, .007), (0, eye[1] + .118 * hs, front - .036), (.10, .055, .035), .010, Matrix.Rotation(.20, 4, 'X'), spec=.4); box((.060, .078, .009), (0, eye[1] + .118 * hs, front - .038), (.62, .58, .48), .008, Matrix.Rotation(.20, 4, 'X'), spec=.4)
+        for x_, y_, w_, h_ in ((0, .022, .034, .008), (-.012, .004, .008, .040), (-.006, -.018, .008, .016)): box((w_, h_, .011), (x_ * 1.0, eye[1] + .118 * hs + y_, front - .039 + .20 * y_), (.08, .05, .035), .001, Matrix.Rotation(.20, 4, 'X'))
+        for d in (-1, 1): box((.006, .030, .046), (d * (R[0] + .027), c0[1] + .010, c0[2] - .02), (.60, .62, .20), .002, Matrix.Rotation(d * .12, 4, 'Z'), spec=.9)
     elif hat in ('cap', 'boonie'):
-        rim = lambda th: .05 * fr(th) - .012 * (1 - fr(th)); dome(.011, rim, hc, 2.2, key='hat', camo=K.get('camo') if hat == 'boonie' else None, cloth=True, tris=700)
+        rim = lambda th: .05 * fr(th) - .012 * (1 - fr(th)); dome(.011, rim, hc, 2.2, key='hat', cloth=True, tris=700)
         bm = bmesh.new(); seg, w = 48, 7; rows = []
         for i in range(w):
             row = []
@@ -132,7 +113,7 @@ def headgear(S, parts, GEAR, v, W, J, eye, hs, fn, solid=None):
             rows.append(row)
         for i in range(w - 1):
             for a in range(seg): bm.faces.new((rows[i][a], rows[i][(a + 1) % seg], rows[i + 1][(a + 1) % seg], rows[i + 1][a]))
-        o = add(bm, tuple(c * .85 for c in hc), key='brim', camo=K.get('camo') if hat == 'boonie' else None, cloth=True, tris=500); mod(o, 'SOLIDIFY', thickness=.005, offset=0); finish(o)
+        o = add(bm, tuple(c * .85 for c in hc), key='brim', cloth=True, tris=500); mod(o, 'SOLIDIFY', thickness=.005, offset=0); finish(o)
         if hat == 'cap': box((.055, .034, .006), (0, c0[1] + .045, front - .012), (1, 1, 1), .003, Matrix.Rotation(.25, 4, 'X'), tint=1, emit=.4)
     elif hat == 'beanie':
         dome(.012, lambda th: .046 * fr(th) - .02 * (1 - fr(th)), hc, 2.0, key='hat', knit=True, tris=700)
@@ -237,11 +218,3 @@ def headgear(S, parts, GEAR, v, W, J, eye, hs, fn, solid=None):
     if K.get('headset'):
         for d in (-1, 1): box((.026, .068, .058), (d * (R[0] + .013), eye[1] - .008 * hs, c0[2] + .0), blk, .012, spec=.3)
         box((.006, .006, .075), (-(R[0] + .012) * .9, eye[1] - .05 * hs, c0[2] - .055), blk, .002, Matrix.Rotation(.5, 4, 'X'), spec=.3)
-
-def suit_paint(p, c, tint, emit, disp, J, sst):
-    """Jacket front: white shirt in the V, team-coloured tie, lapels, buttons."""
-    f = p[:, 2] < J['chest'][2]; y0, y1 = J['chest'][1] - .1, J['neck'][1] + .02; t = np.clip((p[:, 1] - y0) / (y1 - y0), 0, 1); ax = np.abs(p[:, 0]); wv = .004 + .046 * t ** 1.2; on = f * (p[:, 1] > y0)
-    v = on * (ax < wv); c = np.where(v[:, None], .78, c); tint = np.where(v, 0, tint); disp -= .004 * v; tie = v * (ax < .011 + .012 * (1 - t)); c = np.where(tie[:, None], .9, c); disp += .004 * tie
-    lap = on * (ax > wv) * (ax < wv + .034 * np.sin(np.clip(t, .05, 1) * 2.6)); c = np.where(lap[:, None], c * 1.35, c); disp += .003 * lap; line = f * (p[:, 1] <= y0) * (np.abs(p[:, 0] - .006) < .0022); c = np.where(line[:, None], c * .4, c)
-    b = f * (np.hypot(p[:, 0] + .008, ((p[:, 1] - y0 + .03 + .1) % .1) - .05) < .007) * (p[:, 1] < y0 + .01) * (p[:, 1] > y0 - .22); c = np.where(b[:, None], .03, c); disp += .003 * b
-    return c, tint, disp, tie

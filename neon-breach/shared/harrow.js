@@ -59,7 +59,7 @@ function harrow(k = 0, mask = 0) {
   L.boxcar(R2, 4.3, 14, 11, [0.3, 0.28, 0.26]); L.boxcar(R2, -1, 19.4, 8, [0.42, 0.22, 0.13]); L.lamp(R2, -5.8, 12, 6, cold, 14); L.item(R2, -5.7, 17, ['ammo']); L.item(R2, 5.6, 21.6, ['bile', 'molotov']); L.oil(R2, -5.9, 22.4);
   if (on(1)) L.alarm(R2, 28, 'metal', 5, 'gateR', [R2, 4.4, 27.2], { mob: 0.4, open: 24, panic: 40, label: 'RELEASE THE YARD GATE' }); else L.across(R2, 28, 5, 'metal', [[-2, 2]], 0.8);
   L.block(R2, -3.6, 33.6, 5.4, 2.5, 2.6, 'rust'); L.lamp(R2, 5.8, 31.4, 6, cold, 12); L.item(R2, -5.7, 30.6, ['pills', 'medkit']); L.oil(R2, 5.9, 25);
-  L.boxcar(R3, -4.3, 21, 13, [0.26, 0.3, 0.34]); L.boxcar(R3, 3.6, 12, 11, [0.4, 0.21, 0.14]); L.locker(R3, 1, 23.4, [1, 1]); L.lamp(R3, 5.8, 28, 6, cold, 14); L.fire(R3, 1.2, 30.6); L.item(R3, -5.8, 30, ['pipe', 'pills']); L.oil(R3, -5.9, 11); L.balcony(R3, -1, 35);
+  L.boxcar(R3, -4.3, 21, 13, [0.26, 0.3, 0.34]); L.boxcar(R3, 3.6, 12, 11, [0.4, 0.21, 0.14]); L.locker(R3, 1, 23.4, [1, 1]); L.lamp(R3, 5.8, 28, 6, cold, 14); L.fire(R3, 1.2, 30.6); L.item(R3, -5.8, 30, ['pipe', 'pills']); L.oil(R3, -5.9, 11); L.balcony(R3, -1, 35, 3.5, { far: 0 });
   L.perch(R1, -4.4, 18, 3.32, [[-2, 18]]); L.perch(R1, 2.6, 28, 3.32, [[0.2, 28]]); L.perch(R2, 4.3, 14, 3.32, [[1.9, 14]]); L.perch(R2, -1, 19.4, 3.32, [[-3.4, 19.4]]); L.perch(R3, -4.3, 21, 3.32, [[-1.9, 21]]); L.perch(R3, 3.6, 12, 3.32, [[1.2, 12]]);
 
   // ---- the Wayside motel

@@ -136,8 +136,8 @@ Close-up triangle counts, against roughly 5,000 for a Left 4 Dead 2 common infec
 - `art/story.py`: suitcases, beds, cots, body bags, dining tables, shelves, the ammo pile and other things people left.
 - `art/props.py`: barrels, lamps, bags, cones, tyres, pallets, cartons and other clutter.
 - `art/materials.py`: 13 tiling surfaces with relief and wetness (`.c` colour, `.d` slope + gloss). High uses 2048 px, Medium 1024 px, Low keeps the light procedural ones.
-- `art/gear.py`: the survivors' living skin, camouflage and kit (vest, pouches, pack, helmet, hats, suit). `SURVIVORS` in `art/specs.py` matches `OPERATORS` in `client/settings.js` by name (`op_<name>`). Their hands are left off: `client/hands.js` draws them gripping whichever gun is held, and the arms reach for those wrists.
-- `art/car.py`: the sedan, vertex-coloured, sized to the existing collision boxes.
+- `art/gear.py`: the survivors' living skin, hats and hair, and what the special infected wear. `art/outfits.py`: the clothes of the six survivors (Lawyer, Teacher, Bouncer, Fireman, Lumberjack, Drifter): `kit()` models what they carry, `paint()` colours the cloth. `SURVIVORS` in `art/specs.py` matches `OPERATORS` in `client/settings.js` by name (`op_<name>`). Their hands are left off: `client/hands.js` draws them gripping whichever gun is held, and the arms reach for those wrists.
+- `art/car.py`: sedan, hatchback and SUV, vertex-coloured, sized to the existing collision boxes.
 - `client/models.js`: loads them, works out the skeleton from the server state (run, claw, stagger, pounce, pin, weep, wind-up, dead) and draws each infected in one call with the world's lighting. If a file is missing the old procedural bodies are used.
 
 Rebuild: `pip install bpy numpy pillow` (Python 3.13), clone `makehumancommunity/mpfb2`, then `MPFB_DATA=<clone>/src/mpfb/data ART_TMP=/tmp python3 art/infected.py [name ...]` `python3 art/car.py`, `art/props.py`, `art/bigprops.py`, `art/guns.py [name ...]`, `art/hands.py`, `art/heli.py`, `art/story.py`, `art/fair.py` and `art/materials.py [name ...]`. `node test/models.js` checks the results.
@@ -247,7 +247,7 @@ Gun bodies are no longer stacks of rounded boxes. A new primitive, `L(...)` / `g
 ## Bots, characters, teams and open-air maps
 
 - **Bot personalities:** each bot gets 1 of 10 personalities (Rusher, Sniper, Camper, Flanker, Guardian, Scavenger, Survivor, Berserker, Tactician, Hunter) in `PERSONALITIES` in `server/bots.js`. They change goals, preferred weapons and range, strafing, burst length, retreat health, memory, aim and turn speed. All bots react 0.5 s slower than before (`REACTION_PENALTY`). The scoreboard shows `BOT · <personality>`.
-- **Characters:** operators now wear muted military kit: black-ops balaclava, desert NVG helmet, jungle boonie, contractor cap with shades, cold-weather watch cap, and Slate, a suited field agent (black suit, white shirt, team-colour tie, shades, earpiece lead, shoulder holster, dress shoes). See `OPERATORS` in `client/settings.js` and `agentKit` in `client/avatar.js`.
+- **Characters:** six ordinary people: Lawyer, Teacher, Bouncer, Fireman, Lumberjack and Drifter. See `OPERATORS` in `client/settings.js` and `agentKit` in `client/avatar.js`.
 - **Team names:** the host can set custom names for both teams in the lobby (team modes). They are sanitised on the server (`cleanTeamName`) and shown everywhere team names appear.
 - **Open-air maps:** Courtyard, Crosswire, Wildwood and Wreckage have no roof, ceiling lights or ceiling tubes (`OPEN_AIR` in `shared/maps.js`); the other three stay indoor halls.
 - **Iron sights:** only the rear sight is drawn now; every front sight at the muzzle end is removed (default front post, AK tower, M4 post, shotgun bead).

@@ -66,9 +66,10 @@ export class Lanes {
     this.mb.deco({ k: 'rbox', x0: r[0], x1: r[1], y0: 0, y1: h, z0: r[2], z1: r[3], mat: tint ? 'plain' : mat, tint, r: 0.12, uv: 0.5, model, size: SET_PIECES[model], face });
   }
   deco(l, u, v, d) { const [x, z] = this.pt(l, u, v); this.mb.deco({ ...d, x, z }); }
-  lamp(l, u, v, h = 5, c = [1, 0.78, 0.45], r = 12, y = 0) { this.deco(l, u, v, { k: 'lamp', h, y }); const [x, z] = this.pt(l, u, v); this.lights.push({ kind: 'bulb', x, y: y + h - 0.3, z, r, c }); }
+  /** A street lamp. Its head reaches out over the street, 0.9 m from the pole, and that is where the light comes from. */
+  lamp(l, u, v, h = 5, c = [1, 0.78, 0.45], r = 12, y = 0) { const [x, z] = this.pt(l, u, v), [a, b] = this.pt(l, u - (u < 0 ? -1 : 1), v), dx = Math.round(a - x), dz = Math.round(b - z); this.mb.deco({ k: 'lamp', h, y, x, z, dx, dz }); this.lights.push({ kind: 'bulb', on: 'post', x: x + dx * 0.9, y: y + h * 0.985 - 0.08, z: z + dz * 0.9, r, c }); }
   fire(l, u, v, y = 0) { const [x, z] = this.pt(l, u, v); this.raw([x - 0.34, x + 0.34, z - 0.34, z + 0.34], y, y + 0.95, 'crate', { vis: false }); this.mb.deco({ k: 'barrel', x, z, y, mat: 'rust' }); this.lights.push({ kind: 'fire', x, y: y + 1.4, z, r: 9, c: [1.3, 0.6, 0.2] }); }
-  bulb(l, u, v, y, c = [0.9, 0.95, 1], r = 10, flick = 0) { const [x, z] = this.pt(l, u, v); this.lights.push({ kind: 'bulb', x, y, z, r, c, flick }); }
+  bulb(l, u, v, y, c = [0.9, 0.95, 1], r = 10, flick = 0, on) { const [x, z] = this.pt(l, u, v); this.lights.push({ kind: 'bulb', on, x, y, z, r, c, flick }); }                 // on: 'inside' = the lamp is part of a model. Otherwise client/lights.js hangs it from the nearest ceiling or wall
   item(l, u, v, kinds, set, y) { const [x, z] = this.pt(l, u, v); this.items.push({ x, z, kinds, set, y }); }                         // set: something already stands there that explains it
   weapon(l, u, v, tier, fixed, set) { const [x, z] = this.pt(l, u, v); this.weapons.push({ x, z, tier, fixed, set }); }
 
@@ -89,10 +90,10 @@ export class Lanes {
   /** An ambulance left with its back doors open: nose to the wall on side s, or parked along that wall with its back to whoever comes up the lane. */
   ambulance(l, s, v, along = false, stocked = false) {                                       // stocked: two medkits, always
     if (along) {
-      const u = s * 5.05; this.scene('ambulance', l, u, v, 0, 1); this.box(l, u, v, 2.4, 5.9, 0, 2.8, 'plain', { vis: false }); this.bulb(l, u, v - 3.2, 2.3, [0.85, 0.95, 0.9], 7, 1);
+      const u = s * 5.05; this.scene('ambulance', l, u, v, 0, 1); this.box(l, u, v, 2.4, 5.9, 0, 2.8, 'plain', { vis: false }); this.bulb(l, u, v - 3.2, 2.3, [0.85, 0.95, 0.9], 7, 1, 'inside');
       this.scene('stretcher', l, s * 2.9, v - 3.9, 1, 0.4, 0.3); this.item(l, u - 0.5, v - 3.5, ['medkit', 'pills'], true); this.item(l, u + 0.6, v - 3.6, ['pills', 'medkit'], true); return;
     }
-    this.scene('ambulance', l, s * 3.52, v, s, 0); this.box(l, s * 3.52, v, 5.9, 2.4, 0, 2.8, 'plain', { vis: false }); this.bulb(l, s * 0.3, v, 2.3, [0.85, 0.95, 0.9], 7, 1);
+    this.scene('ambulance', l, s * 3.52, v, s, 0); this.box(l, s * 3.52, v, 5.9, 2.4, 0, 2.8, 'plain', { vis: false }); this.bulb(l, s * 0.3, v, 2.3, [0.85, 0.95, 0.9], 7, 1, 'inside');
     this.scene('stretcher', l, -s * 1.9, v + 1.9, 0.5, 1, 0.5); this.item(l, s * 0.1, v + 0.55, stocked ? ['medkit'] : ['medkit', 'pills'], true); this.item(l, s * 0.1, v - 0.6, stocked ? ['medkit'] : ['pills', 'medkit'], true);
   }
   /** Where there is no road: a stretcher and trauma bags along the wall on side s. */

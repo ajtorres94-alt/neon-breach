@@ -219,7 +219,7 @@ export function buildMapMesh(map, probe = null) {
   const overlap = (o, q, m = 0) => o.ax === q.ax && o.s === q.s && Math.abs(o.p - q.p) < 0.6 && o.a0 < q.a1 + m && o.a1 > q.a0 - m && o.y0 < q.y1 + m && o.y1 > q.y0 - m;
   const addOpening = (o) => { openings.push(o); const k = wallKey(o.ax, o.p); (byWall.get(k) || byWall.set(k, []).get(k)).push(o); };
   // what is allowed to rule a window out: solid map boxes, the arms of wall lamps, a neighbour's pitched roof
-  const solids = [...(map.decor || []).flatMap(d => d.k === 'lamp' ? [{ x0: d.x - 0.15, x1: d.x + 1.05, z0: d.z - 0.15, z1: d.z + 0.15, y0: d.y || 0, y1: (d.y || 0) + (d.h || 5) + 0.1 }] : d.k === 'gable' ? [{ x0: d.x0 - 0.5, x1: d.x1 + 0.5, z0: d.z0 - 0.5, z1: d.z1 + 0.5, y0: d.y - 0.1, y1: d.y + 3.1 }] : d.k === 'rbox' && d.y1 - d.y0 > 1 && !d.yaw ? [d] : [])];
+  const solids = [...(map.decor || []).flatMap(d => d.k === 'lamp' ? [{ x0: d.x + Math.min(0, d.dx ?? 1) * 1.05 - 0.15, x1: d.x + Math.max(0, d.dx ?? 1) * 1.05 + 0.15, z0: d.z + Math.min(0, d.dz || 0) * 1.05 - 0.15, z1: d.z + Math.max(0, d.dz || 0) * 1.05 + 0.15, y0: d.y || 0, y1: (d.y || 0) + (d.h || 5) + 0.1 }] : d.k === 'gable' ? [{ x0: d.x0 - 0.5, x1: d.x1 + 0.5, z0: d.z0 - 0.5, z1: d.z1 + 0.5, y0: d.y - 0.1, y1: d.y + 3.1 }] : d.k === 'rbox' && d.y1 - d.y0 > 1 && !d.yaw ? [d] : [])];
   const blocks = (b, o) => { const [n0, n1, a0, a1] = o.ax ? [b.x0, b.x1, b.z0, b.z1] : [b.z0, b.z1, b.x0, b.x1], f = o.s > 0 ? [n0 - o.p, n1 - o.p] : [o.p - n1, o.p - n0]; return f[1] > 0.02 && f[0] < 0.35 && a0 < o.a1 - 0.1 && a1 > o.a0 + 0.1 && b.y0 < o.y1 - 0.1 && b.y1 > o.y0 + 0.15; };
   const shutOff = (o) => { if (solids.some(b => blocks(b, o))) return true; const at = (a) => o.ax ? near(o.p, a) : near(a, o.p); for (let a = o.a0; a < o.a1 + 1; a += 1) for (const bi of at(Math.min(a, o.a1))) { const b = boxes[bi]; if (b.vis !== false && !b.dyn && blocks(b, o)) return true; } return false; };
   /** Is there a window, door or shop front on this bit of wall? */
@@ -491,15 +491,15 @@ export function buildMapMesh(map, probe = null) {
     },
     lamp(d) {
       const h = d.h || 5;
-      if (prop('lamp', [d.x, d.y || 0, d.z], null, undefined, [1, h / 5, 1])) return;
+      if (prop('lamp', [d.x, d.y || 0, d.z], d.dx === undefined ? null : yawR(Math.atan2(-d.dz, d.dx)), undefined, [1, h / 5, 1])) return;
       put('plain', U.cyl, [d.x, h / 2, d.z], null, [0.07, h, 0.07], [0.12, 0.13, 0.14]);
-      put('plain', rbox(0.5, 0.045, 0.1, 0.03), [d.x + 0.45, h, d.z], null, [1, 1, 1], [0.12, 0.13, 0.14]);
-      put('glow', rbox(0.18, 0.05, 0.12, 0.04), [d.x + 0.85, h - 0.07, d.z], null, [1, 1, 1], [1, 0.95, 0.8]);
+      const X = d.dx ?? 1, Z = d.dz || 0; put('plain', rbox(X ? 0.5 : 0.1, 0.045, X ? 0.1 : 0.5, 0.03), [d.x + 0.45 * X, h, d.z + 0.45 * Z], null, [1, 1, 1], [0.12, 0.13, 0.14]);
+      put('glow', rbox(X ? 0.18 : 0.12, 0.05, X ? 0.12 : 0.18, 0.04), [d.x + 0.85 * X, h - 0.07, d.z + 0.85 * Z], null, [1, 1, 1], [1, 0.95, 0.8]);
     },
     pipe(d) {
       const dx = d.x1 - d.x0, dy = (d.y1 ?? d.y0) - d.y0, dz = d.z1 - d.z0, len = Math.hypot(dx, dy, dz), r = d.r || 0.12;
       put(d.mat || 'metal', U.cyl, [(d.x0 + d.x1) / 2, d.y0 + dy / 2, (d.z0 + d.z1) / 2], G.alignY(new Float32Array(9), dx, dy, dz), [r, len, r], d.tint || [0.9, 0.9, 0.95], 1);
-      for (const e of [[d.x0, d.y0, d.z0], [d.x1, d.y1 ?? d.y0, d.z1]]) put('plain', U.sphere, e, null, [r * 1.15, r * 1.15, r * 1.15], [0.2, 0.2, 0.22]);
+      if (d.mat !== 'wood') for (const e of [[d.x0, d.y0, d.z0], [d.x1, d.y1 ?? d.y0, d.z1]]) put('plain', U.sphere, e, null, [r * 1.15, r * 1.15, r * 1.15], [0.2, 0.2, 0.22]);
     },
     cyl(d) {
       const mat = d.mat || 'concrete', col = ['marble', 'stone', 'concrete', 'brick'].includes(mat) && !d.cone && d.h > 2.4 && d.r < 1.4 && d.r > 0.2;

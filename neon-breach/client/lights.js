@@ -1,6 +1,6 @@
 // Dynamic map lighting: fluorescent ceiling tubes (at the ceiling strip positions), floor uplights and four wall-mounted floodlights, generated deterministically from each map.
 // Up to 8 lights are active per frame (the nearest ones, plus transient muzzle flashes / explosions); every lamp also has a visible fixture.
-import { hitBox } from '/shared/physics.js';
+import { hitBox, raycast } from '/shared/physics.js';
 const W = 28;
 const hash = (a) => { let h = 2166136261; for (const ch of String(a)) h = Math.imul(h ^ ch.charCodeAt(0), 16777619); h ^= h >>> 15; return (h >>> 0) % 10000 / 10000; };
 const PAL = [[1.0, 0.9, 0.7], [0.75, 0.88, 1.0], [1.0, 0.8, 0.55], [0.8, 1.0, 0.85]];
@@ -11,7 +11,7 @@ export function buildLights(map) {
   const dim = Math.max(0.55, 1.35 - map.theme.light * 0.4);
   const L = [];
   if (map.campaign && map.lights) {                                                   // Outbreak chapters: sparse street lamps, bulbs and burning barrels
-    map.lights.forEach((l, i) => L.push({ kind: l.kind, x: l.x, y: l.y, z: l.z, r: l.r, c: l.c.map(v => v * (l.kind === 'fire' ? 1.1 : 0.99)), dir: null, flick: l.flick || (l.kind === 'fire' ? 2 : 0), ph: hash(id + i) * 40 }));
+    map.lights.forEach((l, i) => L.push({ kind: l.kind, x: l.x, y: l.y, z: l.z, r: l.r, c: l.c.map(v => v * (l.kind === 'fire' ? 1.1 : 0.99)), dir: null, flick: l.flick || (l.kind === 'fire' ? 2 : 0), ph: hash(id + i) * 40, on: l.on })); hang(L, map);
     return { list: L, roofY };
   }
   let i = 0;
@@ -36,6 +36,29 @@ export function buildLights(map) {
     L.push({ kind: 'flood', x: px, y: fy, z: pz, wx: x, wz: z, nx: f.nx, nz: f.nz, r: 44, c: [1.0, 0.86, 0.58].map(v => v * 1.7 * dim), dir: [dx / n, dy / n, dz / n], cone: 0.66, flick: 0, ph: 0 });
   }
   return { list: L, roofY };
+}
+
+/** Nothing glows in mid air: every bulb hangs from the ceiling above it, sits on a bracket on the nearest wall, on a cable across the street, or stands on a pole. Sets l.m = { k: 'cord' | 'wall' | 'span' | 'pole', ... } and moves the light to it. */
+export function hang(list, map) {
+  const B = map.boxes.filter(b => !b.clip && b.vis !== false || b.roof);
+  for (const l of list) {
+    if (l.kind !== 'bulb' || l.on) continue;
+    const low = raycast(B, [l.x, l.y, l.z], [0, -1, 0], 1.75); if (low) { l.on = 'inside'; continue; }                         // as low as this it is the glow of a machine, a radio or a till
+    const up = raycast(B, [l.x, l.y + 0.05, l.z], [0, 1, 0], 6), wall = [];
+    for (const dy of [0, -0.45, -0.9]) { if (wall.length) break; for (const [x, z] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) { const h = raycast(B, [l.x, l.y + dy, l.z], [x, 0, z], 2.6); if (h && raycast(B, [l.x, l.y + dy + 0.2, l.z], [x, 0, z], h.t + 0.1)) wall.push([h.t, x, z, dy]); } }
+    wall.sort((a, b) => a[0] - b[0]);
+    if (up && up.t < 1.7) l.m = { k: 'cord', y: l.y + 0.05 + up.t };
+    else if (wall.length) { const [t, x, z, dy] = wall[0]; l.x += x * (t - 0.34); l.z += z * (t - 0.34); l.y += dy; l.m = { k: 'wall', x, z }; }
+    else if (up) l.m = { k: 'cord', y: l.y + 0.05 + up.t };
+    else if (l.y > 2.9 && span(B, l)) continue;
+    else { const d = raycast(B, [l.x, l.y, l.z], [0, -1, 0], 12); l.m = { k: 'pole', y: d ? l.y - d.t : 0 }; }
+  }
+}
+
+/** Over the middle of a street: on a cable from one wall to the other. */
+function span(B, l) {
+  let best = null; for (const up of [0.55, 0.2, -0.2]) for (const [x, z] of [[1, 0], [0, 1]]) { const p = [l.x, l.y + up, l.z], a = raycast(B, p, [x, 0, z], 9.5), b = raycast(B, p, [-x, 0, -z], 9.5); if (a && b && (!best || a.t + b.t < best.n - 0.5)) best = { n: a.t + b.t, up, a: [l.x + x * a.t, l.z + z * a.t], b: [l.x - x * b.t, l.z - z * b.t] }; }
+  if (!best) return false; if (best.up < 0.55) l.y += best.up - 0.55; l.m = { k: 'span', a: best.a, b: best.b, y: l.y + 0.55 }; return true;
 }
 
 function intensity(l, t) {
@@ -91,9 +114,15 @@ export function drawFixtures(R, built, cam, t) {
       R.rbox(hx + d[0] * 0.254, hy + d[1] * 0.254, hz + d[2] * 0.254, 0.56 * K, 0.36 * K, 0.04, yaw, pit, hot, 0.015, 0.95 * glow + 0.05);      // lens
       R.rbox(hx + d[0] * 0.232, hy + d[1] * 0.232, hz + d[2] * 0.232, 0.68 * K, 0.48 * K, 0.04, yaw, pit, [0.06, 0.06, 0.07], 0.012);          // bezel
     } else if (l.kind === 'bulb') {
-      R.sphere(l.x, l.y + 0.05, l.z, 0.09, 0.11, 0.09, c.map(v => 0.6 + v * 0.4), glow);
-      R.rbox(l.x, l.y + 0.2, l.z, 0.26, 0.06, 0.26, 0, 0, [0.1, 0.1, 0.11], 0.02);
-      R.tube(l.x, l.y + 0.22, l.z, l.x, l.y + 0.6, l.z, 0.01, 0.01, [0.05, 0.05, 0.05], 0);
+      if (l.on) continue;                                                                                                   // part of a street lamp or a vehicle
+      const m = l.m, dk = [0.1, 0.1, 0.11];
+      R.sphere(l.x, l.y + 0.05, l.z, 0.09, 0.11, 0.09, c.map(v => 0.6 + v * 0.4), glow); R.rbox(l.x, l.y + 0.2, l.z, 0.26, 0.06, 0.26, 0, 0, dk, 0.02);
+      if (m.k === 'cord') { R.tube(l.x, l.y + 0.22, l.z, l.x, m.y, l.z, 0.01, 0.01, [0.05, 0.05, 0.05], 0); R.rbox(l.x, m.y - 0.02, l.z, 0.12, 0.04, 0.12, 0, 0, dk, 0.01); }
+      else if (m.k === 'span') { for (const [x, z] of [m.a, m.b]) { R.tube(l.x, m.y - 0.2, l.z, x, m.y, z, 0.009, 0.009, [0.04, 0.04, 0.04], 0); R.rbox(x, m.y, z, 0.08, 0.08, 0.08, 0, 0, dk, 0.01); } R.tube(l.x, m.y - 0.19, l.z, l.x, l.y + 0.2, l.z, 0.014, 0.014, dk, 0.4); }
+      else if (m.k === 'wall') {                                                                                             // plate, arm, and the shade on the end of it
+        const wx = l.x + m.x * 0.34, wz = l.z + m.z * 0.34; R.rbox(wx - m.x * 0.02, l.y + 0.27, wz - m.z * 0.02, m.x ? 0.04 : 0.13, 0.2, m.z ? 0.04 : 0.13, 0, 0, dk, 0.01, 0, 1, 0.4);
+        R.tube(wx, l.y + 0.33, wz, l.x, l.y + 0.33, l.z, 0.016, 0.016, dk, 0.4); R.tube(l.x, l.y + 0.34, l.z, l.x, l.y + 0.2, l.z, 0.016, 0.022, dk, 0.4);
+      } else { R.tube(l.x, m.y, l.z, l.x, l.y + 0.2, l.z, 0.035, 0.028, dk, 0.4); R.rbox(l.x, m.y + 0.03, l.z, 0.5, 0.06, 0.5, 0, 0, dk, 0.02, 0, 1, 0.3); }
     } else if (l.kind === 'fire') {
       R.flame(l.x, l.y - 0.62, l.z, 0.95, 1.35, l.ph % 1, 1); R.flame(l.x + 0.09, l.y - 0.6, l.z + 0.09, 0.7, 0.95, l.ph % 1 + 0.37, 0.9);
       R.rbox(l.x, l.y - 0.5, l.z, 0.4, 0.03, 0.4, 0.6, 0, [1, 0.35, 0.06], 0.01, 0.9);                                                          // embers under the rim

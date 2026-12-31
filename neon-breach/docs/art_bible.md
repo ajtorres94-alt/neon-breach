@@ -18,6 +18,7 @@ Variants in the horde carry one loud, worn accent so they can be picked out of a
 
 ## Light
 - One dim, high key light per chapter plus practical lamps. Every bright pool needs a visible source.
+- Nothing glows in mid air. `client/lights.js` hangs every bulb from a ceiling, a wall bracket, a cable across the street or a pole; a light that belongs to a model is marked `on: 'inside'`. `test/lights.js` checks it.
 - Chapter `light`: Blackout 0.6, Underpass 0.5, Harbor 0.5: light comes from lamps, fires and flashlights, not from the sky. Fog ends at 46, 40 and 50 m.
 - Shadows are dark but not black: the film pass stops blacks short of zero. If a corner can't be read at brightness 1, add a lamp rather than raising `light`.
 - Everything that moves throws a real shadow (`renderDyn`), away from the nearest lamp, or the moon where there is none.
@@ -48,9 +49,17 @@ Set in `SURFACES` in `client/impacts.js`. Holes only go on real walls, floors an
 
 ## Models
 - Metres, y up. Pivot on the ground in the middle, except guns (trigger hand).
-- Close-up budgets: common infected 10-12k, specials 14-17k, survivors 19-23k, held guns about 24k, vehicles up to 26k, clutter under 3k. Characters and guns need three levels of detail.
+- Close-up budgets: common infected 10-12k, specials 14-17k, survivors 19-27k, held guns about 24k, vehicles up to 26k, clutter under 3k. Characters and guns need three levels of detail.
 - Edges are bevelled and worn, never razor sharp. Dirt collects low and in creases, wear shows on corners and handles.
 - What exists and what is still wanted: `asset_checklist.md`.
+
+## Buildings
+- A wall is never just a wall with a balcony on it. `balcony()` in `shared/town.js` puts a whole house there: it stands out of the fence, has four faces and a roof.
+- A row of houses that stops in the open gets a corner house (`corners()`), wherever 2.4 m stay free round it.
+- Nothing crosses a window (`test/windows.js`).
+
+## Survivors
+Ordinary people in what they wore that day, each known from behind by one thing: briefcase, satchel, SECURITY, RESCUE, axe, bedroll. No military kit. The cyan armband is the only team colour on them.
 
 ## Guns
 Each keeps the finish of the thing it is modelled on (`PAL` in `art/guns.py`): black service pistol, stainless magnum, nickel hand cannon, wood and orange rifle, sand-coloured carbine, green bullpup and long rifle, walnut pump, grey combat shotgun, red shells on the autoloader. Wrists bend from the hand into the forearm (`bendWrist`), never at an angle.

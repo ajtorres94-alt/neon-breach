@@ -883,7 +883,7 @@ function drawViewmodel(t, cam) {
     R.rbox(kx + 0.03, ky - 0.01, kz + 0.19, 0.045, 0.05, 0.13, yw, -0.2, [0.1, 0.1, 0.12], 0.02, 0, 1, 0.5);
   }
   // sculpted gloved hands (client/hands.js) + sleeves
-  const glove = [0.2, 0.18, 0.15], gloveDk = glove.map(c => c * 0.55);
+  const glove = op.glove || [0.2, 0.18, 0.15], gloveDk = glove.map(c => c * 0.55);
   const d1 = rl ? rl.h1 : [0, 0, 0], d2 = rl ? rl.h2 : [0, 0, 0];
   const { w1, w2, a1, a2 } = drawGunHands(R, gun, { M: gm, P, skin, glove, d1, d2, cock: gun.melee ? cock(tilt) : 0 });
   const sleeve = (w, u, dx) => {                                    // a creased sleeve from just behind the wrist towards the elbow; it leaves the wrist the way the forearm does
@@ -983,7 +983,7 @@ function drawWorldObjects(t, cam) {
     drawGun(R, g, { origin: og, yaw: gy, pitch: window.__showPitch || 0, accent: [0.8, 0.5, 0.2], gold: !!g.gold, smooth: !!window.__showHands });
     if (window.__showHands) {                                       // test hook: the sculpted hands on the showcase gun
       const Ph = (lx, ly, lz) => [og[0] + lx * Mh[0] + ly * Mh[3] + lz * Mh[6], og[1] + lx * Mh[1] + ly * Mh[4] + lz * Mh[7], og[2] + lx * Mh[2] + ly * Mh[5] + lz * Mh[8]];
-      drawGunHands(R, g, { M: Mh, P: Ph, skin: OPERATORS[settings.op % OPERATORS.length].skin, glove: [0.2, 0.18, 0.15] });
+      drawGunHands(R, g, { M: Mh, P: Ph, skin: OPERATORS[settings.op % OPERATORS.length].skin, glove: OPERATORS[settings.op % OPERATORS.length].glove });
     }
   }
   if (S.lights) drawFixtures(R, S.lights, cam, t);

@@ -72,13 +72,13 @@ export function bindLabel(code) {
 }
 
 // ------------------------------------------------------------------ operators (cosmetic skins)
-export const OPERATORS = [
-  { name: 'Viper', camo: 'camoUrban', hair: [0.1, 0.07, 0.05],   suit: [0.16, 0.18, 0.22], trim: [0.85, 0.2, 0.25], skin: [0.8, 0.62, 0.5],  visor: [1, 0.3, 0.3],    hat: 'balaclava', hatCol: [0.07, 0.07, 0.08] },   // black-ops assaulter
-  { name: 'Halo',  camo: 'camoDesert', hair: [0.08, 0.06, 0.05], suit: [0.62, 0.55, 0.42], trim: [0.2, 0.55, 0.95], skin: [0.58, 0.42, 0.32], visor: [0.4, 0.9, 1],    hat: 'helmet',    hatCol: [0.5, 0.43, 0.32] },    // desert operator, ACH + NVG mount
-  { name: 'Moss',  camo: 'camoWood',   hair: [0.06, 0.05, 0.04], suit: [0.20, 0.30, 0.20], trim: [0.7, 0.8, 0.3],  skin: [0.45, 0.32, 0.24], visor: [0.8, 1, 0.4],    hat: 'boonie',    hatCol: [0.28, 0.33, 0.2] },    // jungle recon, boonie hat
-  { name: 'Saffron', camo: 'camoDesert', hair: [0.3, 0.2, 0.1],  suit: [0.55, 0.45, 0.28], trim: [0.95, 0.65, 0.2], skin: [0.84, 0.66, 0.52], visor: [1, 0.85, 0.3],   hat: 'cap',       hatCol: [0.36, 0.31, 0.22] },   // contractor, ball cap + shades
-  { name: 'Orchid', camo: 'camoMulti', hair: [0.22, 0.12, 0.07], suit: [0.22, 0.24, 0.2],  trim: [0.95, 0.7, 0.95], skin: [0.76, 0.58, 0.46], visor: [0.9, 0.5, 1],    hat: 'beanie',    hatCol: [0.1, 0.12, 0.14] },    // cold-weather commando, watch cap
-  { name: 'Slate', camo: 'fabric',     hair: [0.05, 0.05, 0.05], suit: [0.09, 0.1, 0.14],  trim: [0.95, 0.95, 0.98], skin: [0.4, 0.29, 0.22],  visor: [0.7, 0.8, 1],    hat: 'agent',     hatCol: [0.1, 0.1, 0.12] },     // field agent: black suit, tie, shades, earpiece
+export const OPERATORS = [                                    // ordinary people. The models are op_<name> (art/specs.py, art/outfits.py); suit is the sleeve you see on your own arms, hat and hatCol are for the plain stand-in figure
+  { name: 'Lawyer',     camo: 'fabric', hair: [0.05, 0.04, 0.035], suit: [0.10, 0.107, 0.14], trim: [0.75, 0.68, 0.45], skin: [0.44, 0.30, 0.22], glove: [0.06, 0.05, 0.05],    visor: [1, 1, 1], hat: 'agent',   hatCol: [0.1, 0.1, 0.12] },     // pinstripe suit, briefcase on her back
+  { name: 'Teacher',    camo: 'fabric', hair: [0.30, 0.12, 0.055], suit: [0.46, 0.28, 0.06],  trim: [0.90, 0.62, 0.16], skin: [0.80, 0.61, 0.50], glove: [0.19, 0.10, 0.055],   visor: [1, 1, 1], hat: 'agent',   hatCol: [0.3, 0.2, 0.1] },      // mustard cardigan, glasses, a satchel of books
+  { name: 'Bouncer',    camo: 'fabric', hair: [0.04, 0.035, 0.03], suit: [0.36, 0.24, 0.175], trim: [0.72, 0.72, 0.78], skin: [0.36, 0.24, 0.175], glove: [0.045, 0.045, 0.05], visor: [1, 1, 1], hat: 'agent',   hatCol: [0.05, 0.05, 0.05] },   // black T-shirt, bare arms, an earpiece
+  { name: 'Fireman',    camo: 'fabric', hair: [0.17, 0.09, 0.045], suit: [0.39, 0.29, 0.155], trim: [0.85, 0.85, 0.20], skin: [0.74, 0.54, 0.43], glove: [0.20, 0.15, 0.08],    visor: [1, 1, 1], hat: 'hardhat', hatCol: [0.6, 0.43, 0.05] },    // turnout coat, helmet
+  { name: 'Lumberjack', camo: 'fabric', hair: [0.27, 0.115, 0.045], suit: [0.30, 0.035, 0.03], trim: [0.90, 0.25, 0.18], skin: [0.76, 0.55, 0.44], glove: [0.30, 0.18, 0.08],   visor: [1, 1, 1], hat: 'beanie',  hatCol: [0.085, 0.10, 0.075] }, // checked shirt, braces, an axe on his back
+  { name: 'Drifter',    camo: 'fabric', hair: [0.40, 0.38, 0.35],  suit: [0.16, 0.13, 0.095], trim: [0.55, 0.62, 0.42], skin: [0.66, 0.47, 0.375], glove: [0.20, 0.20, 0.21],   visor: [1, 1, 1], hat: 'beanie',  hatCol: [0.20, 0.075, 0.055] }, // old overcoat, everything he owns in a pack
 ];
 
 // ------------------------------------------------------------------ team palettes (CSS colour + RGB 0..1)
