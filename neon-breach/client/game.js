@@ -24,6 +24,7 @@ import * as audio from './audio.js';
 import { boardHTML, esc } from './board.js';
 import * as OB from './outbreak.js';
 import { scopeLine, muzzleAdd } from './kits.js';
+import { flashStar } from './flash.js';
 import { scopeHeights, loadKits, gunReady, meleeReady } from './gunmodels.js';
 import { INF, ST } from '/shared/outbreak.js';
 
@@ -319,7 +320,7 @@ function onEvent(ev) {
         if (shooter && !shooter.al) break;
         S.spotted.set(ev.id, t + 2);
       }
-      if (S.mz && !(mine && OB.active() && wdef(ev.w) && wdef(ev.w).noFlash)) S.mz.push({ x: muzzle[0], y: muzzle[1], z: muzzle[2], t });
+      if (S.mz && !(mine && OB.active())) S.mz.push({ x: muzzle[0], y: muzzle[1], z: muzzle[2], t });
       if (OB.active()) { let n = 0; for (const end of ev.ends) if (end[3] === 1) { spark(end, 3, [0.32, 0.02, 0.02], 2.5); if (n++ < 3) IMPACT.flesh(end, t); } }
       if (mine && !settings.access.reduceShake) S.fovKick = Math.min(1, (S.fovKick || 0) + 0.25 + (WEAPONS[ev.w] ? WEAPONS[ev.w].recoil * 7 : 0));
       if (mine && settings.gfx.particles) { const f = dirFromAngles(S.yaw, S.pitch), r = [Math.cos(S.yaw), 0, -Math.sin(S.yaw)], k = lerp(0.2, 0.05, S.adsT); IMPACT.muzzle(muzzle, [o[0] + f[0] * 0.42 + r[0] * k, o[1] + f[1] * 0.42 - lerp(0.12, 0.05, S.adsT), o[2] + f[2] * 0.42 + r[2] * k], f, r, t, ev.w !== 'launcher' && ev.w !== 'revolver'); }
@@ -900,9 +901,7 @@ function drawViewmodel(t, cam) {
   else { arm(w1, 0.1, 0.5); arm(w2, w2[0] < w1[0] - 0.06 ? -0.2 : 0.12, 0.45); }
   if (t < S.flash && !gun.melee) {
     R.transparent(true);
-    const f = P(0, 0.02, gun.muzzle - 0.04 - mzAdd), r = 0.04 + Math.random() * 0.025;
-    R.sphere(f[0], f[1], f[2], r, r, r * 2.4, [1, 0.85, 0.4], 1, 0.9);
-    R.sphere(f[0], f[1], f[2], r * 0.5, r * 0.5, r * 3.4, [1, 1, 0.8], 1, 0.9);
+    flashStar(R, P, 0.02, gun.muzzle - 0.01 - mzAdd, 1);
     R.transparent(false);
   }
   R.endViewmodel();
@@ -1097,7 +1096,11 @@ function drawTransparent(t, cam) {
     if (age > tr.life) { S.tracers.splice(i, 1); continue; }
     const dx = tr.b[0] - tr.a[0], dy = tr.b[1] - tr.a[1], dz = tr.b[2] - tr.a[2], len = Math.hypot(dx, dy, dz);
     const yaw = Math.atan2(-dx, -dz), pitch = Math.asin(dy / len);
-    R.tube(tr.a[0], tr.a[1], tr.a[2], tr.b[0], tr.b[1], tr.b[2], tr.w / 2, tr.w / 2, tr.col, 0, 1, (1 - age / tr.life) * 0.85);
+    // a short streak racing along the bullet's path, and thinner the closer that path comes to your eyes: a friend firing past your ear is a flick of light, not a white beam across the screen
+    const ux = dx / len, uy = dy / len, uz = dz / len, k = age / tr.life, head = Math.min(len, 1.5 + k * 1.25 * len), tail = Math.max(0, Math.min(head - 0.4, k * 1.25 * len - Math.min(9, len * 0.45)));
+    if (tail >= len) continue;
+    const q = clamp((cam.x - tr.a[0]) * ux + (cam.y - tr.a[1]) * uy + (cam.z - tr.a[2]) * uz, tail, head), near = Math.hypot(tr.a[0] + ux * q - cam.x, tr.a[1] + uy * q - cam.y, tr.a[2] + uz * q - cam.z), w = tr.w / 2 * clamp(near / 4, 0.12, 1);
+    R.tube(tr.a[0] + ux * tail, tr.a[1] + uy * tail, tr.a[2] + uz * tail, tr.a[0] + ux * head, tr.a[1] + uy * head, tr.a[2] + uz * head, w * 0.35, w, tr.col, 0, 1, (1 - k * k) * 0.8);
   }
   // explosions
   for (let i = S.booms.length - 1; i >= 0; i--) {
@@ -1111,12 +1114,15 @@ function drawTransparent(t, cam) {
   S.wetK = lerp(S.wetK ?? 1, OB.active() && OB.indoors() ? 0.25 : 1, 0.06); R.wetK = S.wetK;      // hardly any puddles under a roof
   if (settings.gfx.particles && settings.gfx.mist && settings.gfx.quality !== 'low') drawAir(R, { t, cam, lights: S.lights && S.lights.list, burning: !!(game.map.theme && game.map.theme.city), roofed: OB.active() && OB.indoors() });
   // sparks
-  const dts = 1 / 60;
+  const dts = Math.min(0.05, Math.max(0.001, t - (S.sparkT ?? t))); S.sparkT = t;      // real time, so they fall at the same speed at any frame rate
   for (let i = S.sparks.length - 1; i >= 0; i--) {
     const s = S.sparks[i], age = t - s.t;
     if (age > s.life) { S.sparks.splice(i, 1); continue; }
     s.vy -= 14 * dts; s.x += s.vx * dts; s.y += s.vy * dts; s.z += s.vz * dts;
-    R.sphere(s.x, s.y, s.z, 0.035, 0.035, 0.035, s.col, 1, 1 - age / s.life);
+    // drops and embers are drawn as short streaks along their flight, and not at all right against your eyes
+    const near = Math.hypot(s.x - cam.x, s.y - cam.y, s.z - cam.z); if (near < 0.7) continue;
+    const wet = s.col[0] > 0.25 && s.col[1] < 0.2 && s.col[2] < 0.25, r = (s.r ||= 0.005 + Math.random() * 0.011) * clamp(near / 2.5, 0.4, 1.3), l = wet ? 0.022 : 0.03;
+    R.tube(s.x - s.vx * l, s.y - s.vy * l, s.z - s.vz * l, s.x, s.y, s.z, r * 0.3, r, wet ? [0.2, 0.008, 0.01] : s.col, wet ? 0 : 1, 1, 1 - age / s.life);
   }
   // rain
   if (S.weather === 'rain' && S.rain) {
@@ -1149,8 +1155,8 @@ function render(t, dt) {
   R.begin(cam, { brightness: settings.gfx.brightness, weather: S.weather, fogScale: settings.gfx.fogScale, time: t, shadowQuality: settings.gfx.quality === 'low' ? 0 : 1, mist: settings.gfx.mist && settings.gfx.quality !== 'low' && OB.active() ? (game.map.theme.mist ?? 0.75) : 0, fx: postFx(), keyLights: game.view === 'match' && S.lights ? S.lights.list : null });
   if (game.view === 'match' && S.lights) {
     const ex = [];
-    if (t < S.flash) { const f = dirFromAngles(S.yaw, S.pitch); ex.push({ x: cam.x + f[0] * 0.9, y: cam.y + f[1] * 0.9 - 0.1, z: cam.z + f[2] * 0.9, r: 9, c: [1.5, 1.1, 0.6] }); }
-    for (let i = S.mz.length - 1; i >= 0; i--) { const m = S.mz[i], a = 1 - (t - m.t) / 0.07; if (a <= 0) { S.mz.splice(i, 1); continue; } if (ex.length < 3) ex.push({ x: m.x, y: m.y, z: m.z, r: 8, c: [1.3 * a, 0.95 * a, 0.5 * a] }); }
+    if (t < S.flash) { const f = dirFromAngles(S.yaw, S.pitch); ex.push({ x: cam.x + f[0] * 0.9, y: cam.y + f[1] * 0.9 - 0.1, z: cam.z + f[2] * 0.9, r: 8, c: OB.active() ? [0.62, 0.43, 0.2] : [1.5, 1.1, 0.6] }); }
+    for (let i = S.mz.length - 1; i >= 0; i--) { const m = S.mz[i], a = 1 - (t - m.t) / 0.07; if (a <= 0) { S.mz.splice(i, 1); continue; } if (ex.length < 3) ex.push({ x: m.x, y: m.y, z: m.z, r: 8, c: OB.active() ? [0.8 * a, 0.56 * a, 0.27 * a] : [1.3 * a, 0.95 * a, 0.5 * a] }); }
     for (const b of S.booms) { const k = (t - b.t) / b.life; if (k < 1 && ex.length < 5) ex.push({ x: b.x, y: b.y + 0.5, z: b.z, r: 16 * (b.sc || 1), c: [2.2 * (1 - k), 1.2 * (1 - k), 0.4 * (1 - k)] }); }
     if (OB.active()) for (const l of OB.extraLights(cam, t)) if (ex.length < 7) ex.push(l);
     updateLights(R, S.lights, cam, t, ex);

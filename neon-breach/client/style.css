@@ -247,27 +247,27 @@ body[data-view='match']::after { content: ''; position: fixed; inset: 0; pointer
 /* ======================================================================== Outbreak */
 .ob-sub { font-size: 0.55em; letter-spacing: 0.32em; color: #e8b46a; vertical-align: middle; margin-left: 6px; }
 body.outbreak #h-top, body.outbreak #h-objective, body.outbreak #h-mines, body.outbreak #h-dead, body.outbreak #h-prot, body.outbreak #h-vitals .bar.armor, body.outbreak #h-ks { display: none !important; }
-body.outbreak #h-vitals { bottom: 18px; }
+body.outbreak #h-vitals { left: 14px; bottom: 12px; width: 182px; gap: 4px; } body.outbreak #h-vitals .bar { grid-template-columns: 42px 1fr 27px; gap: 6px; } body.outbreak #h-vitals .bar label { font-size: 8px; } body.outbreak #h-vitals .track { height: 7px; } body.outbreak #h-vitals .bar b { font-size: 14px; } body.outbreak #h-ping { font-size: 8px; margin-top: 0; }
 #ob-hud.hidden { display: none; }
-#ob-team { position: absolute; left: 18px; bottom: 122px; display: flex; flex-direction: column; gap: 6px; width: 230px; }
-#ob-team .mate { background: rgba(10, 9, 8, 0.6); border: 1px solid rgba(232, 200, 150, 0.16); border-radius: 8px; padding: 5px 8px 6px; }
+#ob-team { position: absolute; left: 14px; bottom: 74px; display: flex; flex-direction: column; gap: 3px; width: 164px; }
+#ob-team .mate { background: rgba(10, 9, 8, 0.6); border: 1px solid rgba(232, 200, 150, 0.16); border-radius: 6px; padding: 3px 6px 4px; }
 #ob-team .mate.me { border-color: rgba(127, 224, 255, 0.45); }
 #ob-team .mate.dead { opacity: 0.45; }
-#ob-team .nm { font-size: 11px; font-weight: 700; letter-spacing: 0.08em; color: #eee; display: flex; align-items: center; gap: 6px; }
+#ob-team .nm { font-size: 10px; line-height: 12px; font-weight: 700; letter-spacing: 0.04em; color: #eee; display: flex; align-items: center; gap: 4px; white-space: nowrap; } #ob-team .nm > :last-child { font-variant-numeric: tabular-nums; }
 #ob-team .nm em { font-style: normal; color: #998; font-size: 9px; }
-#ob-team .nm .far { margin-left: auto; color: #ffcf8a; letter-spacing: 0.04em; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 120px; }
+#ob-team .nm .far { margin-left: auto; color: #ffcf8a; letter-spacing: 0.04em; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 74px; font-size: 8px; font-style: normal; }
 #ob-team .bd { margin-left: auto; font-size: 9px; letter-spacing: 0.14em; color: #ff6a5a; }
-#ob-team .bar { position: relative; height: 6px; background: rgba(255, 255, 255, 0.1); border-radius: 3px; margin-top: 4px; overflow: hidden; }
+#ob-team .bar { position: relative; height: 4px; background: rgba(255, 255, 255, 0.1); border-radius: 2px; margin-top: 3px; overflow: hidden; }
 #ob-team .bar i { position: absolute; left: 0; top: 0; bottom: 0; border-radius: 3px; }
 #ob-team .bar s { position: absolute; top: 0; bottom: 0; background: rgba(230, 230, 230, 0.55); text-decoration: none; }
-#ob-team .its { display: flex; gap: 4px; align-items: center; margin-top: 3px; min-height: 10px; font-size: 10px; color: #bbb; }
-#ob-team .its span { margin-left: auto; font-variant-numeric: tabular-nums; }
+#ob-team .its { display: inline-flex; gap: 2px; align-items: center; margin-left: auto; color: #ccc; } #ob-team .its .it { width: 7px; height: 7px; border-radius: 1.5px; } #ob-team .far + .its, #ob-team .bd + .its { margin-left: 0; }
+#ob-team .its span { margin-left: 3px; min-width: 18px; text-align: right; font-variant-numeric: tabular-nums; }
 .it { width: 10px; height: 10px; border-radius: 2px; display: inline-block; }
 .it.kit { background: #d23a3a; box-shadow: inset 0 0 0 2px #d23a3a, inset 0 0 0 3px #fff; }
 .it.pil { background: #f0c040; border-radius: 5px; }
 .it.thr { background: #ff8a3d; border-radius: 50%; }
-#ob-items { display: flex; flex-wrap: wrap; gap: 6px; min-height: 26px; }
-#ob-items span { font-size: 10px; letter-spacing: 0.12em; color: rgba(255, 255, 255, 0.3); background: rgba(10, 9, 8, 0.5); border-radius: 6px; padding: 4px 7px; border: 1px solid rgba(255, 255, 255, 0.06); }
+#ob-items { display: flex; flex-wrap: wrap; gap: 4px; min-height: 19px; }
+#ob-items span { font-size: 8px; line-height: 11px; letter-spacing: 0.08em; color: rgba(255, 255, 255, 0.3); background: rgba(10, 9, 8, 0.5); border-radius: 4px; padding: 3px 5px; border: 1px solid rgba(255, 255, 255, 0.06); }
 #ob-items span.on { color: #f3e8d0; border-color: rgba(232, 200, 150, 0.35); }
 #ob-items kbd { font: inherit; font-weight: 800; color: #ffb347; margin-right: 5px; }
 #ob-state { position: absolute; top: 33%; left: 0; right: 0; text-align: center; font-size: 26px; font-weight: 900; letter-spacing: 0.2em; color: #ff6a5a; text-shadow: 0 2px 8px #000; pointer-events: none; }
@@ -298,7 +298,7 @@ body.outbreak #h-banner { color: #f0e0c0; text-shadow: 0 2px 10px #000; }
 .gunsmith .gguns em { font-size: 11px; opacity: .9; } .gunsmith .gslots em { color: #7fe08a; font-style: normal; } .gunsmith .gpart.stock { border-color: rgba(127,224,138,.55); } .gunsmith .gpart.stock em { font-style: normal; font-weight: 400; font-size: 12px; color: #7fe08a; }
 .gunsmith .gbar { width: 38%; opacity: 1 !important; text-decoration: none !important; } .gunsmith .gbar i { display: block; height: 6px; border-radius: 3px; background: #ffb35c; } .gunsmith .gdesc { margin: 10px 0; font-size: 14px; }
 .gunsmith .btn:disabled { color: inherit; opacity: .6; background: rgba(255,255,255,.08); }
-#ob-items svg { vertical-align: -4px; } #ob-items span { display: inline-flex; align-items: center; }
+#ob-items svg { width: 11px; height: 11px; } #ob-items span { display: inline-flex; align-items: center; }
 .gunsmith .gslots .dot { display: inline-block; width: 8px; height: 8px; border-radius: 50%; margin-right: 7px; }
 
 /* the scoreboard in campaign and Versus (Tab) */

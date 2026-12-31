@@ -127,4 +127,5 @@ Metres everywhere, y up, characters and vehicles face +z, gun muzzles point to -
 | ext | 0.2 x 0.7 x 0.2 | back, on the wall | 1.1k | Done |
 | table | 3.2 x 0.9 x 0.9 | ground, centre | 0.7k | Done |
 | goods | 3.0 x 0.2 x 0.7 | ground, centre | 1.1k | Done |
+| sandbag_a to sandbag_c | 1 x 1 x 1, scaled to each bag | centre | 0.3k | Done |
 | horse_a to horse_e | 0.4 x 3.0 x 1.6 | under the platform, at the pole | 11.8k | Done |

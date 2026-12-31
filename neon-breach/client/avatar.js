@@ -1,5 +1,6 @@
 // Realistic soldier avatar: lofted torso/head/limb meshes, 2-bone IK for legs and arms, camo uniform, plate carrier,
 // helmet / headgear, gloves, boots, face details. Drawn at human proportions (~1.78 m). Hitboxes live in shared/ and are unchanged.
+import { flashStar } from './flash.js';
 import { bodyPose, swingU, cock } from './melee.js';
 import * as G from './geom.js';
 import { drawGun } from './guns.js';
@@ -268,7 +269,7 @@ function drawSoldierRaw(R, pl, t, o) {
 
     }
   }
-  if (o.flash) { const f = A(ox, oy + 0.03, oz + gun.muzzle - 0.05); R.sphere(f[0], f[1], f[2], 0.07, 0.07, 0.16, [1, 0.85, 0.4], 1, 1); }
+  if (o.flash) flashStar(R, (x, y, z) => A(ox + x, y, z), oy + 0.03, oz + gun.muzzle - 0.02, 1.5);
   if (t - (pl.meleeAt || -9) < 0.3) { const k = (t - pl.meleeAt) / 0.3, a0 = A(0.45 - k * 0.6, oy, -0.4 - Math.sin(k * Math.PI) * 0.2), a1 = A(0.45 - k * 0.6, oy, -0.72 - Math.sin(k * Math.PI) * 0.2); R.tube(a0[0], a0[1], a0[2], a1[0], a1[1], a1[2], 0.022, 0.006, [0.88, 0.92, 0.96], 1.1, 0.3); }
 }
 

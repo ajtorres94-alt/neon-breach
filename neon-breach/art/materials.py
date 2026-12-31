@@ -93,6 +93,13 @@ def red(): metalish('red', 2.4, (.32, .065, .05), .22, False, 108)
 def wall():
     T = 2.4; g, mid, big = spec(121, 120, 800, .5), spec(122, 10, 90), spec(123, 1, 7); peel = sst(1.0, 1.12, big * .7 + .5 * spec(124, 6, 60)); rim = np.clip(blur(peel, 5) - peel, 0, 1) * 2; c = flat((.44, .43, .385)) * (1 + .03 * g + .05 * mid + .05 * big)[..., None]; run = sst(.4, 2., spec(125, 3, 60, .8, 1, .12)); c *= (1 - .3 * run)[..., None]
     c = mix(c, (.30, .285, .26), peel); c = mix(c, (.56, .55, .5), .5 * rim); cr = cracks(126, 6, width=1.8, segs=30); c = mix(c, (.09, .085, .08), .8 * cr); save('wall', c, .0005 * mid + .0002 * g - .0025 * peel + peel * .0006 * spec(127, 40, 260) - .002 * cr, .1 + .15 * run, T, 1024)
-ALL = dict(brick=brick, asphalt=asphalt, concrete=concrete, floor=floor, stone=stone, wood=wood, crate=crate, metal=metal, rust=rust, olive=olive, blue=blue, red=red, wall=wall)
+def sand():
+    """Burlap: coarse jute threads over and under each other, slubs, stains, damp. 1.2 m."""
+    T = 1.2; n = 170; wx, wy = spec(141, 2, 14) * .0011, spec(142, 2, 14) * .0011; r = rnd(143); X, Y = (xx + wx) * n, (yy + wy) * n; ix, iy = np.floor(X).astype(int) % n, np.floor(Y).astype(int) % n; fx, fy = X - np.floor(X) - .5, Y - np.floor(Y) - .5
+    tx, ty = r.normal(size=n)[ix], r.normal(size=n)[iy]; wA, wB = .40 + .07 * tx + .05 * spec(144, 20, 160, .6, .15, 1), .40 + .07 * ty + .05 * spec(145, 20, 160, .6, 1, .15); warp, weft = np.sqrt(np.clip(1 - (fx / wA) ** 2, 0, 1)), np.sqrt(np.clip(1 - (fy / wB) ** 2, 0, 1)); over = (ix + iy) % 2 == 0
+    hA, hB = warp * (.72 + .28 * np.where(over, np.cos(fy * 3.1), -np.cos(fy * 3.1))), weft * (.72 + .28 * np.where(over, -np.cos(fx * 3.1), np.cos(fx * 3.1))); h = np.maximum(hA, hB); top = hA >= hB; tone = np.where(top, tx, ty); fib = spec(146, 200, 900, .2); big, mid = spec(147, 1, 5), spec(148, 6, 40)
+    c = flat((.40, .315, .195)) * (1 + .11 * tone + .10 * fib + .06 * mid)[..., None]; c = mix(c, (.50, .43, .30), .35 * sst(.4, 1.8, spec(149, 2, 9))); c = c * (.42 + .62 * np.clip(h, 0, 1))[..., None]; dirt = sst(.3, 1.7, big + .35 * mid); c = mix(c, (.115, .088, .058), .55 * dirt); mould = sst(1.3, 2.2, spec(150, 2, 12) + .3 * mid); c = mix(c, (.13, .145, .085), .45 * mould); hole = np.clip(1 - h * 3, 0, 1); c = mix(c, (.05, .038, .026), .8 * hole)
+    save('sand', c, h * .0014 + .0008 * mid, .05 + .10 * dirt, T, strength=.85)
+ALL = dict(sand=sand, brick=brick, asphalt=asphalt, concrete=concrete, floor=floor, stone=stone, wood=wood, crate=crate, metal=metal, rust=rust, olive=olive, blue=blue, red=red, wall=wall)
 if __name__ == '__main__':
     for n in (sys.argv[1:] or ALL): ALL[n]()

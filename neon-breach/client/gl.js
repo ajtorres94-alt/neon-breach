@@ -450,7 +450,7 @@ export function createRenderer(canvas, opts = {}) {
     }
   }
   // ---- photographic-detail materials (art/materials.py): 2048 px colour + relief, fetched when a map first uses them. Low quality keeps the small ones.
-  const HI = new Set(['brick', 'asphalt', 'concrete', 'floor', 'stone', 'wood', 'crate', 'metal', 'rust', 'olive', 'blue', 'red', 'wall']), hi = {}; let texQ = opts.quality || 'high';
+  const HI = new Set(['sand', 'brick', 'asphalt', 'concrete', 'floor', 'stone', 'wood', 'crate', 'metal', 'rust', 'olive', 'blue', 'red', 'wall']), hi = {}; let texQ = opts.quality || 'high';
   function wantHi(name) {
     if (!HI.has(name) || hi[name] || texQ === 'low') return; const h = hi[name] = {};
     const get = (ext) => new Promise((ok, no) => { const im = new Image(); im.onload = () => ok(im); im.onerror = () => no(new Error('missing ' + name + ext)); im.src = `/textures/${name}.${ext}.webp`; });

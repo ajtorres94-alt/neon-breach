@@ -177,15 +177,10 @@ GEN.asphalt = (u, v) => {
   return [c, c, c * 1.04, fine * 0.5 + agg * 0.3 - crack * 0.5];
 };
 
-GEN.sand = (u, v) => {                                                   // stacked sandbags
-  const rows = 4, row = Math.floor(v * rows), bv = fr(v * rows), bu = fr(u * 2 + (row % 2) * 0.5);
-  const id = hash2(Math.floor(u * 2 + (row % 2) * 0.5), row, 151);
-  const bump = Math.pow(Math.sin(bu * Math.PI), 0.55) * Math.pow(Math.sin(bv * Math.PI), 0.55);
-  const weave = (Math.sin(u * 620) * Math.sin(v * 620)) * 0.04;
-  const tone = 0.85 + id * 0.25;
-  let c = mul3([0.72, 0.63, 0.43], tone * (0.62 + 0.45 * bump) + weave);
-  if (bump < 0.12) c = mul3(c, 0.55);
-  return [c[0], c[1], c[2], bump];
+GEN.sand = (u, v) => {                                                   // burlap: the cloth of the sandbags
+  const n = 48, a = u * n, b = v * n, over = (Math.floor(a) + Math.floor(b)) % 2 === 0, x = Math.abs(fr(a) - 0.5) * 2, y = Math.abs(fr(b) - 0.5) * 2, h = over ? 1 - x * x : 1 - y * y;
+  const d = fbm(u, v, 3, 4, 151), id = hash2(Math.floor(a), 7, 152) * 0.5 + hash2(9, Math.floor(b), 153) * 0.5; const c = mul3(mix3([0.44, 0.35, 0.22], [0.22, 0.17, 0.11], smooth(0.45, 0.8, d)), (0.62 + 0.42 * h) * (0.86 + 0.28 * id));
+  return [c[0], c[1], c[2], h * 0.4];
 };
 
 GEN.brick = (u, v) => {

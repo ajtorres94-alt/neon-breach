@@ -68,6 +68,24 @@ def rubble():
         s = R.uniform(.03, .11) * (1.6 if k < 4 else 1); a, r = R.uniform(0, 6.28), abs(R.normal()) * .3; bm = bmesh.new(); bmesh.ops.create_cube(bm, size=1); bmesh.ops.subdivide_edges(bm, edges=bm.edges, cuts=2, use_grid_fill=True); red = R.random() < .45; o = obj('chunk', bm, TRIM, (.30, .135, .095) if red else (.33, .325, .31)); p = co(o) * (C(.215, .065, .1) if red else C(1, .7, .8) * s * 1.5); p += (np.stack([noise(p, 26, k + j * 40) for j in range(3)], 1) - .5) * (.018 if red else .5 * s)
         M = np.array(Matrix.Rotation(R.uniform(0, 6), 3, 'Y') @ Matrix.Rotation(R.normal() * .35, 3, 'X')); p = p @ M.T; p += C(r * math.cos(a), max(0, .11 - r * .22) * R.random() - p[:, 1].min(), r * math.sin(a)); setco(o, p); mod(o, 'BEVEL', width=.004, segments=1) if red else None
     bm = bmesh.new(); bmesh.ops.create_grid(bm, x_segments=16, y_segments=16, size=.62); bmesh.ops.transform(bm, matrix=Matrix.Rotation(-math.pi / 2, 4, 'X'), verts=bm.verts); o = obj('dust', bm, TRIM, (.25, .235, .215)); p = co(o); d = np.hypot(p[:, 0], p[:, 2]); p[:, 1] = np.maximum(.07 * (1 - d / .55), -.01) + .02 * noise(p, 14, 5) * (d < .5); setco(o, p); drop_ = d > .6 + .05 * noise(p, 7, 2); from infected import drop; drop(o, drop_); return 'dust'
+def sandbag(kind):
+    """A filled burlap bag lying down, 0.60 x 0.20 x 0.36: heavy, sagging, wrinkled towards its neck. a: sewn flat at one end, tied at the other. b: sewn at both ends. c: tied, and bent over the one below."""
+    nu, nv, s = 46, 56, 'abc'.index(kind); U, A = np.linspace(-1, 1, nu), np.arange(nv) / nv * math.tau; u, a = np.meshgrid(U, A, indexing='ij'); tied = s != 1
+    sewn = lambda t: (np.clip(1 - np.clip(t, 0, 1) ** 5, 0, 1) ** .5, 1 - .10 * np.clip(t, 0, 1) ** 6 + .05 * np.exp(-((np.clip(t, 0, 1) - 1) / .05) ** 2))       # thick in the middle, a flat seam with two corners at the end
+    hL, wL = sewn(-u); hR, wR = sewn(u)
+    if tied: k = sst(.55, .93, u); fl = sst(.93, 1.0, u); hR, wR = (1 - .80 * k) + .22 * fl, (1 - .84 * k) + .36 * fl
+    h, w = np.where(u < 0, hL, hR), np.where(u < 0, wL, wR); c, sn = np.cos(a), np.sin(a); q = (np.abs(c) ** 2.7 + np.abs(sn) ** 2.7) ** (-1 / 2.7)
+    P = np.stack([u * .30, sn * q * .100 * h, c * q * .180 * w], 2); F = P.reshape(-1, 3); lump = (fbm(F, 7, 3, 31 + s * 9) - .5) * .040 + (fbm(F, 16, 2, 37 + s) - .5) * .014; body = np.minimum(h, 1).reshape(-1)
+    near = np.exp(-np.clip(1 - u, 0, 2) / .34) * (1 - sst(.97, 1, u)) if tied else 0 * u; fold = near * .013 * (np.sin(a * 9 + 2 * np.sin(a * 2 + s)) + .5 * np.sin(a * 17 + 1)) + .0045 * np.sin(a * 5 + u * 7 + s) * (1 - np.abs(u) ** 4); crease = -.010 * np.exp(-((u - .12 + .10 * np.sin(a * 2 + s)) / .045) ** 2) * (sn > -.2)
+    d = lump * body + (fold + crease).reshape(-1); N = np.stack([0 * c, sn, c], 2).reshape(-1, 3); F = F + N * d[:, None]; y = F[:, 1]; F[:, 1] = np.where(y < -.070, -.070 + (y + .070) * .30, y) + .080; F[:, 1] -= .030 * np.clip(np.abs(F[:, 0]) / .30, 0, 1) ** 3
+    if s == 2: F[:, 1] -= .055 * np.clip((F[:, 0] - .02) / .28, 0, 1) ** 1.6; F[:, 0] -= .012 * np.clip((F[:, 0] - .02) / .28, 0, 1)
+    F[:, 1] = np.maximum(F[:, 1], .001 if s != 2 else -.05); bm = bmesh.new(); V = [bm.verts.new(p) for p in F]; i = lambda r, k: V[r * nv + k % nv]
+    [bm.faces.new((i(r, k), i(r, k + 1), i(r + 1, k + 1), i(r + 1, k))) for r in range(nu - 1) for k in range(nv)]; bm.faces.new([i(0, k) for k in range(nv)][::-1]); bm.faces.new([i(nu - 1, k) for k in range(nv)]); o = obj('bag', bm, TRIM, (1, .98, .95)); mod(o, 'TRIANGULATE'); q = co(o); f = np.array([p.vertices[:] for p in o.data.polygons]); (o.data.flip_normals() if np.einsum('ij,ij->i', q[f[:, 0]], np.cross(q[f[:, 1]], q[f[:, 2]])).sum() < 0 else None); mod(o, 'DECIMATE', ratio=320 / len(o.data.polygons))
+    if tied: x = .30 * .925; yk = .080 - .030 * .925 ** 3 - (.055 * ((x - .02) / .28) ** 1.6 if s == 2 else 0); [tubep('string', [(x + e * .006, yk + math.sin(t) * .026, math.cos(t) * .034) for t in np.linspace(0, math.tau, 9)], .0045, TRIM, (.62, .55, .42), 4) for e in (-1, 1)]
+    return 'vinyl'
+def sandbag_a(): return sandbag('a')
+def sandbag_b(): return sandbag('b')
+def sandbag_c(): return sandbag('c')
 def toolbox():
     red = (.42, .05, .035); rbox('case', (.46, .17, .2), (0, .095, 0), TRIM, red, .012, seg=2); rbox('lid', (.47, .06, .21), (0, .205, 0), TRIM, tuple(c * .9 for c in red), .02, seg=2); tubep('hdl', [(-.1, .235, 0), (-.09, .27, 0), (.09, .27, 0), (.1, .235, 0)], .011, TRIM, (.05, .05, .05), 8); [rbox('latch', (.035, .05, .012), (x, .175, .105), TRIM, (.5, .5, .5), .003) for x in (-.14, .14)]; return 'metal'
 
@@ -93,6 +111,6 @@ def finish(kind):
     return np.concatenate(out)
 if __name__ == '__main__':
     blob, idx, n = b'', {}, 0
-    for f in (barrel, lamp, trashbag, cone, tire, pallet, carton, bucket, rubble, toolbox):
+    for f in (barrel, lamp, trashbag, cone, tire, pallet, carton, bucket, rubble, toolbox, sandbag_a, sandbag_b, sandbag_c):
         clear(); car.parts.clear(); r = finish(f()); idx[f.__name__] = [n, len(r)]; n += len(r); blob += r.tobytes(); print(f.__name__, len(r) // 3, 'tris', r['p'].min(0).round(2), r['p'].max(0).round(2), flush=True)
     open(f'{OUT}/props.bin', 'wb').write(blob); json.dump(idx, open(f'{OUT}/props.json', 'w')); print(len(blob) // 1024, 'KB')

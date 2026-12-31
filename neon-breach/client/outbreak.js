@@ -708,7 +708,7 @@ export function updateHUD(t) {
     const far = !dead && !closet && map.starts.length > 1 && (o2.wy ?? -1) !== (o.wy ?? -1) ? `<em class="far">${o2.wy != null ? placeOf(o2.wy) : map.meetName}</em>` : '';                 // on another way in: where
     const badge = dead ? 'DEAD' : closet ? 'CLOSET' : down ? 'DOWN' : o2.st === ST.PINNED ? 'PINNED' : bw ? 'B&W' : '';
     const items = `${o2.it && o2.it.includes('k') ? '<i class="it kit"></i>' : ''}${o2.it && o2.it.includes('p') ? '<i class="it pil"></i>' : ''}${o2.it && /[pmb]$/.test(o2.it) ? '<i class="it thr"></i>' : ''}`;
-    return `<div class="mate ${dead ? 'dead' : ''}"><div class="nm">${esc(p.name)}${p.bot ? ' <em>BOT</em>' : ''}${badge ? ` <b class="bd">${badge}</b>` : ''}${far}</div><div class="bar"><i style="width:${dead ? 0 : clamp(hv, 0, 100)}%;background:${col}"></i>${!down && tmp ? `<s style="left:${clamp(hp, 0, 100)}%;width:${clamp(tmp, 0, 100 - hp)}%"></s>` : ''}</div><div class="its">${items}<span>${dead ? '' : Math.round(down ? o2.dh : hp + tmp)}</span></div></div>`;
+    return `<div class="mate ${dead ? 'dead' : ''}"><div class="nm">${esc(p.name)}${p.bot ? ' <em>BOT</em>' : ''}${badge ? ` <b class="bd">${badge}</b>` : ''}${far}<span class="its">${items}<span>${dead ? '' : Math.round(down ? o2.dh : hp + tmp)}</span></span></div><div class="bar"><i style="width:${dead ? 0 : clamp(hv, 0, 100)}%;background:${col}"></i>${!down && tmp ? `<s style="left:${clamp(hp, 0, 100)}%;width:${clamp(tmp, 0, 100 - hp)}%"></s>` : ''}</div></div>`;
   }).join('');
   setH('ob-team', s.team === 0 || vs ? rows : '');
   // my items
