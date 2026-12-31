@@ -57,6 +57,18 @@ export function drawKitPart(R, name, at, rot, { scale = 1, low = false } = {}) {
   GROUPS.forEach(([tex, cls, spec, emit], gi) => { const mesh = R.loftMesh(`kit:${name}:${gi}${low ? 'l' : ''}`, () => unpack(kitBuf, kitIndex.nv, low ? p.l : p.p, c => cls.includes(c), c => c)); if (mesh && mesh.count) { R.texture(tex, 1); R.drawBaked(mesh, at[0], at[1], at[2], rot, spec, emit, scale); } });
   R.texture('plain'); return true;
 }
+// ---- melee weapons: one file with all five
+let blunt = null, bluntBuf = null, bluntAsked = false;
+export function loadMelee() {
+  if (bluntAsked) return; bluntAsked = true;
+  Promise.all([get('/models/guns/melee.json'), get('/models/guns/melee.bin', true)]).then(([j, b]) => { if (b.byteLength !== j.nv * 20 + Object.values(j.parts).reduce((a, p) => a + (p.p[3] + p.l[3]) * 2, 0)) throw new Error('file and index are out of step'); blunt = j; bluntBuf = b; }).catch(e => console.warn('melee: ' + e.message));
+}
+export const meleeReady = () => { loadMelee(); return !!blunt; };
+export function drawMeleeModel(R, id, at, rot, { scale = 1, low = false } = {}) {
+  if (!meleeReady()) return false; const p = blunt.parts[id]; if (!p) return false;
+  GROUPS.forEach(([tex, cls, spec, emit], gi) => { const mesh = R.loftMesh(`melee:${id}:${gi}${low ? 'l' : ''}`, () => unpack(bluntBuf, blunt.nv, low ? p.l : p.p, c => cls.includes(c), c => c)); if (mesh && mesh.count) { R.texture(tex, 1); R.drawBaked(mesh, at[0], at[1], at[2], rot, spec, emit, scale); } });
+  R.texture('plain'); return true;
+}
 export const gunReady = (id) => { const f = files.get(id); if (!f && index && !files.has(id)) loadGun(id); return !!f; };
 
 // ---- guns. Class: 0 blued steel, 1 polymer, 2 wood, 3 olive polymer, 4 bare steel, 5 brass, 6 lens, 7 lit dot, 8 accent

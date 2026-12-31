@@ -19,7 +19,7 @@ const O = {
 };
 /** The safe room at the end of a street, from v = 47.5. */
 export function haven(L, l, door, guns = 'smg') {
-  L.across(l, 47.5, 3.2, 'concrete', [[-1.7, 1.7]]); L.safeDoor(door, l, 47.5, 'end'); L.roof(l, -LW, LW, 47.5, 56, 3.2); L.bulb(l, 0, 52, 2.8, [0.95, 1, 0.9], 9); for (const u of [-5, -3.4, 3.4, 5]) L.item(l, u, 54.5, ['medkit']); L.item(l, 0, 54.8, ['ammo']); L.weapon(l, -5, 50.2, 1, guns); L.weapon(l, 5, 50.2, 2); L.perch(l, 3.5, 48.4, 3.55, [[3.5, 46.4]]);
+  L.across(l, 47.5, 3.2, 'concrete', [[-1.7, 1.7]]); L.safeDoor(door, l, 47.5, 'end'); L.roof(l, -LW, LW, 47.5, 56, 3.2); L.bulb(l, 0, 52, 2.8, [0.95, 1, 0.9], 9); for (const u of [-5, -3.4, 3.4, 5]) L.item(l, u, 54.5, ['medkit']); L.item(l, 0, 54.8, ['ammo']); L.gunbench(l, -6.05, 52.4, 1, 0); L.weapon(l, -5, 50.2, 1, guns); L.weapon(l, 5, 50.2, 2); L.perch(l, 3.5, 48.4, 3.55, [[3.5, 46.4]]);
 }
 /** A string of coloured lamps across a street. */
 const festoon = (L, l, v, h = 4.1) => { for (let i = 0; i < 9; i++) { const u = -6 + i * 1.5, y = h - 0.55 * (1 - (u / 6.5) ** 2), [x, z] = L.pt(l, u, v), [p, q] = L.pt(l, u + 1.5, v), y2 = h - 0.55 * (1 - (Math.min(6.5, u + 1.5) / 6.5) ** 2); if (i < 8) L.mb.deco({ k: 'pipe', x0: x, y0: y, z0: z, x1: p, y1: y2, z1: q, r: 0.012, mat: 'dark' }); L.mb.deco({ k: 'rbox', x0: x - 0.05, x1: x + 0.05, y0: y - 0.16, y1: y - 0.03, z0: z - 0.05, z1: z + 0.05, mat: i % 3 === 1 ? 'plain' : 'glow', tint: [[3.2, 0.5, 0.3], [0.2, 0.1, 0.08], [3.2, 1.3, 0.8]][i % 3], r: 0.04 }); } L.bulb(l, 0, v, h - 0.8, fair, 11, v % 2 ? 1 : 0); };

@@ -1,5 +1,6 @@
 // Realistic soldier avatar: lofted torso/head/limb meshes, 2-bone IK for legs and arms, camo uniform, plate carrier,
 // helmet / headgear, gloves, boots, face details. Drawn at human proportions (~1.78 m). Hitboxes live in shared/ and are unchanged.
+import { bodyPose, swingU, cock } from './melee.js';
 import * as G from './geom.js';
 import { drawGun } from './guns.js';
 import { drawGunHands, drawLooseHand, bendWrist } from './hands.js';
@@ -239,7 +240,7 @@ function drawSoldierRaw(R, pl, t, o) {
   const Mg = Array.from(R.rotate(pl.ra, pl.rp)), og = A(ox, oy, oz);                              // gun frame (same rotation drawGun uses)
   const Pg = (lx, ly, lz) => [og[0] + lx * Mg[0] + ly * Mg[3] + lz * Mg[6], og[1] + lx * Mg[1] + ly * Mg[4] + lz * Mg[7], og[2] + lx * Mg[2] + ly * Mg[5] + lz * Mg[8]];
   pl.mz = Pg(0, 0.02, gun.muzzle - 0.01);                                                            // where this soldier's shots leave the gun (used for tracers)
-  const { w1: handR, w2: handL } = drawGunHands(R, gun, { M: Mg, P: Pg, skin, glove: agent ? [0.05, 0.045, 0.045] : [0.15, 0.145, 0.13], lod: o.far ? 1 : 0 });   // sculpted hands; returns the wrists
+  const { w1: handR, w2: handL_ } = drawGunHands(R, gun, { M: Mg, P: Pg, skin, glove: agent ? [0.05, 0.045, 0.045] : [0.15, 0.145, 0.13], lod: o.far ? 1 : 0 }); const handL = handL_ || handR;   // sculpted hands; returns the wrists
   const l1 = 0.3, l2 = 0.29;
   const elR = ik(shR, handR, l1, l2, [0.5 * cy, -1, -0.5 * sy]), elL = ik(shL, handL, l1, l2, [-0.5 * cy, -1, 0.5 * sy]);
   R.texture(camo, 2);
@@ -290,12 +291,12 @@ function drawModelled(R, pl, t, o, wp, skin, J) {
     toes.push(-Math.max(0, -st) * 0.6 * amp + Math.max(0, st) * 0.22 * amp - (pl.crouch && i ? 0.7 : 0));
   }
   // weapon and the hands gripping it come first; the arms then reach for those wrists
-  const cpp = Math.cos(pl.rp), spp = Math.sin(pl.rp), A = (lx, ly, lz) => { const dy = ly - (hipY + 0.5); return wp(lean + lx, hipY + 0.5 + dy * cpp - lz * spp, dy * spp + lz * cpp); }, mk = pl.o && pl.meleeAt ? Math.sin(clamp01((t - pl.meleeAt) / 0.42) * Math.PI) : 0, og = A(0.13 - mk * 0.08, hipY + 0.44 + mk * 0.1, -0.27 - mk * 0.26), g0 = R.state.tris;
-  drawGun(R, gun, { origin: og, yaw: pl.ra, pitch: pl.rp, accent: o.accent, gold: o.gold, far: !!o.far, mid: !o.hi, kit: pl.o && pl.o.kt });
+  const cpp = Math.cos(pl.rp), spp = Math.sin(pl.rp), A = (lx, ly, lz) => { const dy = ly - (hipY + 0.5); return wp(lean + lx, hipY + 0.5 + dy * cpp - lz * spp, dy * spp + lz * cpp); }, mk = pl.o && pl.meleeAt ? Math.sin(clamp01((t - pl.meleeAt) / 0.42) * Math.PI) : 0, mb = gun.melee ? bodyPose(gun.id, swingU(gun.id, pl.swingAt, t), pl.swingN || 0) : null, og = mb ? A(mb[0], hipY + 0.62 + mb[1], mb[2]) : A(0.13 - mk * 0.08, hipY + 0.44 + mk * 0.1, -0.27 - mk * 0.26), g0 = R.state.tris;
+  drawGun(R, gun, { origin: og, yaw: pl.ra + (mb ? mb[3] : 0), pitch: mb ? mb[4] + pl.rp * 0.6 : pl.rp, roll: mb ? mb[5] : 0, accent: o.accent, gold: o.gold, far: !!o.far, mid: !o.hi, kit: pl.o && pl.o.kt });
   R.state.gunTris = R.state.tris - g0;
-  const M = Array.from(R.rotate(pl.ra + mk * 0.95, pl.rp + mk * 0.15)), P = (lx, ly, lz) => [og[0] + lx * M[0] + ly * M[3] + lz * M[6], og[1] + lx * M[1] + ly * M[4] + lz * M[7], og[2] + lx * M[2] + ly * M[5] + lz * M[8]];
+  const M = Array.from(mb ? R.rotate(pl.ra + mb[3], mb[4] + pl.rp * 0.6, mb[5]) : R.rotate(pl.ra + mk * 0.95, pl.rp + mk * 0.15)), P = (lx, ly, lz) => [og[0] + lx * M[0] + ly * M[3] + lz * M[6], og[1] + lx * M[1] + ly * M[4] + lz * M[7], og[2] + lx * M[2] + ly * M[5] + lz * M[8]];
   pl.mz = P(0, 0.02, gun.muzzle - 0.01);
-  const glove = agent ? [0.05, 0.045, 0.045] : [0.15, 0.145, 0.13], { w1, w2, a1, a2 } = drawGunHands(R, gun, { M, P, skin, glove, lod: o.far ? 1 : 0 });
+  const glove = agent ? [0.05, 0.045, 0.045] : [0.15, 0.145, 0.13], { w1, w2: w2_, a1, a2 } = drawGunHands(R, gun, { M, P, skin, glove, lod: o.far ? 1 : 0, cock: mb ? cock(mb[4]) : 0 }), w2 = w2_ || wp(-0.30, hipY - 0.02, -0.16);
   const bob = Math.abs(Math.sin(ph)) * 0.02 * amp, breath = Math.sin(t * 1.6 + (pl.id || 0)) * 0.004;
   const p = R.survivor(op.name, {
     hip: wp(lean * 0.7, (J.pelvis[1] - 0.02) * ch - (pl.crouch ? 0.05 : 0) + bob + breath, 0), yaw: pl.ra, pit: pit + pl.rp * 0.3, roll: -(pl.lean || 0) * 0.22 + Math.sin(ph) * 0.03 * amp, twist: -0.5,

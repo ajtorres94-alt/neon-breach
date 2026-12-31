@@ -11,7 +11,7 @@ import { inEnd } from '../shared/maps.js';
 import { findPath } from '../shared/nav.js';
 import { DIRECTOR, INF, SPECIALS, DIFFICULTY, VARIANTS, TIER1, TIER2, SIDE2 } from '../shared/outbreak.js';
 import { raycast } from '../shared/physics.js';
-import { VERSUS_SQUAD } from '../shared/weapons.js';
+import { VERSUS_SQUAD, MELEE_IDS } from '../shared/weapons.js';
 import { PART_KINDS } from '../shared/gunsmith.js';
 import { nearestNode } from '../shared/nav.js';
 
@@ -81,23 +81,27 @@ export class Director {
 
   /** Item spots: the director picks which ones hold something, and what (more medkits when the team arrives hurt). */
   chooseItems(teamHp) {
-    const out = []; let turn = 0, nth = 0;
+    const out = []; let turn = 0, nth = 0, mt = 0, mn = 0;
     for (const p of this.ob.map.pickups) {
+      if (p.spot === 'melee') { if (mn % 3 === 0) mt = (Math.random() * 3) | 0; out.push(mn++ % 3 === mt); continue; }
       if (p.spot === 'part') { if (nth % 4 === 0) turn = (Math.random() * 4) | 0; out.push(nth++ % 4 === turn); continue; }      // one of every four places, so they are spread along the whole way
       if (p.spot === 'air') { out.push(false); continue; }                                        // filled by the helicopter (Outbreak.tickHeli)
       if (p.spot === 'weapon') { out.push(true); continue; }
       if (p.kinds.length === 1 && (p.kinds[0] === 'ammo' || p.kinds[0] === 'medkit')) { out.push(true); continue; }   // ammo piles and safe-room kits are always there
       out.push(Math.random() < 0.62 + 0.06 * Math.max(0, this.ob.survivors().length - 4));
     }
-    let deck = []; const part = () => { if (!deck.length) { const by = [0, 1, 2, 3, 4, 5].map(s => shuffle(PART_KINDS.filter(k => k[4] === String(s)))); for (let n = 0; n < 8; n++) deck.push(...shuffle(by.map(b => b[n]))); deck.reverse(); } return deck.pop(); };      // all six slots come round before any comes again, and no part twice until all are out
+    const arms = shuffle(MELEE_IDS); let deck = []; const part = () => { if (!deck.length) { const by = [0, 1, 2, 3, 4, 5].map(s => shuffle(PART_KINDS.filter(k => k[4] === String(s)))); for (let n = 0; n < 8; n++) deck.push(...shuffle(by.map(b => b[n]))); deck.reverse(); } return deck.pop(); };      // all six slots come round before any comes again, and no part twice until all are out
     const kinds = this.ob.map.pickups.map((p, i) => {
+      if (p.spot === 'melee') return arms[p.id % 5];
       if (p.spot === 'part') return out[i] ? part() : 'part01';
       if (p.spot === 'weapon') return p.fixed || pick(p.side ? SIDE2 : p.tier === 2 ? TIER2 : TIER1);
       let k = pick(p.kinds);
       if (p.kinds.includes('medkit') && teamHp < 55 && Math.random() < 0.5) k = 'medkit';
       return k;
     });
-    return { active: out, kinds };
+    // every bench has three parts lying on it, for three different slots
+    const stock = (this.ob.map.benches || []).map(() => shuffle([0, 1, 2, 3, 4, 5]).slice(0, 3).map(s => `part${s}${1 + ((Math.random() * 8) | 0)}`));
+    return { active: out, kinds, stock };
   }
 
   // -------------------------------------------------------------- spawn selection (the Active Area Set)

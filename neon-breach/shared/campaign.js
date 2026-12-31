@@ -127,6 +127,11 @@ export class Lanes {
   oil(l, u, v) { const id = 'o' + this.nOil++, b = this.dynBox(id, 'oil', l, u, v, 0.62, 0.62, 0.95, 'rust'); this.props.push({ id, kind: 'oil', x: (b.x0 + b.x1) / 2, y: 0, z: (b.z0 + b.z1) / 2 }); }
   /** A fire extinguisher on the first wall in direction (du, dv) from (u, v). finish() finds the wall. */
   ext(l, u, v, du, dv = 0) { const a = this.pt(l, u, v), b = this.pt(l, u + du, v + dv); this.exts.push({ x: a[0], z: a[1], dx: b[0] - a[0], dz: b[1] - a[1] }); }
+  /** The gunsmith's bench: stands at (u, v) with its back to a wall and its front towards (du, dv). */
+  gunbench(l, u, v, du, dv) {
+    const [x, z] = this.pt(l, u, v), [a, b] = this.pt(l, u + du, v + dv), fx = a - x, fz = b - z, along = du !== 0; this.mb.deco({ k: 'scene', model: 'gunbench', x, z, y: 0, yaw: Math.atan2(fx, fz) });
+    this.box(l, u, v, along ? 0.74 : 2.14, along ? 2.14 : 0.74, 0, 0.94, 'wood', { vis: false }); this.box(l, u - du * 0.33, v - dv * 0.33, along ? 0.08 : 2.14, along ? 2.14 : 0.08, 0.94, 2, 'wood', { vis: false }); (this.benches ||= []).push({ x, z, y: 0, fx, fz }); this.lights.push({ kind: 'desk', x: x + fz * 0.45 + fx * 0.25, y: 1.5, z: z - fx * 0.45 + fz * 0.25, r: 4.2, c: [1.15, 0.9, 0.6], flick: 0 });      // its lamp is part of the model
+  }
   /** A shop table beside a doorway (u0..u1 at v): stands at (hu, hv), and can be thrown over to block the door. along: it stands along the lane. */
   table(l, u0, u1, v, hu, hv, along = false) {
     const id = 't' + this.nTable++; this.dynBox(id, 'table', l, hu, hv, along ? 0.9 : 3.2, along ? 3.2 : 0.9, 0.9, 'wood'); this.dynBox(id + 'b', 'tableup', l, (u0 + u1) / 2, v, u1 - u0, 0.45, 1.1, 'wood');

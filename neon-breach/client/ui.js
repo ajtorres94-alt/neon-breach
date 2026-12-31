@@ -6,7 +6,7 @@ import { settings, saveSettings, resetSection, onSettings, ACTIONS, bindLabel, O
 import { input } from './input.js';
 import * as audio from './audio.js';
 import { getMap, mapList } from '/shared/maps.js';
-import { MODES, WEAPONS, WEAPON_ORDER } from '/shared/weapons.js';
+import { MODES, WEAPONS, WEAPON_ORDER, MELEE, MELEE_IDS } from '/shared/weapons.js';
 import { boardHTML, esc } from './board.js';
 
 const $ = (id) => document.getElementById(id);
@@ -39,6 +39,7 @@ function setView(v) {
 }
 game.on('view', setView);
 
+let benchAt = -1;
 function pad() { return input.usingPad && input.pad.connected; }
 
 function syncOverlays() {
@@ -46,6 +47,7 @@ function syncOverlays() {
   const ended = game.S.phase === 'ended';
   const settingsOpen = !$('settings').classList.contains('hidden');
   if (ended) { show('deploy', false); show('pause', false); return; }
+  if (benchAt >= 0) { if (!game.S.alive || !OB.inRun() || OB.benchNear(4) < 0) closeBench(); else { show('deploy', false); show('pause', false); return; } }
   if (settingsOpen) { show('deploy', false); return; }
   if (input.locked || (pad() && !game.paused)) { show('deploy', false); show('pause', false); return; }
   if (game.paused) { show('deploy', false); show('pause', true); $('pause-mode').textContent = (MODES[game.mode] || {}).name || ''; }
@@ -88,9 +90,6 @@ $('btn-create').addEventListener('click', () => doJoin({ create: true }));
 $('btn-join').addEventListener('click', () => { if (codeIn.value.length < 4) { menuError('Enter the 4-character room code.'); codeIn.focus(); return; } doJoin({ room: codeIn.value }); });
 $('btn-settings').addEventListener('click', () => openSettings());
 $('btn-lb-settings').addEventListener('click', () => openSettings());
-$('btn-menu-guns').addEventListener('click', () => openSettings('Gunsmith'));
-$('btn-lb-guns').addEventListener('click', () => openSettings('Gunsmith'));
-$('btn-pause-guns').addEventListener('click', () => openSettings('Gunsmith'));
 $('btn-leave').addEventListener('click', () => doLeave());
 
 let browserTimer = 0;
@@ -274,7 +273,6 @@ const TABS = {
     N('pad.sens', 'Look sensitivity', 0.3, 2.5, 0.05), N('pad.deadzone', 'Dead zone', 0.05, 0.4, 0.01), C('pad.invert', 'Invert vertical look'),
     { type: 'note', text: 'Left stick move · right stick aim · LT aim · RT fire · A jump · B crouch · X reload · Y switch weapon · LB proximity mine · RB throwing knife · left-stick click laser mine · right-stick click melee · D-pad left-right lean · D-pad up callout wheel (flick the right stick, release) · View scoreboard · Menu pause.' },
   ] },
-  Gunsmith: { reset: [], gunsmith: true, items: [] },
   Operator: { reset: [], operator: true, items: [] },
   HUD: { reset: ['hud'], items: [ C('hud.minimap', 'Show minimap'), N('hud.mapSize', 'Minimap size', 0.7, 1.6, 0.05), C('hud.mapRotate', 'Rotate minimap with view') ] },
   Accessibility: { reset: ['access'], items: [
@@ -294,20 +292,19 @@ window.addEventListener('keydown', (e) => { if (e.key === 'Escape' && !$('settin
 $('settings').addEventListener('mousedown', (e) => { if (e.target === $('settings')) closeSettings(); });
 $('btn-set-reset').addEventListener('click', () => {
   const t = TABS[curTab];
-  if (t.gunsmith) { delete settings.guns[gsGun]; saveSettings(); OB.kitChanged([0, 1, 2, 3, 4, 5].map(q => [gsGun, q, 0])); } else if (t.operator) { settings.op = 0; saveSettings(); setOperator(0); } else t.reset.forEach(resetSection);
+  if (t.operator) { settings.op = 0; saveSettings(); setOperator(0); } else t.reset.forEach(resetSection);
   renderSettings();
 });
 
 function renderSettings() {
   $('set-tabs').innerHTML = Object.keys(TABS).map(t => `<button class="${t === curTab ? 'on' : ''}" data-tab="${esc(t)}">${esc(t)}</button>`).join('');
-  const tab = TABS[curTab], body = $('set-body'); body.innerHTML = ''; $('set-title').textContent = tab.gunsmith ? 'Gunsmith' : 'Settings';
+  const tab = TABS[curTab], body = $('set-body'); body.innerHTML = ''; $('set-title').textContent = 'Settings';
   for (const it of tab.items) body.appendChild(settingRow(it));
   if (tab.keys) {
     const h = document.createElement('div'); h.className = 'full'; h.innerHTML = '<h2 style="margin:18px 0 4px">Key bindings</h2><p class="hint">Click a binding, then press a key or mouse button. Esc cancels.</p>'; body.appendChild(h);
     for (const [act, label] of ACTIONS) body.appendChild(keyRow(act, label));
   }
   if (tab.operator) body.appendChild(operatorPanel());
-  if (tab.gunsmith) body.appendChild(gunsmithPanel());
 }
 $('set-tabs').addEventListener('click', (e) => { const b = e.target.closest('[data-tab]'); if (b) { curTab = b.dataset.tab; renderSettings(); } });
 
@@ -354,33 +351,53 @@ function keyRow(act, label) {
   row.appendChild(b); return row;
 }
 
-// ---- gunsmith: pick a gun, then one of eight parts for each slot. Saved with the settings and sent to the server at once.
-let gsTurn = 0, gsTilt = 0, gsGun = 'pistol', gsSlot = 0, gsTimer = 0; const GS_GUNS = WEAPON_ORDER.filter(id => slotOk(id, 'scope'));
-function gunsmithPanel() {
-  const wrap = document.createElement('div'); wrap.className = 'full gunsmith'; 
-  const run = OB.inRun(), plan = OB.planOf(gsGun), code = OB.kitOf(gsGun), have = (n) => !run || !n || OB.hasPart(`part${gsSlot}${n}`), slots = SLOTS.map(([k, l], i) => ({ k, l, i })).filter(q => slotOk(gsGun, q.k)); if (!slots.some(q => q.i === gsSlot)) gsSlot = 0;
-  const a = obWeapon(gsGun, EMPTY), b = obWeapon(gsGun, code), num = (v, d = 0) => (+v).toFixed(d);
-  const rows = [['Damage', a.dmg * a.pellets, b.dmg * b.pellets, 1, 0], ['Headshot', a.dmg * a.pellets * a.hs, b.dmg * b.pellets * b.hs, 1, 0], ['Shots a second', a.rate, b.rate, 1, 1], ['Magazine', a.mag, b.mag, 1, 0], ['Spare ammo', a.reserve, b.reserve, 1, 0], ['Reload', a.reload, b.reload, -1, 2, ' s'], ['Hip spread', a.spread * 100, b.spread * 100, -1, 1], ['Aimed spread', a.adsSpread * 100, b.adsSpread * 100, -1, 2], ['Recoil', a.recoil * 1000, b.recoil * 1000, -1, 0], ['Range', a.range, b.range, 1, 0, ' m'], ['Move speed', 100, b.move * 100, 1, 0, '%'], ['Zoom', a.zoom, b.zoom, 1, 1, 'x']];
-  const chip = (n, p) => `<button class="gpart ${+code[gsSlot] === n ? 'on' : ''} ${have(n) ? '' : 'lock'}" data-part="${n}"><b>${esc(p ? p.name : 'Factory')}${have(n) ? '' : ` <em>${+plan[gsSlot] === n ? 'looking for it' : 'not found'}</em>`}</b><span>${p ? describe(p).map(q => `<i class="${q.good ? 'up' : 'dn'}">${esc(q.text)}</i>`).join('') : 'as it comes'}</span></button>`;
-  wrap.innerHTML = `<p class="ghint">${run ? `<b>${(OB.OB.found || new Set()).size} of 48 parts found.</b> You keep them until you die. Click one you haven't found to look for it: its case glows pink when you get close, and it fits itself when you pick it up.` : "Plan your builds here. Every gun starts a match as it comes: parts lie about the maps, and the ones you planned fit themselves when you find them. You keep them until you die."}</p><div class="gguns">${GS_GUNS.map(id => `<button class="${id === gsGun ? 'on' : ''}" data-gun="${id}">${esc(WEAPONS[id].name)}${OB.kitOf(id) !== EMPTY ? ' <em>•</em>' : ''}</button>`).join('')}</div>
-    <div class="gtop"><div class="gpic" title="Drag to turn the gun, double-click to put it back"><img id="gs-pic" draggable="false" alt="${esc(WEAPONS[gsGun].name)}"><span>Drag to turn it</span></div><table class="gstat">${rows.map(([l, x, y, dir, d, u = '']) => { const inf = !Number.isFinite(x), dl = inf ? 0 : y - x, c = Math.abs(dl) < 1e-6 ? '' : Math.sign(dl) === dir ? 'up' : 'dn'; return `<tr><td>${l}</td><td class="${c}">${inf ? '∞' : num(y, d) + u}</td><td>${c ? num(x, d) + u : ''}</td></tr>`; }).join('')}</table></div>
-    <div class="gslots">${slots.map(q => `<button class="${q.i === gsSlot ? 'on' : ''}" data-slot="${q.i}">${q.l}<small>${esc(+code[q.i] ? PARTS[q.k][+code[q.i] - 1].name : 'Factory')}</small></button>`).join('')}</div>
+// ---- the gunsmith's bench: stands in every safe room (use key). Weapons by type; found parts go on and off here, and a melee weapon comes off the board.
+let gsTurn = 0, gsTilt = 0, gsGun = 'pistol', gsSlot = 0, gsTimer = 0, gsType = 0;
+const TYPES = [['Pistols', ['side']], ['SMGs', ['smg']], ['Assault rifles', ['rifle']], ['Shotguns', ['shotgun']], ['Sniper rifle', ['heavy']]].map(([n, c]) => [n, WEAPON_ORDER.filter(id => slotOk(id, 'scope') && c.includes(WEAPONS[id].cat))]).concat([['Melee', MELEE_IDS]]);
+const nameOfGun = (id) => (WEAPONS[id] || MELEE[id]).name;
+function openBench(i) {
+  benchAt = i; const cur = game.S.cur, n = TYPES.findIndex(([, l]) => l.includes(cur)); if (n >= 0) { gsType = n; gsGun = cur; } gsTurn = gsTilt = 0;
+  game.paused = true; releaseLock(); show('bench', true); renderBench(); syncOverlays();
+}
+function closeBench() { if (benchAt < 0) return; benchAt = -1; show('bench', false); game.paused = false; if (game.view === 'match') requestLock(); setTimeout(syncOverlays, 120); }
+$('btn-bench-close').addEventListener('click', closeBench); $('bench').addEventListener('mousedown', (e) => { if (e.target === $('bench')) closeBench(); });
+window.addEventListener('keydown', (e) => { if (benchAt >= 0 && (e.key === 'Escape' || e.code === settings.keys.use && !e.repeat)) { e.preventDefault(); closeBench(); } });
+game.on('bench', openBench); game.on('parts', () => { if (benchAt >= 0) renderBench(); });
+function renderBench() { const y = $('bench-body').scrollTop; $('bench-body').replaceChildren(benchPanel()); $('bench-body').scrollTop = y; }
+function statRows(rows) { return rows.map(([l, x, y, dir, d, u = '']) => { const inf = !Number.isFinite(x), dl = inf ? 0 : y - x, c = Math.abs(dl) < 1e-6 ? '' : Math.sign(dl) === dir ? 'up' : 'dn'; return `<tr><td>${l}</td><td class="${c}">${inf ? '∞' : (+y).toFixed(d) + u}</td><td>${c ? (+x).toFixed(d) + u : ''}</td></tr>`; }).join(''); }
+function benchPanel() {
+  const wrap = document.createElement('div'); wrap.className = 'full gunsmith'; const list = TYPES[gsType][1]; if (!list.includes(gsGun)) gsGun = list.find(id => game.S.inv[id]) || list[0];
+  const arm = MELEE[gsGun], held = (id) => !!game.S.inv[id], stock = OB.benchStock(benchAt), found = OB.OB.found || new Set();
+  const head = `<p class="ghint">${arm ? '<b>Take one melee weapon.</b> It has its own slot (key 3) next to your main gun and sidearm.' : `<b>${found.size} of 48 parts found.</b> ${(n => n ? `${['', 'One more lies', 'Two more lie', 'Three more lie'][n] || n + ' more lie'} on this bench. ` : '')(stock.filter(k => !OB.hasPart(k)).length)}You keep parts until you die. Click one you don't have to look for it: its case glows pink when you get close, and it fits itself when you pick it up.`}</p>
+    <div class="gtypes">${TYPES.map(([n], i) => `<button class="${i === gsType ? 'on' : ''}" data-type="${i}">${n}</button>`).join('')}</div>
+    <div class="gguns">${list.map(id => `<button class="${id === gsGun ? 'on' : ''}" data-gun="${id}">${esc(nameOfGun(id))}${held(id) ? ' <em>carried</em>' : ''}</button>`).join('')}</div>`;
+  const pic = `<div class="gpic" title="Drag to turn it, double-click to put it back"><img id="gs-pic" draggable="false" alt="${esc(nameOfGun(gsGun))}"><span>Drag to turn it</span></div>`;
+  if (arm) {
+    const bar = (l, v, max, t) => `<tr><td>${l}</td><td>${t}</td><td class="gbar"><i style="width:${Math.min(100, v / max * 100)}%"></i></td></tr>`;
+    wrap.innerHTML = `${head}<div class="gtop">${pic}<div><table class="gstat">${bar('Damage', arm.dmg, 300, arm.dmg)}${bar('Swings a second', arm.rate, 2.8, arm.rate)}${bar('Reach', arm.reach, 2.3, arm.reach + ' m')}${bar('Hits at once', arm.hits, 5, arm.hits)}${bar('Stagger', arm.stun, 1.7, arm.stun ? arm.stun >= 1.5 ? 'heavy' : arm.stun >= 1 ? 'strong' : 'light' : 'none')}${bar('Move speed', arm.move - 0.85, 0.2, Math.round(arm.move * 100) + '%')}</table>
+      <p class="gdesc">${esc(arm.desc)}</p><button class="btn primary" data-take="${gsGun}" ${held(gsGun) ? 'disabled' : ''}>${held(gsGun) ? 'You carry this' : 'Take it'}</button></div></div>`;
+  } else {
+    const plan = OB.planOf(gsGun), code = OB.kitOf(gsGun), onBench = (n) => stock.includes(`part${gsSlot}${n}`) && !OB.hasPart(`part${gsSlot}${n}`), have = (n) => !n || OB.hasPart(`part${gsSlot}${n}`) || onBench(n), slots = SLOTS.map(([k, l], i) => ({ k, l, i })).filter(q => slotOk(gsGun, q.k)); if (!slots.some(q => q.i === gsSlot)) return gsSlot = 0, benchPanel();
+    const a = obWeapon(gsGun, EMPTY), b = obWeapon(gsGun, code), lying = (i) => stock.some(k => +k[4] === i && !OB.hasPart(k));
+    const rows = [['Damage', a.dmg * a.pellets, b.dmg * b.pellets, 1, 0], ['Headshot', a.dmg * a.pellets * a.hs, b.dmg * b.pellets * b.hs, 1, 0], ['Shots a second', a.rate, b.rate, 1, 1], ['Magazine', a.mag, b.mag, 1, 0], ['Spare ammo', a.reserve, b.reserve, 1, 0], ['Reload', a.reload, b.reload, -1, 2, ' s'], ['Hip spread', a.spread * 100, b.spread * 100, -1, 1], ['Aimed spread', a.adsSpread * 100, b.adsSpread * 100, -1, 2], ['Recoil', a.recoil * 1000, b.recoil * 1000, -1, 0], ['Range', a.range, b.range, 1, 0, ' m'], ['Move speed', 100, b.move * 100, 1, 0, '%'], ['Zoom', a.zoom, b.zoom, 1, 1, 'x']];
+    const chip = (n, p) => `<button class="gpart ${+code[gsSlot] === n ? 'on' : ''} ${have(n) ? onBench(n) ? 'stock' : '' : 'lock'}" data-part="${n}"><b>${esc(p ? p.name : 'Factory')}${onBench(n) ? ' <em>on the bench</em>' : have(n) ? '' : ` <em>${+plan[gsSlot] === n ? 'looking for it' : 'not found'}</em>`}</b><span>${p ? describe(p).map(q => `<i class="${q.good ? 'up' : 'dn'}">${esc(q.text)}</i>`).join('') : 'as it comes'}</span></button>`;
+    wrap.innerHTML = `${head}<div class="gtop">${pic}<table class="gstat">${statRows(rows)}</table></div>
+    <div class="gslots">${slots.map(q => `<button class="${q.i === gsSlot ? 'on' : ''}" data-slot="${q.i}">${q.l}${lying(q.i) ? ' <em>•</em>' : ''}<small>${esc(+code[q.i] ? PARTS[q.k][+code[q.i] - 1].name : 'Factory')}</small></button>`).join('')}</div>
     <div class="gparts">${chip(0, null)}${PARTS[SLOTS[gsSlot][0]].map((p, i) => chip(i + 1, p)).join('')}</div>`;
+  }
   wrap.addEventListener('click', (e) => {
-    const g = e.target.closest('[data-gun]'), sl = e.target.closest('[data-slot]'), p = e.target.closest('[data-part]'); if (!g && !sl && !p) return;
-    if (g) gsGun = g.dataset.gun; if (sl) gsSlot = +sl.dataset.slot;
-    if (p) { const c = [...plan]; c[gsSlot] = p.dataset.part; settings.guns[gsGun] = cleanKit(gsGun, c.join('')); saveSettings(); OB.kitChanged([[gsGun, gsSlot, +p.dataset.part]]); }
-    const y = $('set-body').scrollTop; renderSettings(); $('set-body').scrollTop = y;
+    const g = e.target.closest('[data-gun]'), sl = e.target.closest('[data-slot]'), p = e.target.closest('[data-part]'), ty = e.target.closest('[data-type]'), tk = e.target.closest('[data-take]'); if (!g && !sl && !p && !ty && !tk) return;
+    if (tk) { send({ t: 'take', w: tk.dataset.take }); return; } if (ty) gsType = +ty.dataset.type; if (g) gsGun = g.dataset.gun; if (sl) gsSlot = +sl.dataset.slot;
+    if (p) { const c = [...OB.planOf(gsGun)]; c[gsSlot] = p.dataset.part; settings.guns[gsGun] = cleanKit(gsGun, c.join('')); saveSettings(); OB.kitChanged([[gsGun, gsSlot, +p.dataset.part]]); }
+    renderBench();
   });
   { const box = wrap.querySelector('.gpic'); let from = null, due = 0;                                   // turn the gun with the mouse or a finger
     box.addEventListener('pointerdown', (e) => { from = [e.clientX, e.clientY, gsTurn, gsTilt]; box.setPointerCapture(e.pointerId); });
-    box.addEventListener('pointermove', (e) => { if (!from) return; gsTurn = from[2] - (e.clientX - from[0]) * 0.011; gsTilt = Math.max(-1.1, Math.min(1.1, from[3] + (e.clientY - from[1]) * 0.008)); if (!due) due = requestAnimationFrame(() => { due = 0; pic(); }); });
-    for (const n of ['pointerup', 'pointercancel']) box.addEventListener(n, () => { from = null; }); box.addEventListener('dblclick', () => { gsTurn = gsTilt = 0; pic(); }); }
-  clearTimeout(gsTimer); const pic = () => { const im = $('gs-pic'); if (!im || curTab !== 'Gunsmith' || $('settings').classList.contains('hidden')) return; const u = gunPicture(gsGun, OB.kitOf(gsGun), gsTurn, gsTilt); if (u) im.src = u; else gsTimer = setTimeout(pic, 400); }; gsTimer = setTimeout(pic, 0);
+    box.addEventListener('pointermove', (e) => { if (!from) return; gsTurn = from[2] - (e.clientX - from[0]) * 0.011; gsTilt = Math.max(-1.1, Math.min(1.1, from[3] + (e.clientY - from[1]) * 0.008)); if (!due) due = requestAnimationFrame(() => { due = 0; draw(); }); });
+    for (const n of ['pointerup', 'pointercancel']) box.addEventListener(n, () => { from = null; }); box.addEventListener('dblclick', () => { gsTurn = gsTilt = 0; draw(); }); }
+  clearTimeout(gsTimer); const draw = () => { const im = $('gs-pic'); if (!im || benchAt < 0) return; const u = gunPicture(gsGun, arm ? EMPTY : OB.kitOf(gsGun), gsTurn, gsTilt); if (u) im.src = u; else gsTimer = setTimeout(draw, 400); }; gsTimer = setTimeout(draw, 0);
   return wrap;
 }
-
-game.on('parts', () => { if (curTab === 'Gunsmith' && !$('settings').classList.contains('hidden')) { const y = $('set-body').scrollTop; renderSettings(); $('set-body').scrollTop = y; } });
 
 function operatorPanel() {
   const wrap = document.createElement('div'); wrap.className = 'full';

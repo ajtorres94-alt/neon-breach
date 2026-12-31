@@ -1,6 +1,6 @@
 // Gunsmith: eight parts for each of six slots. A gun's set-up is a six-digit code (one digit per slot, 0 = factory part), e.g. '100200'.
 // Everything that changes a number lives here so the browser and the server always agree; art/attach.py models the parts.
-import { WEAPONS } from './weapons.js';
+import { WEAPONS, MELEE } from './weapons.js';
 
 export const SLOTS = [['scope', 'Scope'], ['barrel', 'Barrel'], ['mag', 'Magazine'], ['grip', 'Grip'], ['stock', 'Stock'], ['extra', 'Attachment']];
 /** m: multipliers on the gun's numbers (dmg rate mag reserve reload spread ads recoil range move swap aim noise); anything else is a special property.
@@ -94,7 +94,7 @@ const cache = new Map();
 /** A weapon as the campaign uses it, with its parts fitted. Same shape as an entry of WEAPONS, plus: pen, move, swap, aim, noise and the special properties. */
 export function obWeapon(id, code = EMPTY) {
   const key = id + code; let w = cache.get(key); if (w) return w;
-  const b = WEAPONS[id]; if (!b) return null;
+  if (MELEE[id]) return MELEE[id]; const b = WEAPONS[id]; if (!b) return null;
   w = { move: 1, swap: 1, aim: 1, noise: 1, ...b, ...(OB[id] || {}) };
   for (const p of partsOf(code)) {
     if (!p) continue;

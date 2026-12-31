@@ -94,7 +94,6 @@
 
     <div class="row">
       <button id="btn-quick" class="btn primary big">Play now <small>join the busiest public match</small></button>
-      <button id="btn-menu-guns" class="btn big">Gunsmith <small>13 guns · plan your builds, find the 48 parts</small></button>
     </div>
 
     <h2>Server browser</h2>
@@ -117,9 +116,9 @@
 
     <details class="how">
       <summary>How to play</summary>
-      <p><b>Mouse &amp; keyboard</b> — WASD move · mouse aim · click fire · right-click aim · R reload · <b>E</b> use / pick up / hold to revive · <b>V</b> hold to use a medkit · <b>Q</b> pills · <b>G</b> throw a pipe bomb, molotov or bile jar · <b>F</b> shove · <b>T</b> flashlight · <b>X</b> laser sight (if fitted) · hold <b>Shift</b> to sprint · C crouch · Space jump · 1 primary, 2 pistol · hold Z for callouts · Tab scoreboard. As the infected: click to claw, right-click (or E) for your ability; as a ghost, click to spawn.</p>
+      <p><b>Mouse &amp; keyboard</b> — WASD move · mouse aim · click fire · right-click aim · R reload · <b>E</b> use / pick up / hold to revive · <b>V</b> hold to use a medkit · <b>Q</b> pills · <b>G</b> throw a pipe bomb, molotov or bile jar · <b>F</b> shove · <b>T</b> flashlight · <b>X</b> laser sight (if fitted) · hold <b>Shift</b> to sprint · C crouch · Space jump · 1 main gun, 2 sidearm, 3 melee weapon · hold Z for callouts · Tab scoreboard. As the infected: click to claw, right-click (or E) for your ability; as a ghost, click to spawn.</p>
       <p><b>Controller</b> — Left stick move · right stick aim · LT aim · RT fire · A jump · B crouch · X reload · Y switch weapon · RB shove · right-stick click flashlight · LB throw · D-pad down use / revive · D-pad left medkit · D-pad right pills · D-pad up callouts · Menu pause.</p>
-      <p><b>Briefing</b> — Get from the safe room to the next one. Stick together: Lurkers pin, Tethers drag, Bloaters bring the horde, Spitters break up a corner, Vanguards shield the crowd behind them (go round), and nobody survives being pinned alone. Shove infected off your friends, revive them when they go down (how often depends on the difficulty: three times on Easy, twice on Normal, once on Hard, never on Expert; after that you wait in a rescue closet until your team opens the door), and keep your medkit for when it's quiet. Gunfire wakes the wanderers; alarms bring everyone. Shoot red oil drums and fire extinguishers when the horde is beside them (and you are not), and throw shop tables into doorways to hold them up. Leave the Weeper alone. The Director watches how you are doing and sends the next wave when you can least afford it.</p>
+      <p><b>Briefing</b> — Get from the safe room to the next one. Stick together: Lurkers pin, Tethers drag, Bloaters bring the horde, Spitters break up a corner, Vanguards shield the crowd behind them (go round), and nobody survives being pinned alone. Shove infected off your friends, revive them when they go down (how often depends on the difficulty: three times on Easy, twice on Normal, once on Hard, never on Expert; after that you wait in a rescue closet until your team opens the door), and keep your medkit for when it's quiet. Gunfire wakes the wanderers; alarms bring everyone. Every safe room has a gunsmith's bench: fit the gun parts you have found and take a melee weapon off the board before you leave (parts last until you die). Shoot red oil drums and fire extinguishers when the horde is beside them (and you are not), and throw shop tables into doorways to hold them up. Leave the Weeper alone. The Director watches how you are doing and sends the next wave when you can least afford it.</p>
     </details>
   </div>
 </section>
@@ -158,7 +157,6 @@
         <h3>Operator</h3>
         <div id="op-grid"></div>
         <div class="row end">
-          <button id="btn-lb-guns" class="btn ghost">Gunsmith</button>
           <button id="btn-lb-settings" class="btn ghost">Settings</button>
           <button id="btn-leave" class="btn">Leave</button>
           <button id="btn-start" class="btn primary">Start match</button>
@@ -175,7 +173,6 @@
   <img src="/brand/mark.svg" alt="" width="40" height="40"><span class="eyebrow">Paused · the match continues</span>
   <h2 id="pause-mode"></h2>
   <button id="btn-resume" class="btn primary">Resume</button>
-  <button id="btn-pause-guns" class="btn">Gunsmith</button>
   <button id="btn-pause-settings" class="btn">Settings</button>
   <button id="btn-pause-leave" class="btn">Return to menu</button>
 </div></div>
@@ -191,6 +188,11 @@
     <button id="btn-rematch" class="btn primary hidden">Rematch</button>
     <button id="btn-end-leave" class="btn">Return to menu</button>
   </div>
+</div></div>
+
+<div id="bench" class="overlay hidden"><div class="box wide settings-box">
+  <header><h2>Gunsmith's bench</h2><button id="btn-bench-close" class="btn">Back to the run · Esc</button></header>
+  <div id="bench-body"></div>
 </div></div>
 
 <div id="settings" class="overlay hidden"><div class="box wide settings-box">

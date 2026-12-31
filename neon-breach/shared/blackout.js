@@ -124,14 +124,14 @@ function blackout(k = 0, mask = 0) {
   L.roof(N3, -LW, LW, 47.5, 56, 3.2);
   L.bulb(N3, 0, 52, 2.8, [0.95, 1, 0.9], 9);
   for (const u of [-5, -3.4, 3.4, 5]) L.item(N3, u, 54.5, ['medkit']);
-  L.item(N3, 0, 54.8, ['ammo']);
+  L.item(N3, 0, 54.8, ['ammo']); L.gunbench(N3, -6.05, 52.4, 1, 0);
   L.weapon(N3, -5, 50.2, 1, 'smg'); L.weapon(N3, 5, 50.2, 2);
   L.perch(N3, -2.9, 24.2, 3.6, [[-2.9, 26]]); L.perch(N3, 2.9, 12, 3.6, [[2.9, 10]]); L.perch(N3, 3.5, 48.4, 3.55, [[3.5, 46.4]]); L.balcony(N3, -1, 42.6); L.lamp(N3, 5.8, 7, 5, street, 12); L.tale(N3, 4, 42, 1, 0); L.tale(N3, -4, 33, -1, 0, 'paint'); L.box(N3, -3, 6, 4, 0.8, 0, 1.1, 'sand'); L.item(N3, 5.7, 9.4, ['pills', 'bile']);
   // ================================================================ or by the loading dock: a garage, the depot, the truck lot
   place('parkade', D(13, 's'), -1, 'south'); place('depot', D(14, 'n'), 1, 'south'); const S3 = way(D(15, 's'), 'door');
   L.block(S3, 3.4, 12, 3, 9, 3, 'red', null, 'bus'); L.car(S3, -3.8, 9, true, 'rust'); L.box(S3, -3.6, 18, 4, 0.8, 0, 1.1, 'concrete'); L.fire(S3, 0, 21); L.ambulance(S3, -1, 27); L.block(S3, 4, 32, 5, 2.6, 3, 'concrete', [0.5, 0.18, 0.15], 'truck'); L.car(S3, -3.8, 38, false, 'olive'); L.lamp(S3, 5.6, 5); L.lamp(S3, -5.6, 14, 5, street, 13); L.lamp(S3, 5.6, 25); L.lamp(S3, -5.6, 42, 5, [1, 0.6, 0.35], 11);
   L.item(S3, 5.7, 21, ['pipe', 'molotov']); L.item(S3, 5.7, 37, ['pills', 'bile']); L.oil(S3, 1.4, 17.6); L.oil(S3, 5.9, 28); L.oil(S3, 5.9, 43); L.balcony(S3, 1, 40); L.perch(S3, -3.6, 27, 2.8, [[-3.6, 29.6]]); L.perch(S3, 3.4, 12, 3, [[0.8, 12]]); L.tale(S3, -4, 34, -1, 0); L.tale(S3, 4, 23.4, 1, 0, 'paint');
-  L.across(S3, 47.5, 3.2, 'concrete', [[-1.7, 1.7]]); L.safeDoor('doorF', S3, 47.5, 'end'); L.roof(S3, -LW, LW, 47.5, 56, 3.2); L.bulb(S3, 0, 52, 2.8, [0.95, 1, 0.9], 9); for (const u of [-5, -3.4, 3.4, 5]) L.item(S3, u, 54.5, ['medkit']); L.item(S3, 0, 54.8, ['ammo']); L.weapon(S3, -5, 50.2, 1, 'mp5'); L.weapon(S3, 5, 50.2, 2); L.perch(S3, 3.5, 48.4, 3.55, [[3.5, 46.4]]);
+  L.across(S3, 47.5, 3.2, 'concrete', [[-1.7, 1.7]]); L.safeDoor('doorF', S3, 47.5, 'end'); L.roof(S3, -LW, LW, 47.5, 56, 3.2); L.bulb(S3, 0, 52, 2.8, [0.95, 1, 0.9], 9); for (const u of [-5, -3.4, 3.4, 5]) L.item(S3, u, 54.5, ['medkit']); L.item(S3, 0, 54.8, ['ammo']); L.gunbench(S3, -6.05, 52.4, 1, 0); L.weapon(S3, -5, 50.2, 1, 'mp5'); L.weapon(S3, 5, 50.2, 2); L.perch(S3, 3.5, 48.4, 3.55, [[3.5, 46.4]]);
 
   // ================================================================ assembly
   const ends = [N3, S3].map(l => L.lrect(l, -LW, LW, 47.8, 56)), zone = (r) => ({ x0: r[0], x1: r[1], z0: r[2], z1: r[3] }), [hx, hz] = L.pt(H, 0, 14);

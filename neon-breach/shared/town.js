@@ -16,9 +16,9 @@ export class Town extends Lanes {
   cell(list, floor, wall, h, o = {}) { for (const [c, r] of list) this.cells.set(c + ',' + r, { floor, wall, h, y: 0, ...o }); }
   /** Author something on higher ground: everything `fn` puts down is lifted by H. */
   raise(H, fn) {
-    const A = { boxes: this.mb.boxes, decor: this.mb.decor, lights: this.lights, items: this.items, weapons: this.weapons, perches: this.perches, clips: this.clips, closets: this.closets, crescendos: this.crescendos, exts: this.exts, props: this.props, tales: this.tales, dyn: this.dyn, beacons: this.beacons }, n = Object.fromEntries(Object.entries(A).map(([k, a]) => [k, a.length])); const out = fn(), on = (k, f) => A[k].slice(n[k]).forEach(f), up = (...K) => (q) => { for (const k of K) if (q[k] !== undefined) q[k] += H; };
+    const A = { boxes: this.mb.boxes, decor: this.mb.decor, lights: this.lights, items: this.items, weapons: this.weapons, perches: this.perches, clips: this.clips, closets: this.closets, crescendos: this.crescendos, exts: this.exts, props: this.props, tales: this.tales, dyn: this.dyn, beacons: this.beacons, benches: this.benches ||= [] }, n = Object.fromEntries(Object.entries(A).map(([k, a]) => [k, a.length])); const out = fn(), on = (k, f) => A[k].slice(n[k]).forEach(f), up = (...K) => (q) => { for (const k of K) if (q[k] !== undefined) q[k] += H; };
     on('boxes', up('y0', 'y1')); on('decor', (d) => { if (d.y === undefined && d.y0 === undefined) d.y = 0; up('y', 'y0', 'y1', 'top')(d); if (d.holes) d.holes = d.holes.map(([a, b, p, q]) => [a, b, p + H, q + H]); }); on('lights', up('y')); on('clips', up('y0', 'y1')); on('perches', (p) => { p.y += H; p.h0 = (p.h0 || 0) + H; });
-    for (const k of ['items', 'weapons']) on(k, (q) => { q.h0 = (q.h0 || 0) + H; if (q.y !== undefined) q.y += H; }); on('closets', (c) => { c.y = (c.y || 0) + H; }); on('exts', (e) => { e.y = (e.y || 0) + H; }); for (const k of ['props', 'tales', 'beacons']) on(k, up('y')); on('dyn', (d) => up('y0', 'y1')(d.box));
+    for (const k of ['items', 'weapons']) on(k, (q) => { q.h0 = (q.h0 || 0) + H; if (q.y !== undefined) q.y += H; }); on('closets', (c) => { c.y = (c.y || 0) + H; }); on('exts', (e) => { e.y = (e.y || 0) + H; }); for (const k of ['props', 'tales', 'beacons', 'benches']) on(k, up('y')); on('dyn', (d) => up('y0', 'y1')(d.box));
     on('crescendos', (c) => { c.y += H; for (const s of c.sw || []) s.y += H; if (c.off) c.off.y += H; }); return out;
   }
   /** Open the edge between two neighbouring cells: all of it, or only gap [a, b] measured along the edge from its middle. */
@@ -91,7 +91,7 @@ export class Town extends Lanes {
     this.roof(l, -LW, LW, 0, 8.5, 3.2); if (!live) { this.across(l, 8.5, 3.2, wall); this.box(l, 0, 8.16, 3, 0.1, 0, 2.5, 'metal'); this.box(l, 0, 8.86, 3, 0.1, 0, 2.5, 'metal'); return; }
     this.across(l, 8.5, 3.2, wall, [[-1.7, 1.7]]); this.safeDoor(id, l, 8.5, 'start'); this.bulb(l, 0, 4, 2.8, [0.95, 1, 0.9], 9);
     this.box(l, -4.5, 2.5, 3, 1, 0, 0.9, 'wood'); this.box(l, 4.1, 2.4, 3, 1, 0, 0.9, 'wood'); [[-5.2, 2.5], [-3.8, 2.5], [4.8, 2.4], [3.4, 2.4]].forEach(([u, v], i) => this.weapon(l, u, v, 1, guns[i]));
-    for (const u of [-5, -3.4, 3.4, 5]) this.item(l, u, 6.6, ['medkit']); this.item(l, 0, 1.4, ['ammo']); this.starts.push({ l, way, door: id });
+    for (const u of [-5, -3.4, 3.4, 5]) this.item(l, u, 6.6, ['medkit']); this.item(l, 0, 1.4, ['ammo']); this.gunbench(l, -6.05, 4.75, 1, 0); this.starts.push({ l, way, door: id });
   }
   /** Everything a finished map needs. o.names: what each place to start is called; o.ys: how high its ground is; o.ends: lane rectangles of the safe rooms; the rest of o goes into the map as it is. */
   assemble(o) {
@@ -101,14 +101,15 @@ export class Town extends Lanes {
     const pickups = []; for (const w of this.weapons) pickups.push({ x: w.x, z: w.z, y: fy(w.x, w.z, w.h0), kind: w.tier === 2 ? 'rifle' : 'smg', tier: w.tier, fixed: w.fixed, spot: 'weapon' });
     for (const it of this.items) pickups.push({ x: it.x, z: it.z, y: it.y ?? fy(it.x, it.z, it.h0), kind: it.kinds[0], kinds: it.kinds, spot: 'item' });
     // gun parts and better pistols lie beside supplies that are already there, on the same floor or table: a place for a part about every 11 m
-    const all = boxes.filter(b => !b.clip), taken = [], far = (p, q, d) => Math.abs(p.y - q.y) > 2.5 || Math.hypot(p.x - q.x, p.z - q.z) >= d;
+    const all = [...boxes.filter(b => !b.clip), ...this.dyn.map(d => d.box)], taken = [], far = (p, q, d) => Math.abs(p.y - q.y) > 2.5 || Math.hypot(p.x - q.x, p.z - q.z) >= d;
     const beside = (p) => { for (const r of [0.75, 1, 0.55]) for (let k = 0; k < 12; k++) { const a = k * 2.618 + p.x, x = p.x + Math.sin(a) * r, z = p.z + Math.cos(a) * r; if (Math.abs(floorAt(plain, x, z, p.y + 0.3) - p.y) > 0.04 || hitBox(all, x, p.y + 0.03, z, 0.17, 0.4) || raycast(all, [p.x, p.y + 0.2, p.z], [Math.sin(a), 0, Math.cos(a)], r) || !pickups.every(q => far(p, q, 3) || Math.hypot(q.x - x, q.z - z) > 0.5)) continue; return { x, z, y: p.y }; } return null; };
     pickups.filter(p => p.tier === 2).forEach((p, i) => { if (i % 3) return; const q = beside(p); if (q) pickups.push({ ...q, kind: 'revolver', side: true, spot: 'weapon' }); });
+    { const arms = []; for (const p of pickups.filter(p => p.spot === 'item')) { if (rects.some(r => p.x > r[0] && p.x < r[1] && p.z > r[2] && p.z < r[3]) || !arms.every(q => far(p, q, 26))) continue; const q = beside(p); if (q) { arms.push(q); pickups.push({ ...q, kind: 'bat', spot: 'melee' }); } } }      // something to hit them with about every 26 m, one in three of them there
     for (const p of pickups.filter(p => p.spot === 'item' && !(p.kinds.length === 1 && p.kinds[0] === 'medkit'))) { if (rects.some(r => p.x > r[0] && p.x < r[1] && p.z > r[2] && p.z < r[3]) || !taken.every(q => far(p, q, 11))) continue; const q = beside(p); if (q) { taken.push(q); pickups.push({ ...q, kind: 'part01', kinds: ['part'], spot: 'part' }); } }
     if (o.open) for (let i = 0; i < 5; i++) pickups.push({ x: spawns[0].x, z: spawns[0].z, y: y0, kind: 'pills', kinds: ['pills'], spot: 'air' }); pickups.forEach((p, i) => { p.id = i; });
     const { ends, ys: _, names, theme, ...rest } = o;
     return {
-      notes: write(this, boxes, o.id), campaign: true, perches: this.perches, clips: this.clips, safe: this.safe, props: this.props, beacons: this.beacons, boxes, decor: mb.decor, pickups, lights: this.lights, dyn: this.dyn, raised: this.raised, deep: [...this.cells].filter(([, q]) => q.roof).map(([k]) => { const [c, r] = k.split(','), x = this.cx(+c), z = this.cz(+r); return { x0: x - 7, x1: x + 7, z0: z - 7, z1: z + 7 }; }), navTop: 10, theme: darker(theme),
+      notes: write(this, boxes, o.id), campaign: true, perches: this.perches, clips: this.clips, safe: this.safe, benches: this.benches || [], props: this.props, beacons: this.beacons, boxes, decor: mb.decor, pickups, lights: this.lights, dyn: this.dyn, raised: this.raised, deep: [...this.cells].filter(([, q]) => q.roof).map(([k]) => { const [c, r] = k.split(','), x = this.cx(+c), z = this.cz(+r); return { x0: x - 7, x1: x + 7, z0: z - 7, z1: z + 7 }; }), navTop: 10, theme: darker(theme),
       starts, from: starts.map(q => q.name).join(' + '), start: starts[0].zone, end: ends && ends[0] ? zone(ends[0]) : null, closets: this.closets, crescendos: this.crescendos, hx: this.hx, hz: this.hz, lane: null, cells: true, finale: null, routes: this.routes, roofY: 9,
       spawns: { t0: spawns, t1: spawns, ffa: spawns }, base: { x: 0, z: 0 }, spawnX: [], ffa: [], golden: { x: 0, z: 0, y: 0 }, hill: { x: 0, z: 0, r: 1, y: 0 }, flags: [], ...rest,
     };

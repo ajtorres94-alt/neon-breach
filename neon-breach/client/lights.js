@@ -108,7 +108,7 @@ export function drawFixtures(R, built, cam, t) {
 export function drawBeams(R, built, cam, t, amount = 1) {
   if (!built || amount <= 0) return;
   for (const l of built.list) {
-    const d = Math.hypot(l.x - cam.x, l.y - cam.y, l.z - cam.z); if (d > 45 || l.kind === 'floor' || l.kind === 'tube') continue;
+    const d = Math.hypot(l.x - cam.x, l.y - cam.y, l.z - cam.z); if (d > 45 || l.kind === 'floor' || l.kind === 'tube' || l.kind === 'desk') continue;
     const k = Math.min(1.3, intensity(l, t)) * amount * (1 - d / 45); if (k < 0.02) continue;
     R.haze(l.x, l.y, l.z, l.kind === 'fire' ? 3.4 : 2.8, l.c.map(v => Math.min(1.2, v)), 0.34 * k);
   }

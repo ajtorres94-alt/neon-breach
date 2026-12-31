@@ -1,6 +1,6 @@
 """First-person hands -> client/models/hands.bin + hands.json. The CC0 MakeHuman right hand, its finger joints solved so every finger wraps the thing it holds,
 then a half-finger tactical glove sculpted over it. Poses: 'grip' (round a pistol grip, axis -y) and 'cup' (under a handguard, axis z; solved as a right hand, saved mirrored = left).
-Vertex as in car.py: p 3f, n 3b, class, shade rgb + alpha. Classes: 0 glove, 1 skin, 2 dark trim. 'support' is the off hand round a pistol. Frames match client/hands.js."""
+Vertex as in car.py: p 3f, n 3b, class, shade rgb + alpha. Classes: 0 glove, 1 skin, 2 dark trim. 'support' is the off hand round a pistol; 'fist' is closed round a handle, axis -y. Frames match client/hands.js."""
 import json, math, os, sys
 import numpy as np, bpy, bmesh
 from scipy.optimize import least_squares
@@ -41,7 +41,7 @@ def pose(x):
     return P, G
 REST = np.zeros(27)
 def solve(kind):
-    A, B = {'grip': (.0165, .0225), 'support': (.0285, .0385), 'cup': (.0265, .0265)}[kind]                                                # what is being held: half-width and half-depth of a pistol grip / handguard
+    A, B = {'grip': (.0165, .0225), 'support': (.0285, .0385), 'cup': (.0265, .0265), 'fist': (.0145, .0145)}[kind]                                                # what is being held: half-width and half-depth of a pistol grip / handguard
     def sd(p):                                                                                                # signed distance to the ellipse that the thing's cross-section is
         q = (p[0], p[2]) if kind != 'cup' else (p[0], p[1]); k = math.hypot(q[0] / A, q[1] / B); g = math.hypot(q[0] / A ** 2, q[1] / B ** 2); return (k - 1) * k / max(g, 1e-9)
     def cost(x):
@@ -52,6 +52,11 @@ def solve(kind):
                 e += [(sd(P[f, 1]) - .016) * 60, (sd(P[f, 2]) - .0095) * 130, (sd(P[f, 3]) - .0085) * 130, (sd(P[f, 4]) - .0068) * 130]; e += [(P[f, k][1] - y) * w for k, w in ((1, 40), (2, 60), (3, 60), (4, 60))]
             e += list((P[2, 2] - C(.0275, .0445, -.040)) * 70); e += list((P[2, 3] - C(.0245, .0440, -.061)) * 60); e += list((P[2, 4] - C(.0125, .0405, -.0765)) * 70)
             e += list((P[1, 2] - C(-.0125, .049, .037)) * 35); e += list((P[1, 3] - C(-.0275, .050, .006)) * 60); e += list((P[1, 4] - C(-.0265, .052, -.026)) * 70)
+        elif kind == 'fist':                                                                                  # closed round a handle, the thumb over the fingers
+            e += list((P['w'] - C(.020, -.004, .074)) * 25); e += [(P['e'] @ C(.18, -.45, .87) - 1) * 1.2]
+            for f, y in ((2, .032), (3, .0105), (4, -.0105), (5, -.0305)):
+                e += [(sd(P[f, 1]) - .016) * 60, (sd(P[f, 2]) - .0095) * 130, (sd(P[f, 3]) - .0085) * 130, (sd(P[f, 4]) - .0068) * 130]; e += [(P[f, k][1] - y) * w for k, w in ((1, 40), (2, 60), (3, 60), (4, 60))]
+            e += list((P[1, 2] - C(-.006, .044, .034)) * 30); e += list((P[1, 3] - C(-.029, .034, .010)) * 60); e += list((P[1, 4] - C(-.031, .022, -.016)) * 70)
         elif kind == 'support':                                                                               # the other hand over the first one's fingers, thumb forward along the frame
             e += list((P['w'] - C(.036, -.024, .086)) * 22); e += [(P['e'] @ C(.42, -.42, .80) - 1) * 1.2]
             for f, y in ((2, .023), (3, .002), (4, -.019), (5, -.039)):
@@ -140,7 +145,7 @@ def build(kind, tris):
         if tr < full: mod(q, 'DECIMATE', ratio=tr / full)
         me = q.data; k = len(me.vertices); pp, nn = co(q), nor(q); ca, cl = np.empty(k * 4, np.float32), np.empty(k * 4, np.float32); me.color_attributes['col'].data.foreach_get('color', ca); me.color_attributes['cls'].data.foreach_get('color', cl); ca, cl = ca.reshape(-1, 4), cl.reshape(-1, 4)
         F = np.array([f.vertices[:] for f in me.polygons]); fc = cl[F]; kc = np.where(fc[:, :, 0].max(1) > .5, 1, np.where(fc[:, :, 1].min(1) > .5, 2, 0))
-        if kind != 'grip': pp, nn, F = pp * C(-1, 1, 1), nn * C(-1, 1, 1), F[:, ::-1]
+        if kind not in ('grip', 'fist'): pp, nn, F = pp * C(-1, 1, 1), nn * C(-1, 1, 1), F[:, ::-1]
         r = np.zeros(len(F) * 3, np.dtype([('p', '<f4', 3), ('n', 'i1', 3), ('c', 'u1'), ('s', 'u1', 4)])); i = F.ravel(); r['p'] = pp[i]; r['n'] = np.round(nn[i] * 127); r['c'] = np.repeat(kc, 3); r['s'][:, :3] = np.round(np.clip(ca[i, :3], 0, 1) * 255); r['s'][:, 3] = 255; out.append(r); print(kind, len(F), 'tris', flush=True)
     return out, G
 def nor_rest(R, o):
@@ -154,8 +159,8 @@ def weights_after(o, v0, w0):
     return w / w.sum(1, keepdims=True)
 if __name__ == '__main__':
     V_, I_, J_, nv, ni = [], [], dict(parts={}, meta={}), 0, 0
-    for kind in ('grip', 'cup', 'support'):
-        rs, G = build(kind, (14000, 2000)); m = C(-1, 1, 1) if kind != 'grip' else 1
+    for kind in ('grip', 'cup', 'support', 'fist'):
+        rs, G = build(kind, (14000, 2000)); m = C(-1, 1, 1) if kind not in ('grip', 'fist') else 1
         for l, r in enumerate(rs): u, ix = np.unique(r, return_inverse=True); ix = ix.ravel(); J_['parts'][f'{kind}{l}'] = [nv, len(u), ni, len(ix)]; nv += len(u); ni += len(ix); V_.append(u); I_.append(ix.astype('<u2'))
         J_['meta'][kind] = dict(wrist=[round(float(a), 4) for a in G[:3, 3] * m], arm=[round(float(a), 4) for a in G[:3, :3] @ unit(EL) * m])
     b = np.concatenate(V_).tobytes() + np.concatenate(I_).tobytes(); open(f'{OUT}/hands.bin', 'wb').write(b); J_['nv'] = nv; json.dump(J_, open(f'{OUT}/hands.json', 'w')); print(len(b) // 1024, 'KB', J_['meta'])

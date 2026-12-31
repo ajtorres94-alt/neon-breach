@@ -1,6 +1,7 @@
 // Detailed pickup models: medkit, armour carrier, ammo crate, laser mine, throwing knives, proximity mine.
 // Each is built from real parts (cases, latches, straps, webbing, rounds, lenses ...) and then brought to PARTS_PER_GUN parts with the same
 // surface micro-detail the guns get, so a floating icon is as detailed as a gun in a player's hand. They draw through drawGun.
+import { MELEE_GUNS } from './melee.js';
 import { B, T, E, microDetail, drawGun } from './guns.js';
 
 const WHITE = [0.92, 0.92, 0.9], RED = [0.85, 0.12, 0.1], OLV = [0.27, 0.3, 0.2], OLD = [0.18, 0.2, 0.14], TAN = [0.55, 0.46, 0.32], NYL = [0.2, 0.22, 0.2], BRASS = [0.82, 0.62, 0.25], STEEL = [0.78, 0.8, 0.84], LEAT = [0.3, 0.18, 0.1];
@@ -69,7 +70,7 @@ export const itemModel = (kind) => ITEMS[kind];
 /** Draw a spinning pickup icon. d = distance from the camera (for level of detail). */
 export function drawItem(R, kind, gunDefs, x, y, z, spin, accent, d) {
   const lod = d < 10 ? {} : d < 24 ? { mid: true } : { far: true };
-  const g = gunDefs[kind];
+  const g = gunDefs[kind] || MELEE_GUNS[kind];
   if (g) {                                                                                     // weapon pickup = the real gun model, spun about its centre
     const s = 0.78, mid = (g.muzzle + 0.25) / 2 * s, rot = R.rotate(spin - Math.PI / 2, 0.05);
     const ox = x - (rot[6] * mid), oy = y - (rot[7] * mid) - 0.02, oz = z - (rot[8] * mid);

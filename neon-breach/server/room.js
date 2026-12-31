@@ -12,7 +12,7 @@ import { Streaks, UNIT_WIDS } from './streaks.js';
 import { Outbreak } from './outbreak.js';
 import { SURVIVOR_NAMES, DIFFICULTY } from '../shared/outbreak.js';
 import { obWeapon, cleanKit, EMPTY } from '../shared/gunsmith.js';
-import { isSide } from '../shared/weapons.js';
+import { isSide, slotOf, MELEE } from '../shared/weapons.js';
 
 const DT = 1 / TICK_RATE;
 const nowS = () => Date.now() / 1000;
@@ -146,7 +146,7 @@ export class Room {
     this.players.delete(from.id);
   }
   sendTakeover(p) {
-    this.send(p, { t: 'spawn', x: p.x, y: p.y, z: p.z, yaw: p.yaw, mines: 0, ob: { primary: [...p.owned].find(w => !isSide(w)) || null, side: [...p.owned].find(isSide) || null, takeover: 1 } });
+    this.send(p, { t: 'spawn', x: p.x, y: p.y, z: p.z, yaw: p.yaw, mines: 0, ob: { primary: [...p.owned].find(w => slotOf(w) === 'main') || null, side: [...p.owned].find(isSide) || null, melee: [...p.owned].find(w => MELEE[w]) || null, takeover: 1 } });
     if (this.ob) this.ob.tellParts(p);
   }
 
@@ -224,7 +224,7 @@ export class Room {
   // ------------------------------------------------------------ match lifecycle
   matchMsg() {
     return { t: 'match', map: this.ob ? this.ob.base.key || this.settings.map : this.settings.map, mode: this.settings.mode, settings: this.settings, pk: this.pickups.map(s => s.kind), phase: this.phase, cams: this.cams || [], camSeed: this.camSeed || 0,
-      ob: this.ob ? { half: this.vsHalf, vs: this.vsScore, sq: this.vsSurvSquad, chapter: this.ob.base.chapter, name: this.ob.base.name, from: this.ob.base.from } : null };
+      ob: this.ob ? { half: this.vsHalf, vs: this.vsScore, sq: this.vsSurvSquad, chapter: this.ob.base.chapter, name: this.ob.base.name, from: this.ob.base.from, stock: this.ob.layout.items.stock } : null };
   }
 
   /** Outbreak chapter start. carry: survivor state from the last chapter; layout: same barricades/items/boss (Versus second half). */
@@ -371,6 +371,8 @@ export class Room {
       case 'melee': return this.onMelee(p);
       case 'use': if (this.ob && this.phase === 'play') this.ob.onUse(p, msg.h ? 1 : 0); return;
       case 'kit': { const k = msg.k && typeof msg.k === 'object' ? msg.k : {}; p.plan = {}; for (const id of WEAPON_IDS) if (k[id]) { const c = cleanKit(id, k[id]); if (c !== EMPTY) p.plan[id] = c; } if (this.ob && p.team === 0) this.ob.refit(p, Array.isArray(msg.f) ? msg.f.slice(0, 6) : []); return; }      // what they would like on each gun; what is on it depends on the parts they have found
+      case 'swing': if (this.ob && this.phase === 'play') this.ob.onSwing(p, msg.w); return;
+      case 'take': if (this.ob && p.team === 0) this.ob.takeFromBench(p, msg.w); return;
       case 'heal': if (this.ob && this.phase === 'play') this.ob.onHeal(p, msg.h ? 1 : 0); return;
       case 'pills': if (this.ob && this.phase === 'play') this.ob.onPills(p); return;
       case 'throwi': { if (!this.ob || this.phase !== 'play') return; const o = Array.isArray(msg.o) ? msg.o : null, d = Array.isArray(msg.d) ? msg.d : null; if (!o || !d || ![...o, ...d].every(Number.isFinite)) return; const eye = [p.x, this.eyeY(p), p.z]; this.ob.onThrowItem(p, Math.hypot(o[0] - eye[0], o[1] - eye[1], o[2] - eye[2]) < 2.2 ? o : eye, norm3(d)); return; }
@@ -422,7 +424,7 @@ export class Room {
   fire(p, wid, origin, dir, ads) {
     if (!p.alive || this.phase !== 'play') return;
     if (this.ob && (p.team !== 0 || p.pinBy || p.use || (p.down && !isSide(wid)) || this.ob.state !== 'play')) return;
-    const w = this.ob ? obWeapon(wid, p.kits && p.kits[wid]) : WEAPONS[wid] || (wid === 'sentry' ? SENTRY_W : null);
+    if (MELEE[wid]) return; const w = this.ob ? obWeapon(wid, p.kits && p.kits[wid]) : WEAPONS[wid] || (wid === 'sentry' ? SENTRY_W : null);
     if (!w || !p.owned.has(wid)) return;
     const t = nowS();
     if (t - (p.lastFire[wid] || 0) < (1 / w.rate) * 0.8) return;

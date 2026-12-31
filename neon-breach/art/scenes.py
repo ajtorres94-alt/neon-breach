@@ -100,6 +100,21 @@ def bench():                # a tool bench with pegboard. Back at z = -.35
     for i in range(4): obj('pip', cyl(.032, .24, (.02 + .02 * i, .97 + .012 * (i % 2), .16 - .09 * i), 'X', 14), TRIM, (.3, .3, .32))
     for x in (-.5, .1, .6): bar((.36, .22, .4), (x, .41, 0), TRIM, (.30, .21, .12), .006)
     return 'wood2'
+def gunbench():             # where a safe room's guns are worked on: a steel-framed bench with a rubber mat, drawers, a vice, a rack board and a lamp. Back at z = -.35
+    W, S_ = (.23, .155, .085), (.10, .115, .13); R = np.random.default_rng(12)
+    bar((2.1, .06, .72), (0, .90, 0), TRIM, W, .010, 2); bar((2.12, .045, .03), (0, .90, .365), TRIM, S_, .006); [bar((.07, .87, .07), (sx * .99, .435, sz * .30), TRIM, S_, .006) for sx in (-1, 1) for sz in (-1, 1)]; bar((2.0, .035, .60), (0, .22, 0), TRIM, tuple(c * .8 for c in W), .006)
+    bar((1.10, .008, .46), (-.10, .934, .08), TRIM, (.035, .085, .055), .003); [bar((1.06, .003, .004), (-.10, .9385, -.12 + .1 * k), TRIM, (.10, .22, .15), .0004) for k in range(5)]                                            # the mat
+    bar((.52, .50, .60), (.70, .62, 0), TRIM, (.34, .045, .03), .008, 2); [(bar((.46, .125, .02), (.70, .44 + .155 * k, .305), TRIM, (.40, .055, .038), .005), bar((.20, .018, .03), (.70, .46 + .155 * k, .325), TRIM, STEEL, .005)) for k in range(3)]      # drawers
+    bar((2.1, .95, .03), (0, 1.48, -.335), TRIM, (.20, .17, .13), .005); bar((2.1, .05, .05), (0, 1.97, -.33), TRIM, S_, .006); [bar((.05, 1.10, .05), (s * 1.03, 1.45, -.33), TRIM, S_, .006) for s in (-1, 1)]
+    for i in range(20):
+        for k in range(8): bar((.010, .010, .004), (-.95 + .1 * i, 1.10 + .1 * k, -.318), TRIM, (.05, .04, .03), .0008)
+    text('GUNSMITH', .13, (0, 1.80, -.312), Matrix(), (.62, .52, .30), depth=.003)
+    for i, (x, l) in enumerate(((-.94, .20), (-.86, .26), (-.78, .17), (.80, .24), (.88, .18), (.96, .28))): bar((.018, l, .014), (x, 1.58 - l / 2, -.30), TRIM, (.34, .34, .36), .005); bar((.030, .10, .028), (x, 1.56 - l - .03, -.30), TRIM, (.42, .06, .035) if i % 2 else (.10, .10, .11), .008)
+    bar((.10, .10, .16), (-.90, .98, .20), TRIM, (.07, .11, .17), .012, 2); bar((.18, .055, .045), (-.90, 1.055, .29), TRIM, STEEL, .008); bar((.18, .055, .045), (-.90, 1.055, .22), TRIM, STEEL, .008); obj('vs', cyl(.010, .20, (-.90, 1.00, .36), 'Z', 12), TRIM, STEEL); obj('vh', cyl(.006, .15, (-.90, 1.00, .455), 'X', 10), TRIM, STEEL)      # the vice
+    tubep('lamp', [(.96, .93, -.24), (.96, 1.28, -.24), (.70, 1.55, -.10)], .011, TRIM, BLK, 10); o = lathe('shade', [(.030, 0), (.036, .03), (.105, -.085), (.098, -.085), (.030, .015)], 28, TRIM, (.07, .18, .11)); p = co(car.parts[-1]); p[:, 0] += .66; p[:, 1] += 1.56; p[:, 2] += -.08; setco(car.parts[-1], p); obj('glow', cyl(.058, .012, (.66, 1.505, -.08), 'Y', 24), LAMP, (1, .86, .62))
+    for i, c in enumerate(((.16, .20, .10), (.30, .22, .09), (.16, .20, .10))): bar((.30, .17, .34), (-.72 + .42 * i, .325, .02), TRIM, c, .006); bar((.31, .02, .35), (-.72 + .42 * i, .405, .02), TRIM, tuple(v * .8 for v in c), .004)
+    lathe('tin', [(0, .93), (.042, .93), (.042, 1.02), (.018, 1.05), (.014, 1.09), (0, 1.09)], 18, TRIM, (.45, .30, .05)); p = co(car.parts[-1]); p[:, 0] += .62; p[:, 2] += .18; setco(car.parts[-1], p); bar((.20, .03, .14), (.82, .945, .16), TRIM, (.40, .37, .30), .010, 2, rot(.3, 'Y'))
+    return 'wood2'
 def tools():                # on the floor: an open toolbox, lengths of pipe, a coil of wire
     red = (.42, .05, .035); bar((.50, .20, .24), (0, .11, 0), TRIM, red, .012, 2); bar((.44, .02, .18), (0, .205, 0), TRIM, BLK, .004); bar((.50, .05, .24), (0, .30, -.15), TRIM, tuple(c * .9 for c in red), .012, 2, rot(-1.1, 'X'))
     for i in range(5): bar((.02, .02, .3 - .03 * i), (-.16 + .08 * i, .225, .0), TRIM, (.4, .4, .42) if i % 2 else (.5, .38, .05), .005, 1, rot(.3 * i - .5, 'Y'))
@@ -142,7 +157,7 @@ def grubby(r, k=.35):
     p = r['p'].astype(float); d = (sst(.45, .72, fbm(p * C(1, .35, 1), 3.2, 4, 51)) * k + .5 * k * (1 - sst(.2, .9, p[:, 1]))) * (r["c"] < 2); r['s'][:, :3] = np.round(lerp(r['s'][:, :3] / 255., C(.10, .085, .07), d) * 255); r['s'][:, 3] = np.where(r['c'] == 0, 0, r['s'][:, 3]); return r
 if __name__ == '__main__':
     blob, idx, n = b'', {}, 0; rec = {'police': 'big', 'big2': 'big', 'wood2': 'wood', 'vinyl': 'vinyl'}; os.makedirs(TMP, exist_ok=True)
-    for f in (police, ambulance, stretcher, medbag, medcab, biocase, jerry, ammobox, locker, bench, tools, oil, ext, table, goods):
+    for f in (police, ambulance, stretcher, medbag, medcab, biocase, jerry, ammobox, locker, bench, tools, oil, ext, table, goods, gunbench):
         clear(); car.parts.clear(); kind = f(); props.AO_DIST = .9 if kind in ('police', 'big2') else .35; r = props.finish(rec[kind]); r = livery(r) if kind == 'police' else grubby(r, .35 if kind == 'big2' else .22)
         lo, hi = r['p'].min(0), r['p'].max(0); idx[f.__name__] = [n, len(r), [round(float(v), 3) for v in (*lo, *hi)]]; n += len(r); blob += r.tobytes(); print(f.__name__, len(r) // 3, 'tris', lo.round(2), hi.round(2), flush=True)
     open(f'{OUT}/scene.bin', 'wb').write(blob); json.dump(idx, open(f'{OUT}/scene.json', 'w')); print(len(blob) // 1024, 'KB')

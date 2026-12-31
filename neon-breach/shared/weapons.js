@@ -44,8 +44,21 @@ export const CATEGORIES = ['side', 'smg', 'rifle', 'shotgun', 'heavy', 'gold'];
 export const WEAPON_IDS = Object.keys(WEAPONS);
 export const WEAPON_ORDER = CATEGORIES.flatMap(c => WEAPON_IDS.filter(w => WEAPONS[w].cat === c));
 export const SIDEARMS = WEAPON_IDS.filter(w => WEAPONS[w].cat === 'side');
-/** Campaign: a survivor carries one sidearm (the pistol until they find a better one) and one of these. */
+/**
+ * Melee weapons (campaign only; models: art/melee.py). dmg per victim, rate swings a second, hit: seconds from the click to the blow, reach in metres, arc: half the angle it sweeps (radians),
+ * hits: how many it goes through, stun: how long it staggers (x a shove), knock: how hard it throws them, breaks: how much of a blow gets through a Vanguard's bone, noise as for guns.
+ */
+export const MELEE = Object.fromEntries(Object.entries({
+  knife:        { name: 'FIELD KNIFE',   dmg: 80,  rate: 2.8,  hit: 0.09, reach: 1.75, arc: 0.45, hits: 1, stun: 0,   knock: 1,   move: 1.03, noise: 0.12, style: 'stab',  color: '#cfd8e3', desc: 'Fast and nearly silent. One target at a time.' },
+  steelpipe:    { name: 'STEEL PIPE',    dmg: 90,  rate: 1.7,  hit: 0.15, reach: 1.95, arc: 0.85, hits: 2, stun: 0.7, knock: 4,   move: 1,    noise: 0.3,  style: 'swing', color: '#c79a72', desc: 'Quick enough, hits two, and staggers what it does not kill.' },
+  bat:          { name: 'BASEBALL BAT',  dmg: 75,  rate: 1.45, hit: 0.18, reach: 2.1,  arc: 1.15, hits: 5, stun: 1.1, knock: 7,   move: 1,    noise: 0.3,  style: 'swing', two: true, color: '#e0b878', desc: 'A wide swing that clears a doorway and knocks everything back.' },
+  sword:        { name: 'SWORD',         dmg: 130, rate: 1.6,  hit: 0.14, reach: 2.3,  arc: 1.0,  hits: 4, stun: 0,   knock: 1.5, move: 1,    noise: 0.15, style: 'swing', two: true, head: true, color: '#dfe6ee', desc: 'The longest reach. Goes clean through four, but staggers nobody.' },
+  sledgehammer: { name: 'SLEDGEHAMMER',  dmg: 300, rate: 0.8,  hit: 0.34, reach: 2.05, arc: 0.6,  hits: 3, stun: 1.7, knock: 8,   move: 0.93, noise: 0.5,  style: 'smash', two: true, head: true, breaks: 0.75, color: '#a9b0b8', desc: 'Slow and heavy. Floors most specials and breaks through a Vanguard\'s shields.' },
+}).map(([id, w]) => [id, { id, cat: 'melee', kind: 'melee', auto: true, mag: 1, reserve: Infinity, reload: 1, spread: 0, adsSpread: 0, pellets: 1, range: w.reach, zoom: 1, recoil: 0, hs: 1, swap: 1, aim: 1, ...w }]));
+export const MELEE_IDS = Object.keys(MELEE);
+/** Campaign: a survivor carries one sidearm (the pistol until they find a better one), one main gun and one melee weapon. */
 export const isSide = (w) => SIDEARMS.includes(w);
+export const slotOf = (w) => (MELEE[w] ? 'melee' : isSide(w) ? 'side' : 'main');
 export const PRIMARY = WEAPON_IDS.filter(w => ['smg', 'rifle', 'shotgun', 'heavy'].includes(WEAPONS[w].cat));
 
 // ---- gadgets (not in the weapon slots)

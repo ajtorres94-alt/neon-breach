@@ -13,8 +13,8 @@ import { settings } from './settings.js';
 import * as audio from './audio.js';
 import { noteAt } from './notes.js';
 import { obWeapon, cleanKit, EMPTY, partOf, describe, slotOk } from '/shared/gunsmith.js';
-import { loadKits, drawKitPart } from './gunmodels.js';
-import { isSide } from '/shared/weapons.js';
+import { loadKits, drawKitPart, loadMelee, drawMeleeModel } from './gunmodels.js';
+import { isSide, MELEE } from '/shared/weapons.js';
 
 const $ = (id) => document.getElementById(id);
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
@@ -72,13 +72,14 @@ function syncDyn(key) {
 
 export function onMatch(m) {
   OB.ents.clear(); OB.corpses = []; OB.oj.clear(); OB.heli = null; OB.falls.clear(); resetUsables(); OB.ar = []; OB.dynKey = '__'; OB.chapterMsg = null; OB.ghost = false; OB.cls = null; OB.tension = 0; OB.bruteOn = false;
-  OB.stam = SURV.stamina; OB.winded = OB.sprinting = false; OB.doorK.clear(); OB.dealt = []; OB.found = new Set(); OB.kits = {}; if (MODES[m.mode] && MODES[m.mode].outbreak) loadKits(); sendKit();
+  OB.stam = SURV.stamina; OB.winded = OB.sprinting = false; OB.doorK.clear(); OB.dealt = []; OB.found = new Set(); OB.kits = {}; if (MODES[m.mode] && MODES[m.mode].outbreak) { loadKits(); loadMelee(); } sendKit();
   OB.info = m.ob || {}; document.body.classList.toggle('outbreak', !!(MODES[m.mode] && MODES[m.mode].outbreak));
   if (MODES[m.mode] && MODES[m.mode].outbreak) { audio.setMusic('dread'); C.banner(`CHAPTER ${OB.info.chapter || ''} · ${(OB.info.name || '').toUpperCase()}`, '#e8e2d0', 3200); }
 }
 export function onSpawn(m) {
   const s = S(); OB.ghost = false; OB.stam = SURV.stamina;
   if (m.ob && m.ob.side && isSide(m.ob.side) && m.ob.side !== 'pistol') { const w = weapon(m.ob.side); delete s.inv.pistol; s.inv[m.ob.side] = { mag: w.mag, reserve: w.reserve }; s.cur = m.ob.side; }
+  if (m.ob && m.ob.melee && MELEE[m.ob.melee]) s.inv[m.ob.melee] = { mag: 1, reserve: Infinity };
   if (m.ob && m.ob.primary && WEAPONS[m.ob.primary]) { const w = weapon(m.ob.primary); s.inv[m.ob.primary] = { mag: w.mag, reserve: w.reserve }; s.cur = m.ob.primary; }
   if (m.ob && m.ob.closet) C.toast('YOU ARE IN A RESCUE CLOSET - WAIT FOR YOUR TEAM', '#ffd23f');
   if (m.ob && m.ob.takeover) C.toast('YOU TOOK OVER A SURVIVOR', '#8ef');
@@ -86,9 +87,10 @@ export function onSpawn(m) {
 /** Server messages specific to Outbreak. Returns true if handled. */
 export function onMessage(m) {
   const s = S(), b = s.body;
+  if (m.t === 'bench') { C.game.emit('bench', m.i); return true; }
   if (m.t === 'parts') {
     OB.found = new Set(m.f); OB.kits = m.k || {}; fitRounds(); C.game.emit('parts');
-    if (m.got) { const q = partOf(m.got), on = +kitOf(s.cur)[q.slot] === q.n; C.toast(`${q.p.name.toUpperCase()} · ${on ? 'FITTED' : 'FIT IT IN THE GUNSMITH (ESC)'}`, '#ffb35c'); audio.play('weapon'); }
+    if (m.got) { const q = partOf(m.got), on = +kitOf(s.cur)[q.slot] === q.n; C.toast(`${q.p.name.toUpperCase()} · ${on ? 'FITTED' : 'FIT IT AT A GUNSMITH\'S BENCH'}`, '#ffb35c'); audio.play('weapon'); }
     if (m.lost) C.toast(`YOU LOST YOUR ${m.lost === 1 ? 'GUN PART' : m.lost + ' GUN PARTS'}`, '#ff8a7a'); return true;
   }
   switch (m.t) {
@@ -204,6 +206,11 @@ export function onEvent(ev) {
     case 'airdrop': OB.falls.set(ev.id, { ...ev, t0: t }); setAir(ev.id, ev.x, ev.y, ev.z, ev.k); if (s.team === 0) C.toast('THE HELICOPTER DROPPED SOMETHING · LOOK FOR RED SMOKE', '#ff9a7a'); return true;
     case 'charge': { const e = ent(ev.i); audio.play('rammer', e ? sp(e.rx, e.ry, e.rz, 1.6) : {}); return true; }
     case 'slam': C.spark([ev.x, ev.y, ev.z], 18, [0.6, 0.56, 0.5], 6); audio.play('punch', sp(ev.x, ev.y, ev.z, 1.6)); { const d = Math.hypot(ev.x - s.body.x, ev.z - s.body.z); if (d < 9) s.shake = Math.min(1, s.shake + 0.7 * (1 - d / 9)); } return true;
+    case 'swing': { const p = s.players.get(ev.id); if (p) { p.swingAt = t; p.swingN = (p.swingN || 0) + 1; } if (ev.id !== myId && p) audio.play('melee', sp(p.rx, p.ry, p.rz, 0.6)); return true; }
+    case 'smack': {
+      const W = MELEE[ev.w], mine = ev.id === myId; ev.p.forEach((q, i) => { if (q[3] === 1) { C.spark(q, 5, [0.32, 0.02, 0.02], 3); if (i < 3) C.flesh(q, t); } else C.spark(q, 7, q[3] === 2 ? [0.8, 0.75, 0.6] : [1, 0.8, 0.45], 3.5); });
+      if (!ev.p.length) return true; const q = ev.p[0], bone = q[3] !== 1; audio.play(bone ? 'tink' : 'meleehit', mine ? { vol: 1 } : sp(q[0], q[1], q[2], 0.8)); if (mine) { s.shake = Math.min(1, s.shake + (W && W.rate < 1 ? 0.35 : 0.12)); } return true;
+    }
     case 'shove': { const p = s.players.get(ev.id); if (p) p.meleeAt = t; if (ev.id === myId) s.meleeAt = t; audio.play(ev.hit ? 'meleehit' : 'melee', ev.id === myId ? { vol: 0.8 } : (p ? sp(p.rx, p.ry, p.rz, 0.6) : {})); return true; }
     case 'alarm': audio.play('alarm'); return true;
     case 'radio': audio.play('radio'); C.banner(`YOU CALLED ${finaleOf(ev.n).leaves || 'THE BOAT'} · HOLD OUT`, '#9fd', 2600); return true;
@@ -290,7 +297,7 @@ export function actions(t, ctl, eye) {
   const useD = actionDown('use'); if (useD !== OB.useHeld) { OB.useHeld = useD; C.send({ t: 'use', h: useD ? 1 : 0 }); }
   const healD = actionDown('heal'); if (healD !== OB.healHeld) { OB.healHeld = healD; C.send({ t: 'heal', h: healD ? 1 : 0 }); }
   if (actionPressed('light')) { OB.light = !OB.light; audio.play('empty', { gain: 0.5 }); if (OB.light) C.toast('FLASHLIGHT ON', '#ffe9b0'); else C.toast(`FLASHLIGHT OFF${keyHint('light') ? ` · ${keyHint('light')} TO TURN ON` : ''}`, '#8a8f98'); }
-  if (actionPressed('beam')) { if (!weapon(s.cur).laser) C.toast('NO LASER ON THIS GUN · FIT ONE IN THE GUNSMITH', '#8a8f98'); else { OB.beam = !OB.beam; audio.play('empty', { gain: 0.4 }); C.toast(OB.beam ? 'LASER ON' : 'LASER OFF', OB.beam ? '#ff9a8a' : '#8a8f98'); } }
+  if (actionPressed('beam')) { if (!weapon(s.cur).laser) C.toast('NO LASER ON THIS GUN · FIND ONE AND FIT IT AT A BENCH', '#8a8f98'); else { OB.beam = !OB.beam; audio.play('empty', { gain: 0.4 }); C.toast(OB.beam ? 'LASER ON' : 'LASER OFF', OB.beam ? '#ff9a8a' : '#8a8f98'); } }
   if (actionPressed('pills')) C.send({ t: 'pills' });
   if (actionPressed('throwi') && (o.it || '').match(/[pmb]$/)) { C.send({ t: 'throwi', o: eye, d: dirFromAngles(s.yaw, s.pitch) }); s.throwAt = t; }
 }
@@ -320,6 +327,7 @@ function eyes(R, p, e, cam, d) {
   const r = 0.028 + d * 0.0026, a = Math.min(1, (k - 0.15) * 1.8) * (e.k === 'weeper' && e.st === 6 ? 0.14 : 0.42) * Math.min(1, 0.35 + d / 10); for (const c of p.eyes) R.haze(c[0] + v[0] / l * 0.05, c[1] + v[1] / l * 0.05, c[2] + v[2] / l * 0.05, r, [1.0, 0.56, 0.03], a);
 }
 export function drawWorld(R, t, cam) {
+  drawBenches(R, cam);
   const s = S(), map = C.game.map, fx = -Math.sin(cam.yaw), fz = -Math.cos(cam.yaw), heat = s.team === 0 && s.alive && s.adsT > 0.6 && !!weapon(s.cur).thermal; let shown = 0;
   R.style({ outline: 0.004, rim: 0.3 });
   for (const e of OB.ents.values()) {
@@ -457,6 +465,19 @@ export function drawViewmodel(R, t, cam) {
 
 /** Outline colour of a pickup in reach: what sort of thing it is. */
 export const itemColor = (k) => k.startsWith('part') ? (wanted(partOf(k)) ? [1, 0.45, 0.95] : [1, 0.7, 0.2]) : k === 'medkit' || k === 'pills' ? [0.45, 1, 0.55] : k === 'ammo' ? [1, 0.82, 0.3] : ['pipe', 'molotov', 'bile'].includes(k) ? [1, 0.55, 0.25] : [0.85, 0.93, 1];
+/** Which gunsmith's bench you stand at (its number), or -1. */
+export const benchNear = (r = 2.1) => { const b = S().body; return (C.game.map.benches || []).findIndex(q => Math.hypot(q.x + q.fx * 0.5 - b.x, q.z + q.fz * 0.5 - b.z) < r && Math.abs(q.y - b.y) < 1); };
+export const benchStock = (i) => ((OB.info || {}).stock || [])[i] || [];
+/** What lies on a bench: the five melee weapons on the board, a rifle in pieces and this bench's three parts on the mat. */
+function drawBenches(R, cam) {
+  (C.game.map.benches || []).forEach((q, i) => {
+    const d = Math.hypot(q.x - cam.x, q.z - cam.z); if (d > 22 || Math.abs(q.y - cam.y) > 6) return; const f = [q.fx, 0, q.fz], a = [q.fz, 0, -q.fx], at = (u, y, v) => [q.x + a[0] * u + f[0] * v, q.y + y, q.z + a[2] * u + f[2] * v], low = d > 6;      // a: along the bench, to the right as you look at it
+    const hang = [-f[0], 0, -f[2], 0, 1, 0, a[0], 0, a[2]];                                          // tip to the left, the landing side down
+    const have = Object.keys(S().inv).find(w => MELEE[w]); for (const [id, u, y] of [['sword', 0.34, 1.665], ['bat', 0.24, 1.535], ['sledgehammer', 0.12, 1.375], ['steelpipe', 0.06, 1.185], ['knife', 0.45, 1.185]]) if (id !== have) { const p = at(u, y, -0.285); drawMeleeModel(R, id, p, hang, { low }); }
+    if (low) return;
+    benchStock(i).forEach((k, n) => { if (hasPart(k)) return; const p = partOf(k), P = at(-0.45 + n * 0.32, 0.945 + ({ scope: 0.004, grip: 0.1, mag: 0.07 }[p.key] ?? 0.02), 0.12), yaw = Math.atan2(f[0], f[2]) + 0.5 - n * 0.4; drawKitPart(R, p.key + '_' + p.p.id, P, Array.from(R.rotate(yaw, 0, 0)), { scale: 1.2 }); });
+  });
+}
 /** A gun part in an open case, so it can be seen from across a room. */
 function drawPart(R, kind, x, y, z, spin, d) {
   const q = partOf(kind), rot = Array.from(R.rotate(spin, 0, 0)), at = (a, b, c) => [x + rot[0] * a + rot[3] * b + rot[6] * c, y + rot[1] * a + rot[4] * b + rot[7] * c, z + rot[2] * a + rot[5] * b + rot[8] * c], o = at(0, -0.1, 0);
@@ -600,8 +621,9 @@ function usePrompt() {
     const sc = d - (d > 0.1 ? (dx * fx + dz * fz) / d : 1) * 0.8; if (sc < bs) { bs = sc; best = s.pkKinds[i]; }
   });
   if (table && !(best && bs < 0.6)) return table;
-  const pt = best && partOf(best); if (pt) return `${key('use')}TAKE ${pt.p.name.toUpperCase()} · ${pt.label.toUpperCase()}`;
-  if (best) { const n = WEAPONS[best] ? WEAPONS[best].name : (ITEMS[best] || {}).name || best.toUpperCase(); return `${key('use')}${best === 'ammo' ? 'REFILL AMMO' : 'PICK UP ' + n}`; }
+  const pt = best && (bs < 0.6 || benchNear() < 0) && partOf(best); if (pt) return `${key('use')}TAKE ${pt.p.name.toUpperCase()} · ${pt.label.toUpperCase()}`;
+  if (!(best && bs < 0.6) && benchNear() >= 0) return `${key('use')}GUNSMITH'S BENCH`;
+  if (best) { const n = WEAPONS[best] || MELEE[best] ? (WEAPONS[best] || MELEE[best]).name : (ITEMS[best] || {}).name || best.toUpperCase(); return `${key('use')}${best === 'ammo' ? 'REFILL AMMO' : 'PICK UP ' + n}`; }
   if (o.it && o.it.includes('k') && s.hp < 99) return '';
   return '';
 }

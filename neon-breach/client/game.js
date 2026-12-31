@@ -11,7 +11,8 @@ import { drawSoldier } from './avatar.js';
 import { drawItem } from './items.js';
 import { buildLights, updateLights, drawFixtures, drawBeams } from './lights.js';
 import { P, stepBody, newBody, raycast, dirFromAngles } from '/shared/physics.js';
-import { WEAPONS, WEAPON_ORDER, CATEGORIES, GADGETS, MODES, PICKUP_COLORS, STREAK_INFO, STREAK_TIERS } from '/shared/weapons.js';
+import { WEAPONS, WEAPON_ORDER, CATEGORIES, GADGETS, MODES, PICKUP_COLORS, STREAK_INFO, STREAK_TIERS, MELEE, MELEE_IDS, slotOf } from '/shared/weapons.js';
+import { MELEE_GUNS, viewPose, swingU, cock } from './melee.js';
 import { reloadPose, drawProps } from './reload.js';
 import { drawProp } from './mapmesh.js';
 import { drawCameras, drawCameraCones, miniCamera } from './cameras.js';
@@ -22,7 +23,7 @@ import * as audio from './audio.js';
 import { boardHTML, esc } from './board.js';
 import * as OB from './outbreak.js';
 import { scopeLine, muzzleAdd } from './kits.js';
-import { scopeHeights, loadKits, gunReady } from './gunmodels.js';
+import { scopeHeights, loadKits, gunReady, meleeReady } from './gunmodels.js';
 import { INF, ST } from '/shared/outbreak.js';
 
 const $ = (id) => document.getElementById(id);
@@ -98,7 +99,7 @@ export function initGame() {
   R.onModels(() => { portraitCache = null; game.emit('portraits'); });
   preloadGuns(); R.models.preload();                                                         // Blender characters stream in while the menu is up
   bindCanvas(canvas); buildWheel(); S.models = () => R.models.info; S.rinfo = () => R.post;
-  OB.init({ R, S, game, send, get gore() { return GORE; }, spark: (...a) => spark(...a), toast: (...a) => toast(...a), banner: (...a) => banner(...a), spatial: (...a) => spatial(...a),
+  OB.init({ R, S, game, send, flesh: (p, t) => IMPACT.flesh(p, t), get gore() { return GORE; }, spark: (...a) => spark(...a), toast: (...a) => toast(...a), banner: (...a) => banner(...a), spatial: (...a) => spatial(...a),
     project: (x, y, z) => { const p = R.project(x, y, z); return p ? { x: p.x * S.W / canvas.width, y: p.y * S.H / canvas.height } : null; },
     los: (x, y, z) => { const e = eyePos(), d = [x - e[0], y - e[1], z - e[2]], L = Math.hypot(d[0], d[1], d[2]); return !raycast(game.map.boxes, e, [d[0] / L, d[1] / L, d[2] / L], L - 0.3); } });
   window.addEventListener('resize', resizeAll);
@@ -440,8 +441,8 @@ function onPick(ev) {
     if (S.inv[id]) S.inv[id].reserve = w.reserve; else S.inv[id] = { mag: w.mag, reserve: w.reserve };
     if (id === 'golden') S.golden = true;
     toast(w.name, w.color);
-    if (id === 'golden' || WEAPONS[S.cur].cat === 'side' || w.cat === 'heavy') selectWeapon(id, true);
-    audio.play('weapon'); return;
+    if (id === 'golden' || slotOf(S.cur) === 'side' && slotOf(id) !== 'melee' || w.cat === 'heavy' || S.cur === id) selectWeapon(id, true);
+    game.emit('parts'); audio.play('weapon'); return;
   }
   audio.play('pickup');
 }
@@ -503,7 +504,7 @@ function feed(ev) {
   const tm = teamMode();
   const colorFor = (id) => tm ? teamInfo(teamOf(id)).css : (id === game.myId ? '#ffd23f' : '#e9edf3');
   if (ev.v === 0 && !ev.cls) return;
-  const wn = INF[ev.w] ? INF[ev.w].name.toUpperCase() : ev.w === 'bleed' ? 'BLED OUT' : ev.w === 'acid' ? 'ACID' : ev.w === 'rock' ? 'ROCK' : ev.w === 'fire' ? 'FIRE' : ev.w === 'shove' ? 'SHOVE' : ev.w === 'mine' ? 'MINE' : ev.w === 'laser' ? 'LASER MINE' : ev.w === 'melee' ? 'MELEE' : ev.w === 'knife' ? 'KNIFE' : ev.w === 'fall' ? 'FELL' : ev.w === 'dog' ? 'ATTACK DOG' : ev.w === 'sentry' ? 'SENTRY GUN' : ev.w === 'rats' ? 'RAT SWARM' : ev.w === 'clone' ? 'CLONE' : (WEAPONS[ev.w] ? WEAPONS[ev.w].name : ev.w);
+  const wn = INF[ev.w] ? INF[ev.w].name.toUpperCase() : ev.w === 'bleed' ? 'BLED OUT' : ev.w === 'acid' ? 'ACID' : ev.w === 'rock' ? 'ROCK' : ev.w === 'fire' ? 'FIRE' : ev.w === 'shove' ? 'SHOVE' : ev.w === 'mine' ? 'MINE' : ev.w === 'laser' ? 'LASER MINE' : ev.w === 'melee' ? 'MELEE' : OB.active() && MELEE[ev.w] ? MELEE[ev.w].name : ev.w === 'knife' ? 'KNIFE' : ev.w === 'fall' ? 'FELL' : ev.w === 'dog' ? 'ATTACK DOG' : ev.w === 'sentry' ? 'SENTRY GUN' : ev.w === 'rats' ? 'RAT SWARM' : ev.w === 'clone' ? 'CLONE' : (WEAPONS[ev.w] ? WEAPONS[ev.w].name : ev.w);
   const a = ev.a ? `<b style="color:${colorFor(ev.a)}">${esc(nameOf(ev.a))}</b>` : '';
   const vn = ev.v === 0 ? (INF[ev.cls] ? INF[ev.cls].name : 'Infected') : nameOf(ev.v) + (ev.cls && INF[ev.cls] ? ' (' + INF[ev.cls].name + ')' : '');
   row.innerHTML = `${a}<span class="fw">${esc(wn)}${ev.hs ? ' ✦' : ''}</span><b style="color:${ev.v === 0 ? '#ff8a6a' : colorFor(ev.v)}">${esc(vn)}</b>`;
@@ -572,7 +573,7 @@ function updateWheel() {
 }
 
 // ------------------------------------------------------------------ weapons
-function owned() { return WEAPON_ORDER.filter(w => S.inv[w]); }
+function owned() { return [...WEAPON_ORDER, ...MELEE_IDS].filter(w => S.inv[w]); }
 /** A weapon's numbers: in Outbreak with the campaign's values and the player's gunsmith parts. */
 const wdef = (id) => (OB.active() ? OB.weapon(id) : WEAPONS[id]);
 function selectWeapon(id, silent) {
@@ -620,6 +621,10 @@ function tryFire(t, pressed, held) {
   if (!inv || S.phase !== 'play' || t < S.switchEnd) return;
   const want = w.auto ? held : pressed;
   if (!want) return;
+  if (w.kind === 'melee') {
+    if (t - S.lastShot < 1 / w.rate) return; S.lastShot = t; S.swingAt = t; S.swingN = (S.swingN || 0) + 1;
+    send({ t: 'swing', w: S.cur }); audio.play('melee', { vol: w.rate < 1 ? 1 : 0.75 }); return;
+  }
   if (S.reloadEnd) return;
   if (inv.mag <= 0) { if (pressed) audio.play('empty'); startReload(); return; }
   if (t - S.lastShot < 1 / w.rate) return;
@@ -676,7 +681,7 @@ function updateLocal(dt, t) {
   const ctl = controlling();
 
   // mouse / stick look, scaled by zoom so ADS aiming feels consistent
-  const ads = (ctl && actionDown('ads') || window.__ads) && S.alive && !S.reloadEnd && !OB.isInfected();
+  const ads = (ctl && actionDown('ads') || window.__ads) && S.alive && !S.reloadEnd && !OB.isInfected() && wDef.kind !== 'melee';
   S.adsT = lerp(S.adsT, ads ? 1 : 0, 1 - Math.exp(-dt * 14 / (wDef.aim || 1)));
   const zoom = lerp(1, wDef.zoom, S.adsT);
   if (ctl && S.alive && actionPressed('call') && !OB.isInfected()) openWheel();
@@ -728,8 +733,8 @@ function updateLocal(dt, t) {
       const fw = OB.forcedWeapon(); if (fw && S.cur !== fw && S.inv[fw]) selectWeapon(fw, true);
       OB.actions(t, ctl, eyePos());
       if (ctl && !OB.isInfected()) {
-        const dig = digitPressed(), prim = owned().find(w => WEAPONS[w].cat !== 'side'), side = owned().find(w => WEAPONS[w].cat === 'side') || 'pistol';
-        if (!fw) { if (dig === 1 && prim) selectWeapon(prim); if (dig === 2) selectWeapon(side); if (actionPressed('next') || actionPressed('prev')) cycleWeapon(1); }
+        const dig = digitPressed(), prim = owned().find(w => slotOf(w) === 'main'), side = owned().find(w => slotOf(w) === 'side') || 'pistol', arm = owned().find(w => slotOf(w) === 'melee');
+        if (!fw) { if (dig === 1 && prim) selectWeapon(prim); if (dig === 2) selectWeapon(side); if (dig === 3 && arm) selectWeapon(arm); if (actionPressed('next') || actionPressed('prev')) cycleWeapon(1); }
         if (actionPressed('reload')) startReload();
         if (actionPressed('melee')) doMelee(t);
         if (OB.canFire()) tryFire(t, actionPressed('fire'), actionDown('fire'));
@@ -816,7 +821,7 @@ function computeCamera(dt, t) {
 function drawViewmodel(t, cam) {
   if (!S.alive || game.view !== 'match' || window.__showcase) return;
   if (OB.active() && (OB.isInfected() || (S.players.get(game.myId) || {}).o && S.players.get(game.myId).o.st === ST.PINNED)) { OB.drawViewmodel(R, t, cam); return; }
-  const id = S.cur, w = wdef(id), gun = GUNS[id], kit = OB.active() ? OB.kitOf(id) : null; if (!gun) return;
+  const id = S.cur, w = wdef(id), gun = GUNS[id] || MELEE_GUNS[id], kit = OB.active() && !MELEE[id] ? OB.kitOf(id) : null; if (!gun) return;
   if ((w.scoped ?? id === 'sniper') && S.adsT > 0.7) return;                     // scope overlay replaces the model
   const b = S.body, sp = Math.min(1, Math.hypot(b.vx, b.vz) / 8) * (b.grounded ? 1 : 0.3);
   const bob = settings.access.reduceShake ? 0 : 1;
@@ -840,6 +845,9 @@ function drawViewmodel(t, cam) {
       x += rl.g[0]; y += rl.g[1]; z += rl.g[2]; if (gun.meta) { const up = Math.min(1, 2.5 * Math.sin(prog * Math.PI)); y += 0.075 * up; x -= 0.05 * up; } tilt += rl.g[3]; yawG = rl.g[4]; rollG = rl.g[5];
       if (window.__reloadP == null && S.reloadEnd) { S.rlCues = S.rlCues || new Set(); for (const [ct, cn] of rl.cue) { const key = cn + ct; if (prog >= ct && !S.rlCues.has(key)) { S.rlCues.add(key); if (!audio.hasSample('reload')) audio.play(cn); } } }
     } else { const dip = Math.sin(prog * Math.PI); y -= dip * 0.14; tilt -= dip * 0.5; x += dip * 0.04; }
+  }
+  if (gun.melee) {                                                  // held up and to the side, and swung by hand-made key poses (client/melee.js)
+    const q = viewPose(id, window.__swingP != null ? window.__swingP : swingU(id, S.swingAt, tt), window.__swingN ?? (S.swingN || 0)); const bx = x - 0.18, by = y + 0.2 - (gun.meta ? 0 : 0); x = q[0] + bx * 0.6; y = q[1] + (by - ad.y * 0) * 0.6; z = q[2]; yawG = q[3]; tilt = q[4]; rollG = q[5];
   }
   if (tt < S.switchEnd) { const p = (S.switchEnd - tt) / 0.3; y -= p * 0.18; tilt -= p * 0.4; }
   { const sr = S.sprintT || 0; x += sr * 0.1; y -= sr * 0.06; z += sr * 0.03; tilt -= sr * 0.5; }                // gun lowered and angled while sprinting
@@ -875,7 +883,7 @@ function drawViewmodel(t, cam) {
   // sculpted gloved hands (client/hands.js) + sleeves
   const glove = [0.2, 0.18, 0.15], gloveDk = glove.map(c => c * 0.55);
   const d1 = rl ? rl.h1 : [0, 0, 0], d2 = rl ? rl.h2 : [0, 0, 0];
-  const { w1, w2, a1, a2 } = drawGunHands(R, gun, { M: gm, P, skin, glove, d1, d2 });
+  const { w1, w2, a1, a2 } = drawGunHands(R, gun, { M: gm, P, skin, glove, d1, d2, cock: gun.melee ? cock(tilt) : 0 });
   const sleeve = (w, u, dx) => {                                    // a creased sleeve from just behind the wrist towards the elbow; it leaves the wrist the way the forearm does
     R.texture('gloveS'); const { p: s, d } = bendWrist(R, w, u, [w[0] + dx[0], w[1] + dx[1], w[2] + dx[2]], glove.map(c => c * 0.8)), k = SLEEVE / 2 - 0.022;
     const cr = Array.from(G.alignY(new Float32Array(9), d[0], d[1], d[2])); R.texture('fabric', 1); R.drawBaked(sleeveMesh(R, op.suit), s[0] + d[0] * k, s[1] + d[1] * k, s[2] + d[2] * k, cr, 0.04, 0, 1); R.texture('plain');
@@ -885,9 +893,10 @@ function drawViewmodel(t, cam) {
     R.texture('plain'); R.tube(w[0], w[1], w[2], c[0], c[1], c[2], 0.03, 0.034, gloveDk, 0.1);
     R.texture('fabric', 2); R.tube(c[0] - ux * 0.005, c[1] - uy * 0.005, c[2] - uz * 0.005, w[0] + dx, w[1] - 0.3, w[2] + dz, 0.036, 0.05, op.suit, 0.05); R.texture('plain');
   };
-  if (a1) { sleeve(w1, a1, [0.09, -0.24, 0.5]); sleeve(w2, a2, pst ? [-0.15, -0.24, 0.48] : [-0.17, -0.34, 0.42]); }
+  if (gun.melee) { if (a1) { sleeve(w1, a1, [0.10, -0.26, 0.42]); if (a2) sleeve(w2, a2, [-0.14, -0.28, 0.40]); } }
+  else if (a1) { sleeve(w1, a1, [0.09, -0.24, 0.5]); sleeve(w2, a2, pst ? [-0.15, -0.24, 0.48] : [-0.17, -0.34, 0.42]); }
   else { arm(w1, 0.1, 0.5); arm(w2, w2[0] < w1[0] - 0.06 ? -0.2 : 0.12, 0.45); }
-  if (t < S.flash) {
+  if (t < S.flash && !gun.melee) {
     R.transparent(true);
     const f = P(0, 0.02, gun.muzzle - 0.04 - mzAdd), r = 0.04 + Math.random() * 0.025;
     R.sphere(f[0], f[1], f[2], r, r, r * 2.4, [1, 0.85, 0.4], 1, 0.9);
@@ -914,8 +923,8 @@ function drawPlayerInner(pl, t, cam) {
   const op = playerPalette(pl), tm = teamMode(), ti = teamInfo(pl.team);
   const tc = tm ? ti.rgb : op.trim;
   const flash = (S.flashRemote && S.flashRemote.get(pl.id)) > t;
-  const w = WEAPONS[pl.wpn] || WEAPONS.pistol;
-  drawSoldier(R, pl, t, { op, tc, tm, gun: GUNS[pl.wpn] || GUNS.pistol, accent: hex(w.color), gold: pl.wpn === 'golden', flash, far: dd > 14, lod: dd > 11 ? 1 : 0 });
+  const w = WEAPONS[pl.wpn] || MELEE[pl.wpn] || WEAPONS.pistol;
+  drawSoldier(R, pl, t, { op, tc, tm, gun: GUNS[pl.wpn] || MELEE_GUNS[pl.wpn] || GUNS.pistol, accent: hex(w.color), gold: pl.wpn === 'golden', flash, far: dd > 14, lod: dd > 11 ? 1 : 0 });
   if (!pl.al) return;
   const ch = pl.crouch ? 0.72 : 1, cy = Math.cos(pl.ra), sy = Math.sin(pl.ra);
   const wp = (lx, ly, lz) => [pl.rx + cy * lx + sy * lz, pl.ry + ly, pl.rz - sy * lx + cy * lz];
@@ -1185,10 +1194,10 @@ export function getPortraits() {
 
 /** A picture of a gun with its parts fitted, for the gunsmith screen (drawn in the sky above the map). Null until the models are in. */
 export function gunPicture(id, kit, turn = 0, tilt = 0, W0 = 760, H0 = 330) {
-  const g = GUNS[id]; if (!R || !game.map || !g) return null; loadKits(); if (!gunReady(id) || !scopeHeights()) return null;
+  const g = GUNS[id] || MELEE_GUNS[id]; if (!R || !game.map || !g) return null; loadKits(); if (g.melee ? !meleeReady() : !gunReady(id) || !scopeHeights()) return null;
   let url = null;
   try {
-    R.resize(W0, H0); const rear = WEAPONS[id].cat === 'side' ? 0.07 : 0.33, len = Math.abs(g.muzzle) + 0.14 + rear, mid = (rear - Math.abs(g.muzzle) - 0.14) / 2, d = Math.max(0.5, len * 0.98);
+    R.resize(W0, H0); const rear = g.melee ? ({ knife: 0.0, sledgehammer: 0.26 }[id] ?? 0.12) : WEAPONS[id].cat === 'side' ? 0.07 : 0.33, len = Math.abs(g.muzzle) + 0.14 + rear, mid = (rear - Math.abs(g.muzzle) - 0.14) / 2, d = Math.max(0.5, len * 0.98);
     const yw = Math.PI / 2 + 0.31 + turn, pt = -0.2 - tilt, far = d * 1.05, cp = Math.cos(pt);                                   // the camera circles the middle of the gun
     R.begin({ x: Math.sin(yw) * cp * far, y: 99.985 - Math.sin(pt) * far, z: mid + Math.cos(yw) * cp * far, yaw: yw, pitch: pt, roll: 0, fov: 0.55 }, { brightness: 3.6, weather: 'clear', fogScale: 1, time: 0, shadowQuality: 1 });
     R.style({ outline: 0, rim: 0.35 }); drawGun(R, g, { origin: [0, 100, 0], yaw: 0, pitch: 0, accent: [0.5, 0.5, 0.5], kit }); R.style(); R.end(); url = canvas.toDataURL('image/png');
@@ -1479,8 +1488,7 @@ function updateHUD(t) {
   const w = wdef(S.cur), inv = S.inv[S.cur];
   setText('h-wpn', w ? w.name : '');
   if (inv) {
-    setText('h-mag', S.reloadEnd ? 'RELOADING' : String(inv.mag));
-    setText('h-reserve', inv.reserve === Infinity ? '∞' : String(inv.reserve));
+    const arm = !!MELEE[S.cur]; $('h-mag').parentElement.classList.toggle('hidden', arm); if (!arm) { setText('h-mag', S.reloadEnd ? 'RELOADING' : String(inv.mag)); setText('h-reserve', inv.reserve === Infinity ? '∞' : String(inv.reserve)); }
   }
   if (!OB.active()) updateStreakUI(t); else if (ksEl) ksEl.classList.add('hidden');
   OB.updateHUD(t);
@@ -1491,7 +1499,7 @@ function updateHUD(t) {
   const noNum = OB.hudCut() >= 1, key = noNum ? 'none' : owned().join(',') + S.cur;
   if (S.uiPrev.slots !== key) {
     S.uiPrev.slots = key;
-    slots.innerHTML = noNum ? '' : WEAPON_ORDER.filter(x => S.inv[x]).map(x => `<span class="${x === S.cur ? 'on' : ''}" style="--wc:${WEAPONS[x].color}">${CATEGORIES.indexOf(WEAPONS[x].cat) + 1}</span>`).join('');
+    const NO = { main: 1, side: 2, melee: 3 }, num = (x) => OB.active() ? NO[slotOf(x)] : CATEGORIES.indexOf(WEAPONS[x].cat) + 1; slots.innerHTML = noNum ? '' : owned().sort((p, q) => num(p) - num(q)).map(x => `<span class="${x === S.cur ? 'on' : ''}" style="--wc:${(WEAPONS[x] || MELEE[x]).color}">${num(x)}</span>`).join('');
   }
   // countdown / dead text
   const cd = $('h-countdown');
