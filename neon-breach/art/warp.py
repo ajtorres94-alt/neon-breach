@@ -23,6 +23,10 @@ def leg(v, J, S, k):
     a, b, c = J['th' + S], J['ca' + S], J['ft' + S]; o = v.copy(); side = np.sign(a[0])
     for p, q in ((a, b), (b, c)): d = q - p; t = ((v - p) @ d) / (d @ d); on = (t > 0) & (t <= 1) & (v[:, 0] * side > 0) & (np.linalg.norm(v - p - np.clip(t, 0, 1)[:, None] * d, axis=1) < .24); f = p + t[:, None] * d; w = sst(.10, .35, t) if p is a else 1 - sst(.80, 1.0, t); o = np.where(on[:, None], f + (v - f) * (1 + (k - 1) * w)[:, None], o)
     return o
+def joint(v, J, S, a, b, k, up, half):
+    """Thicken one joint only: k times as thick round b, on the limb that comes down from a; `up` = how far above the joint it is thickest, `half` = how far it reaches along the limb."""
+    p, c = J[a + S], J[b + S]; d = unit(c - p); r = v - c; al = r @ d; ax = c + al[:, None] * d; rad = np.linalg.norm(v - ax, axis=1); near = (v[:, 0] * np.sign(c[0]) > 0) * (1 - sst(.13, .19, rad)); w = np.exp(-(np.abs(al + up) / half) ** 2.6) * near
+    return ax + (v - ax) * (1 + (k - 1) * w)[:, None]
 def neck(v, J, dy, fwd=0., thin=1.):
     m = sst(J['neck'][1] - .04, J['head'][1] + .01, v[:, 1]) * (1 - sst(.15, .24, np.abs(v[:, 0]))); o = v + m[:, None] * V(0, dy, -fwd)
     if thin != 1: k = 1 + (thin - 1) * np.exp(-((v[:, 1] - (J['neck'][1] * .45 + J['head'][1] * .55)) / .045) ** 2) * (1 - sst(.10, .16, np.abs(v[:, 0]))); c = (J['neck'] + J['head']) / 2; o[:, 0] *= k; o[:, 2] = o[:, 2] + (v[:, 2] - c[2]) * (k - 1)

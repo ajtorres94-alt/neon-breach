@@ -128,4 +128,5 @@ Metres everywhere, y up, characters and vehicles face +z, gun muzzles point to -
 | table | 3.2 x 0.9 x 0.9 | ground, centre | 0.7k | Done |
 | goods | 3.0 x 0.2 x 0.7 | ground, centre | 1.1k | Done |
 | sandbag_a to sandbag_c | 1 x 1 x 1, scaled to each bag | centre | 0.3k | Done |
+| molotov, pipe, bile (guns/throw) | 0.07 x 0.29, 0.06 x 0.23, 0.09 x 0.15 | where the hand closes | 34k, 16k, 23k; 1.6k at a distance | Done |
 | horse_a to horse_e | 0.4 x 3.0 x 1.6 | under the platform, at the pole | 11.8k | Done |

@@ -828,11 +828,11 @@ void main(){ vec4 c = texture2D(uM, v), m = vec4(0.0); for (int i = 0; i < 12; i
     }
   }
   /** Draw a pre-baked mesh whose colours live in its vertices (no tint). */
-  function drawBaked(m, x, y, z, Rm, spec = 0, emit = 0, sc = 1) {
+  function drawBaked(m, x, y, z, Rm, spec = 0, emit = 0, sc = 1, alpha = 1) {
     if (boundMesh !== m) { bindMesh(m); boundMesh = m; }
     setModel(x, y, z, Rm || IDENT3, sc, sc, sc);
-    gl.uniform1f(U.uUseTint, 0); gl.uniform1f(U.uEmit, emit); gl.uniform1f(U.uAlpha, 1); gl.uniform1f(U.uFlash, 0); gl.uniform1f(U.uSpec, spec);
-    gl.drawArrays(gl.TRIANGLES, 0, m.count); state.tris += m.count / 3; if (marks) noteMark(m);
+    gl.uniform1f(U.uUseTint, 0); gl.uniform1f(U.uEmit, emit); gl.uniform1f(U.uAlpha, alpha); gl.uniform1f(U.uFlash, 0); gl.uniform1f(U.uSpec, spec); if (alpha < 1) { gl.enable(gl.BLEND); gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA); }
+    gl.drawArrays(gl.TRIANGLES, 0, m.count); if (alpha < 1) { gl.disable(gl.BLEND); gl.uniform1f(U.uAlpha, 1); } state.tris += m.count / 3; if (marks) noteMark(m);
     gl.uniform1f(U.uUseTint, 1); uc.tint = true; uc.emit = emit; uc.alpha = 1; uc.flash = 0; uc.spec = spec;
   }
   /** Set the dynamic-object look: outline width (metres, 0 = off) and rim-light strength. */
@@ -894,6 +894,11 @@ void main(){ vec4 c = texture2D(uM, v), m = vec4(0.0); for (int i = 0; i < 12; i
     [[0, 3, 0], [1, 4, 12], [2, 4, 28]].forEach(([i, n, at]) => { gl.enableVertexAttribArray(i); gl.vertexAttribPointer(i, n, gl.FLOAT, false, 44, at); });
     gl.drawArrays(gl.TRIANGLES, 0, d.length / 11); gl.disable(gl.POLYGON_OFFSET_FILL); gl.useProgram(main.p); boundMesh = null;
   }
+  /** Real flames on something held in first person: x, y, z in the viewmodel's own space. Draws at once. */
+  function vmFlame(list) {
+    const keep = [state.vp, state.cam, state.veils, flameQ.splice(0)]; state.vp = state.vmP; state.cam = [0, 0, 0]; state.veils = null; for (const f of list) flameQ.push(f);
+    gl.enable(gl.BLEND); gl.depthMask(false); gl.disable(gl.CULL_FACE); flushFlames(); gl.disable(gl.BLEND); gl.depthMask(true); gl.enable(gl.CULL_FACE); [state.vp, state.cam, state.veils] = keep; flameQ.push(...keep[3]);
+  }
   function flushFlames() {
     if (!flameQ.length) return;
     flameP ||= program(gl, FLAME_VS, tn(FLAME_FS), ['aPos', 'aUV']); flameB ||= gl.createBuffer();
@@ -933,7 +938,7 @@ void main(){ vec4 c = texture2D(uM, v), m = vec4(0.0); for (int i = 0; i < 12; i
     state.inVM = true; gl.uniform1f(U.uRim, 0.35); uploadLights(true);
     gl.clear(gl.DEPTH_BUFFER_BIT);
     const proj = M4.perspective(M4.ident(), fov, canvas.width / canvas.height, 0.02, 20);
-    gl.uniformMatrix4fv(U.uVP, false, proj);
+    state.vmP = Float32Array.from(proj); gl.uniformMatrix4fv(U.uVP, false, proj);
     gl.uniform1f(U.uFogOn, 0); gl.uniform1f(U.uShadowOn, 0); gl.uniform1f(U.uDynOn, 0);
     gl.uniform3fv(U.uCam, [0, 0, 0]);
     gl.uniform3fv(U.uSun, [0.35, 0.8, 0.55]);
@@ -955,7 +960,7 @@ void main(){ vec4 c = texture2D(uM, v), m = vec4(0.0); for (int i = 0; i < 12; i
     return { x: (cx / cw * 0.5 + 0.5) * canvas.width, y: (1 - (cy / cw * 0.5 + 0.5)) * canvas.height, w: cw };
   }
 
-  return { gl, setMap, resize, begin, occlude, end, flushCrowd, hdr, viewBasis, set wetK(v) { state.wetK = v; }, lit: { LP, LC, LD }, get post() { return post && post.info; }, character, survivorModel, survivor, models, onModels(f) { state.onModels = f; }, box, rbox, boxRot, limb, tube, sphere, blob, flame, card, haze, viewBasis, texture, rotate, drawMesh, meshes, rboxMesh, capsuleMesh,
+  return { gl, setMap, resize, begin, occlude, end, flushCrowd, hdr, viewBasis, set wetK(v) { state.wetK = v; }, lit: { LP, LC, LD }, get post() { return post && post.info; }, character, survivorModel, survivor, models, onModels(f) { state.onModels = f; }, box, rbox, boxRot, limb, tube, sphere, blob, flame, vmFlame, card, haze, viewBasis, texture, rotate, drawMesh, meshes, rboxMesh, capsuleMesh,
     transparent, lines, style, mark, loftMesh, drawBaked, setLights, span, beginViewmodel, endViewmodel, project, state, shadowOk, uploadTextures };
 }
 

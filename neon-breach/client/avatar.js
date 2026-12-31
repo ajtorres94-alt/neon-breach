@@ -309,7 +309,7 @@ function drawModelled(R, pl, t, o, wp, skin, J) {
   pl.mz = P(0, 0.02, gun.muzzle - 0.01);
   const glove = op.glove || [0.15, 0.145, 0.13], { w1, w2: w2_, a1, a2 } = drawGunHands(R, gun, { M, P, skin, glove, body: true, one: !!th, lod: o.far ? 1 : 0, cock: mb ? cock(mb[4]) : 0 }), w2 = th ? wp(th.hand[0], th.hand[1] - (pl.crouch ? 0.32 : 0), th.hand[2]) : w2_ || wp(-0.30, hipY - 0.02, -0.16);
   q.wrists = [w2, w1]; q.arms = [w2_ && !th ? a2 : null, a1]; const p = R.survivor(op.name, q, tc);
-  if (th) { const e = p.T[6], d = [w2[0] - e[0], w2[1] - e[1], w2[2] - e[2]], l = Math.hypot(...d) || 1; drawThrowHand(R, pl.throwK, skin, glove, w2, d.map(v => v / l), th.item, t, { lod: o.far ? 1 : 0 }); }
+  if (th) { const e = p.T[6], d = [w2[0] - e[0], w2[1] - e[1], w2[2] - e[2]], l = Math.hypot(...d) || 1; drawThrowHand(R, pl.throwK, skin, glove, w2, d.map(v => v / l), th.item, t, { lod: o.far ? 1 : 0, world: true }); }
   R.texture('plain');
   if (!o.far) for (const [w, u, el] of [[w1, a1, p.T[9]], [w2, th ? null : a2, p.T[6]]]) if (u) bendWrist(R, w, u, el, glove, 0.029, 0.037, 0.095, o.hi ? 6 : 4);                  // the gloved wrist bends from the hand into the sleeve
   if (pl.helm) { const h = p.head, st = [0.55, 0.58, 0.62]; R.rbox(h[0], h[1] + 0.05, h[2], 0.26, 0.16, 0.29, pl.ra, pl.rp, st, 0.07, 0, 1, 0.9); R.rbox(h[0], h[1] - 0.02, h[2], 0.29, 0.026, 0.32, pl.ra, pl.rp, [0.4, 0.42, 0.46], 0.012, 0, 1, 0.8); }

@@ -1,3 +1,4 @@
+import { drawThrowable } from './throwables.js';
 import { drawInfectedBody } from './avatar.js';
 
 // Procedural infected: commons, the four specials, the Brute and the Weeper, plus corpses, Outbreak items and
@@ -164,23 +165,8 @@ export function drawObItem(R, kind, x, y, z, spin, t) {
     R.rbox(x, y - 0.005, z, 0.093, 0.07, 0.093, spin, 0, [0.95, 0.95, 0.92], 0.04);
     return true;
   }
-  if (kind === 'pipe') {
-    R.tube(x - cs * 0.13, y, z + sn * 0.13, x + cs * 0.13, y, z - sn * 0.13, 0.035, 0.035, [0.4, 0.42, 0.45], 0.5);
-    R.rbox(x, y, z, 0.1, 0.075, 0.075, spin, 0, [0.85, 0.7, 0.15], 0.01);
-    R.sphere(x + cs * 0.15, y, z - sn * 0.15, 0.02, 0.02, 0.02, [1, 0.1, 0.1], Math.sin(t * 8) > 0 ? 1 : 0.2);
-    return true;
-  }
-  if (kind === 'molotov') {
-    R.tube(x, y - 0.1, z, x, y + 0.08, z, 0.05, 0.05, [0.28, 0.45, 0.25], 0.6, 0, 0.85);
-    R.tube(x, y + 0.08, z, x, y + 0.16, z, 0.018, 0.018, [0.28, 0.45, 0.25], 0.6);
-    R.tube(x, y + 0.16, z, x + 0.02, y + 0.24, z, 0.02, 0.012, [0.8, 0.75, 0.6], 0);
-    return true;
-  }
-  if (kind === 'bile') {
-    R.sphere(x, y - 0.02, z, 0.075, 0.09, 0.075, [0.6, 0.65, 0.2], 0.25, 0.9, 0.4);
-    R.tube(x, y + 0.06, z, x, y + 0.11, z, 0.035, 0.035, [0.3, 0.25, 0.2], 0);
-    return true;
-  }
+  if (kind === 'pipe') { drawThrowable(R, kind, [x, y + 0.01, z], [0, 1, 0, cs, 0, -sn, -sn, 0, -cs], t); return true; }                 // lying on its side
+  if (kind === 'molotov' || kind === 'bile') { drawThrowable(R, kind, [x, y + (kind === 'bile' ? 0.06 : 0.1), z], [cs, 0, -sn, 0, 1, 0, sn, 0, cs], t); return true; }
   return false;
 }
 

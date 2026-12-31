@@ -16,7 +16,7 @@ import { initBlaze, clearBlaze, addBlaze, fireLight, drawBlaze, drawAlight, draw
 import { drawThrowable, tumble } from './throwables.js';
 import { apeTurns } from './models.js';
 import { obWeapon, cleanKit, EMPTY, partOf, describe, slotOk, SLOT_COLORS, slotCss } from '/shared/gunsmith.js';
-import { loadKits, drawKitPart, loadMelee, drawMeleeModel } from './gunmodels.js';
+import { loadKits, drawKitPart, loadMelee, drawMeleeModel, loadThrow } from './gunmodels.js';
 import { isSide, MELEE } from '/shared/weapons.js';
 
 const $ = (id) => document.getElementById(id);
@@ -75,7 +75,7 @@ function syncDyn(key) {
 
 export function onMatch(m) {
   OB.ents.clear(); OB.corpses = []; OB.oj.clear(); OB.heli = null; OB.falls.clear(); resetUsables(); OB.ar = []; clearBlaze(); initBlaze(() => C.game.map.boxes, C.gore); OB.dynKey = '__'; OB.chapterMsg = null; OB.ghost = false; OB.cls = null; OB.tension = 0; OB.bruteOn = false;
-  OB.stam = SURV.stamina; OB.winded = OB.sprinting = false; OB.doorK.clear(); OB.dealt = []; OB.found = new Set(); OB.kits = {}; if (MODES[m.mode] && MODES[m.mode].outbreak) { loadKits(); loadMelee(); } sendKit();
+  loadThrow(); OB.stam = SURV.stamina; OB.winded = OB.sprinting = false; OB.doorK.clear(); OB.dealt = []; OB.found = new Set(); OB.kits = {}; if (MODES[m.mode] && MODES[m.mode].outbreak) { loadKits(); loadMelee(); } sendKit();
   OB.info = m.ob || {}; document.body.classList.toggle('outbreak', !!(MODES[m.mode] && MODES[m.mode].outbreak));
   if (MODES[m.mode] && MODES[m.mode].outbreak) { audio.setMusic('dread'); C.banner(`CHAPTER ${OB.info.chapter || ''} · ${(OB.info.name || '').toUpperCase()}`, '#e8e2d0', 3200); }
 }

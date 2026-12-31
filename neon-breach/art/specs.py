@@ -152,7 +152,9 @@ def w_weeper(v, J, joints):          # fingers as long as her forearms
     return Wp.neck(v, joints(v), .06, .05, .78)
 def w_brute(v, J, joints):           # a hill of shoulder with a small head sunk in it, and fists like kerbstones
     for q in 'LR': v = Wp.arm(v, J, q, 1.18, 1.34, 1.50); v = Wp.swell(v, J, J['ua' + q] + [0, .07, .02], (.22, .18, .22), .13, arms=True)
-    v = Wp.swell(v, J, J['chest'] + [0, .20, .22], (.34, .24, .24), .20); return Wp.head(v, joints(v), .84)
+    v = Wp.swell(v, J, J['chest'] + [0, .20, .22], (.34, .24, .24), .20); J = joints(v)
+    for q in 'LR': v = Wp.joint(v, J, q, 'la', 'ha', 1.17, .05, .125); v = Wp.joint(v, J, q, 'ca', 'ft', 1.42, .055, .12)                       # wrists and ankles to carry it: it runs on them
+    return Wp.head(v, joints(v), .84)
 def w_spider(v, J, joints):          # arms like legs, a waist like a wasp's, everything behind it blown up into an abdomen
     for q in 'LR': v = Wp.longer(v, J, q, .16, .24)
     J = joints(v)

@@ -69,6 +69,18 @@ export function drawMeleeModel(R, id, at, rot, { scale = 1, low = false } = {}) 
   GROUPS.forEach(([tex, cls, spec, emit], gi) => { const mesh = R.loftMesh(`melee:${id}:${gi}${low ? 'l' : ''}`, () => unpack(bluntBuf, blunt.nv, low ? p.l : p.p, c => cls.includes(c), c => c)); if (mesh && mesh.count) { R.texture(tex, 1); R.drawBaked(mesh, at[0], at[1], at[2], rot, spec, emit, scale); } });
   R.texture('plain'); return true;
 }
+// ---- what you throw (art/throwables.py): z up. Glass is a part of its own, drawn see-through over what is inside it
+let thr = null, thrBuf = null, thrAsked = false;
+export function loadThrow() {
+  if (thrAsked) return; thrAsked = true;
+  Promise.all([get('/models/guns/throw.json'), get('/models/guns/throw.bin', true)]).then(([j, b]) => { if (b.byteLength !== j.nv * 20 + Object.values(j.parts).reduce((a, p) => a + (p.p[3] + (p.l ? p.l[3] : 0)) * 2, 0)) throw new Error('file and index are out of step'); thr = j; thrBuf = b; }).catch(e => console.warn('throwables: ' + e.message));
+}
+export function drawThrowModel(R, id, at, rot, { low = false } = {}) {
+  loadThrow(); const p = thr && thr.parts[id]; if (!p) return false;
+  GROUPS.forEach(([tex, cls, spec, emit], gi) => { const mesh = R.loftMesh(`throw:${id}:${gi}${low ? 'l' : ''}`, () => unpack(thrBuf, thr.nv, low ? p.l : p.p, c => cls.includes(c), c => c)); if (mesh && mesh.count) { R.texture(gi === 1 ? 'fabric' : tex, 1); R.drawBaked(mesh, at[0], at[1], at[2], rot, gi === 1 ? 0.04 : spec, emit); } });
+  const g = !low && thr.parts[id + '_g']; if (g) { const mesh = R.loftMesh(`throw:${id}:glass`, () => unpack(thrBuf, thr.nv, g.p, () => true, c => c)); R.texture('plain', 1); R.drawBaked(mesh, at[0], at[1], at[2], rot, 2.4, 0, 1, id === 'bile' ? 0.36 : 0.5); }
+  R.texture('plain'); return true;
+}
 export const gunReady = (id) => { const f = files.get(id); if (!f && index && !files.has(id)) loadGun(id); return !!f; };
 
 // ---- guns. Class: 0 blued steel, 1 polymer, 2 wood, 3 olive polymer, 4 bare steel, 5 brass, 6 lens, 7 lit dot, 8 accent

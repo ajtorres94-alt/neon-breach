@@ -1,25 +1,17 @@
 // The three things a survivor can throw, and the arm that throws them. Drawn from any angle: in the hand, tumbling through the air.
 import { drawLooseHand } from './hands.js';
+import { drawThrowModel } from './gunmodels.js';
 import { THROW } from '/shared/outbreak.js';
 
 const e01 = (v) => { v = Math.max(0, Math.min(1, v)); return v * v * (3 - 2 * v); };
-/** kind at p; M = its axes as columns (y runs up the bottle, along the pipe). flame: draw the burning rag as solid tongues (for the hand; in the air the caller adds real fire). */
-export function drawThrowable(R, kind, p, M, t, flame = false, K = 1) {
-  const at = (a, b, c) => [p[0] + (M[0] * a + M[3] * b + M[6] * c) * K, p[1] + (M[1] * a + M[4] * b + M[7] * c) * K, p[2] + (M[2] * a + M[5] * b + M[8] * c) * K], tube = (a, b, r0, r1, col, spec = 0.2, emit = 0, al = 1) => { const u = at(...a), v = at(...b); R.tube(u[0], u[1], u[2], v[0], v[1], v[2], r0 * K, r1 * K, col, spec, emit, al); };
-  if (kind === 'pipe') {
-    const st = [0.30, 0.31, 0.33]; tube([0, -0.10, 0], [0, 0.10, 0], 0.021, 0.021, st, 0.7);
-    for (const s of [-1, 1]) { tube([0, s * 0.075, 0], [0, s * 0.115, 0], 0.029, 0.029, [0.22, 0.22, 0.24], 0.7); tube([0, s * 0.115, 0], [0, s * 0.119, 0], 0.029, 0.024, [0.22, 0.22, 0.24], 0.7); }
-    for (const y of [-0.045, 0.045]) tube([0, y - 0.012, 0], [0, y + 0.012, 0], 0.0228, 0.0228, [0.045, 0.045, 0.05], 0.3);
-    tube([0.027, -0.03, 0], [0.027, 0.035, 0], 0.011, 0.011, [0.12, 0.11, 0.08], 0.3); tube([0.03, 0.035, 0.004], [0.004, 0.088, 0.024], 0.0022, 0.0022, [0.5, 0.05, 0.03]); tube([0.03, -0.03, 0.004], [0.006, -0.08, 0.023], 0.0022, 0.0022, [0.05, 0.06, 0.4]);
-    const l = at(0.04, 0.01, 0), on = Math.sin(t * 14) > 0; R.sphere(l[0], l[1], l[2], 0.0065, 0.0065, 0.0065, on ? [1, 0.12, 0.06] : [0.25, 0.02, 0.01], on ? 1 : 0);
-  } else if (kind === 'molotov') {
-    const g = [0.10, 0.17, 0.075]; tube([0, -0.115, 0], [0, 0.045, 0], 0.036, 0.037, g, 0.9); tube([0, 0.045, 0], [0, 0.085, 0], 0.037, 0.0155, g, 0.9); tube([0, 0.085, 0], [0, 0.145, 0], 0.0155, 0.0135, g, 0.9); tube([0, 0.135, 0], [0, 0.148, 0], 0.0165, 0.0165, g, 0.9);
-    tube([0, -0.075, 0], [0, 0.015, 0], 0.0374, 0.0380, [0.20, 0.165, 0.10], 0.05); tube([0, -0.050, 0], [0, -0.038, 0], 0.0378, 0.0381, [0.075, 0.03, 0.02], 0.05); tube([0, -0.022, 0], [0, -0.016, 0], 0.0379, 0.0381, [0.075, 0.03, 0.02], 0.05);      // a paper label
-    tube([0, 0.13, 0], [0.012, 0.185, 0.006], 0.0125, 0.017, [0.42, 0.38, 0.30], 0); tube([0.012, 0.185, 0.006], [0.03, 0.205, 0.012], 0.016, 0.006, [0.09, 0.06, 0.04], 0);
-    if (flame) { const q = at(0.014, 0.18, 0.006); for (let i = 0; i < 6; i++) { const a = i * 1.05 + t * 3, f = 0.055 + 0.05 * Math.abs(Math.sin(t * (17 + i * 3) + i * 2)), r = i ? 0.012 : 0; R.tube(q[0] + Math.cos(a) * r, q[1] - 0.01, q[2] + Math.sin(a) * r, q[0] + Math.cos(a) * r * 1.8 + Math.sin(t * 9 + i) * 0.008, q[1] + f * (i ? 0.8 : 1.35), q[2] + Math.sin(a) * r * 1.8, 0.013, 0.001, i % 2 ? [1, 0.42, 0.08] : [1, 0.68, 0.22], 0, 1, 1); } }
-  } else {
-    tube([0, -0.07, 0], [0, 0.04, 0], 0.045, 0.046, [0.23, 0.26, 0.05], 0.9); tube([0, -0.078, 0], [0, -0.07, 0], 0.040, 0.045, [0.23, 0.26, 0.05], 0.9); tube([0, 0.04, 0], [0, 0.058, 0], 0.046, 0.036, [0.33, 0.36, 0.22], 0.9); tube([0, 0.056, 0], [0, 0.083, 0], 0.040, 0.040, [0.26, 0.22, 0.16], 0.6); tube([0, 0.083, 0], [0, 0.086, 0], 0.040, 0.036, [0.26, 0.22, 0.16], 0.6);
-    for (let i = 0; i < 4; i++) { const a = i * 1.7, q = at(Math.cos(a) * 0.043, -0.045 + i * 0.022, Math.sin(a) * 0.043); R.sphere(q[0], q[1], q[2], 0.009, 0.007, 0.009, [0.42, 0.44, 0.12], 0, 1, 0.9); }
+/** kind at p; M = its axes as columns (y runs up the bottle, along the pipe). flame: '' none, 'vm' in first person, 'world' anywhere else. */
+export function drawThrowable(R, kind, p, M, t, flame = '', low = false) {
+  drawThrowModel(R, kind, p, [M[0], M[1], M[2], -M[6], -M[7], -M[8], M[3], M[4], M[5]], { low });                                      // the model stands along z
+  const at = (a, b, c) => [p[0] + M[0] * a + M[3] * b + M[6] * c, p[1] + M[1] * a + M[4] * b + M[7] * c, p[2] + M[2] * a + M[5] * b + M[8] * c];
+  if (kind === 'pipe') { const l = at(-0.0262, 0.0165, 0), on = Math.sin(t * 14) > 0; R.sphere(l[0], l[1], l[2], 0.0032, 0.0032, 0.0032, on ? [1, 0.12, 0.06] : [0.3, 0.02, 0.01], on ? 1 : 0); }
+  if (kind === 'molotov' && flame) {
+    const q = at(0.002, 0.160, 0), F = []; for (let i = 0; i < 4; i++) { const s = 0.17 + i * 0.23, k = 0.85 + 0.15 * Math.sin(t * (11 + i * 4) + i * 2); F.push([q[0] + (i ? Math.cos(i * 2.1) * 0.008 : 0), q[1] - 0.022, q[2] + (i ? Math.sin(i * 2.1) * 0.008 : 0), (i ? 0.055 : 0.085), (i ? 0.085 : 0.15) * k, s, i ? 0.8 : 1]); }
+    if (flame === 'vm') R.vmFlame(F); else for (const f of F) R.flame(...f);
   }
 }
 /** Tumbling end over end, for one in flight since `age` seconds. */
@@ -43,5 +35,7 @@ export const bodyThrow = (u) => ({ hand: keys(BODY, u), item: u > 0.12 && u < RE
 /** The hand and what it holds. */
 export function drawThrowHand(R, kind, skin, glove, hand, dir, item, t, o = {}) {
   const h = drawLooseHand(R, -1, skin, glove, hand, dir, o.lod || 0); if (!item || !kind) return;
-  const y = kind === 'pipe' ? 0 : 0.03, M = h.M, p = h.pos.map((v, i) => v + M[3 + i] * y); drawThrowable(R, kind, p, M, t, true, o.scale || 1);
+  const y = kind === 'pipe' ? 0 : kind === 'bile' ? 0.012 : 0.03, U = [h.M[3], h.M[4], h.M[5]], p = h.pos.map((v, i) => v + U[i] * y);
+  let M = h.M; if (!o.world) { const k = U[2], z = [-U[0] * k, -U[1] * k, 1 - U[2] * k], l = Math.hypot(...z) || 1; z.forEach((v, i) => { z[i] = v / l; }); M = [U[1] * z[2] - U[2] * z[1], U[2] * z[0] - U[0] * z[2], U[0] * z[1] - U[1] * z[0], ...U, ...z]; }      // in first person the printed side is turned towards you
+  drawThrowable(R, kind, p, M, t, o.world ? 'world' : 'vm', !!o.lod);
 }

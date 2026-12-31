@@ -58,7 +58,8 @@ Set in `SURFACES` in `client/impacts.js`. Holes only go on real walls, floors an
 - A dead Tether's smoke is dirty grey, never green, and hides everything behind it, flames too.
 - The Brute runs on its knuckles like a gorilla (`poseApe` in client/models.js) and rears up to hit or throw. Each landing gives the picture a slight jolt; "Reduce shake" turns it off.
 - Things are thrown with the left arm (`client/throwables.js`), in first person and on teammates; the gun stays low in the right hand.
-- The horde is heard before it is seen: `roarfar` streets away, `roarloop` close, both from `art/roar.py`.
+- The horde is heard before it is seen: `roarfar` streets away, `roarloop` close, both from `art/roar.py`, with eight separate voices screaming over it (`screechloop`, `art/screech.py`). None of them may sound like a special: players listen for those.
+- What you throw is modelled (`art/throwables.py`), glass and all, with the printed side towards you in first person; anything burning in the hand uses real flames (`R.vmFlame`), never solid cones.
 - Bullet trails are short thin streaks, thinner near the eye; blood flies as fine dark drops, never as balls. A muzzle flash is a ragged star (`client/flash.js`) and lights only what is close: firing must not turn the street to daylight.
 - Wrists bend 60 degrees at most (`HOLD` in client/hands.js, `elbowFor` in client/models.js, checked by test/wrists.js).
 - What exists and what is still wanted: `asset_checklist.md`.
