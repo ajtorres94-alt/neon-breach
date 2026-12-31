@@ -1,7 +1,7 @@
 // Towns: streets on a grid of 14 m cells instead of one long snake. A cell is street, river or building; walls go up by themselves along every edge that is not
 // opened with `link`. Streets are authored in the same (u, v) coordinates as the campaign's lanes: u across (-6.5 .. 6.5), v along.
 import { Lanes, furnish, write, darker } from './campaign.js';
-import { floorAt } from './physics.js';
+import { floorAt, hitBox, raycast } from './physics.js';
 const LW = 6.5;
 export class Town extends Lanes {
   constructor(cols, rows, looks = {}) { super('id'); this.cols = cols; this.rows = rows; this.hx = cols * 7; this.hz = rows * 7; this.looks = looks; this.frames = []; this.cells = new Map(); this.links = new Map(); this.raised = []; this.starts = []; this.shelters = 0; }
@@ -100,6 +100,11 @@ export class Town extends Lanes {
     const spawns = starts[0].spawns, y0 = spawns[0].y; furnish(this, boxes, fy, { ends: [...rects, ...(o.ends || [])] });
     const pickups = []; for (const w of this.weapons) pickups.push({ x: w.x, z: w.z, y: fy(w.x, w.z, w.h0), kind: w.tier === 2 ? 'rifle' : 'smg', tier: w.tier, fixed: w.fixed, spot: 'weapon' });
     for (const it of this.items) pickups.push({ x: it.x, z: it.z, y: it.y ?? fy(it.x, it.z, it.h0), kind: it.kinds[0], kinds: it.kinds, spot: 'item' });
+    // gun parts and better pistols lie beside supplies that are already there, on the same floor or table: a place for a part about every 11 m
+    const all = boxes.filter(b => !b.clip), taken = [], far = (p, q, d) => Math.abs(p.y - q.y) > 2.5 || Math.hypot(p.x - q.x, p.z - q.z) >= d;
+    const beside = (p) => { for (const r of [0.75, 1, 0.55]) for (let k = 0; k < 12; k++) { const a = k * 2.618 + p.x, x = p.x + Math.sin(a) * r, z = p.z + Math.cos(a) * r; if (Math.abs(floorAt(plain, x, z, p.y + 0.3) - p.y) > 0.04 || hitBox(all, x, p.y + 0.03, z, 0.17, 0.4) || raycast(all, [p.x, p.y + 0.2, p.z], [Math.sin(a), 0, Math.cos(a)], r) || !pickups.every(q => far(p, q, 3) || Math.hypot(q.x - x, q.z - z) > 0.5)) continue; return { x, z, y: p.y }; } return null; };
+    pickups.filter(p => p.tier === 2).forEach((p, i) => { if (i % 3) return; const q = beside(p); if (q) pickups.push({ ...q, kind: 'revolver', side: true, spot: 'weapon' }); });
+    for (const p of pickups.filter(p => p.spot === 'item' && !(p.kinds.length === 1 && p.kinds[0] === 'medkit'))) { if (rects.some(r => p.x > r[0] && p.x < r[1] && p.z > r[2] && p.z < r[3]) || !taken.every(q => far(p, q, 11))) continue; const q = beside(p); if (q) { taken.push(q); pickups.push({ ...q, kind: 'part01', kinds: ['part'], spot: 'part' }); } }
     if (o.open) for (let i = 0; i < 5; i++) pickups.push({ x: spawns[0].x, z: spawns[0].z, y: y0, kind: 'pills', kinds: ['pills'], spot: 'air' }); pickups.forEach((p, i) => { p.id = i; });
     const { ends, ys: _, names, theme, ...rest } = o;
     return {

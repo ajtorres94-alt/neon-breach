@@ -70,6 +70,11 @@ export const PARTS = {
 /** Which slots a gun has. Sidearms have no stock; the launcher and the golden gun take nothing. */
 export const slotOk = (id, slot) => { const w = WEAPONS[id]; if (!w || id === 'launcher' || id === 'golden') return false; return !(slot === 'stock' && w.cat === 'side'); };
 export const EMPTY = '000000';
+/** Parts lie about the maps as pickups: 'part' + slot number + part number, e.g. 'part03' is the third scope. */
+export const PART_KINDS = SLOTS.flatMap(([s], i) => PARTS[s].map((_, n) => `part${i}${n + 1}`));
+export function partOf(kind) { const q = /^part([0-5])([1-8])$/.exec(kind || ''); if (!q) return null; const slot = +q[1], n = +q[2], [key, label] = SLOTS[slot], p = PARTS[key][n - 1]; return { slot, n, key, label, p, id: q[1] + q[2] }; }
+/** The same set-up with one slot changed. */
+export const withPart = (gun, code, slot, n) => { const c = [...(code || EMPTY)]; c[slot] = n; return cleanKit(gun, c.join('')); };
 /** Anything a browser sends becomes a valid code. */
 export function cleanKit(id, code) {
   code = String(code || ''); if (!/^[0-8]{6}$/.test(code)) return EMPTY;
@@ -79,11 +84,11 @@ export const partsOf = (code) => SLOTS.map(([s], i) => (code && +code[i] ? PARTS
 
 /** The campaign's own numbers: headshots always kill faster (hs = head damage x), reserves big enough for hordes, and how many infected a bullet passes through. */
 const OB = {
-  pistol: { hs: 2.6, pen: 0 }, revolver: { hs: 2.6, pen: 1, reserve: 72 }, deagle: { hs: 2.4, pen: 2, reserve: 63 },
+  pistol: { hs: 2.6, pen: 0 }, revolver: { hs: 2.6, pen: 1, reserve: Infinity }, deagle: { hs: 2.4, pen: 2, reserve: Infinity },
   smg: { hs: 2.4, pen: 0, reserve: 480 }, mp5: { hs: 2.5, pen: 0, reserve: 450 }, p90: { hs: 2.4, pen: 0, reserve: 500 },
   rifle: { hs: 2.8, pen: 1, reserve: 360 }, aug: { hs: 2.9, pen: 1, reserve: 360 }, m4: { hs: 2.7, pen: 1, reserve: 360 },
   shotgun: { hs: 1.9, pen: 1, reserve: 78 }, mossberg: { hs: 1.9, pen: 1, reserve: 80 }, spas: { hs: 1.9, pen: 1, reserve: 88 },
-  sniper: { hs: 3, pen: 4, reserve: 60 }, launcher: { pen: 0 }, golden: { pen: 0 },
+  sniper: { hs: 3, pen: 4, reserve: 60 }, launcher: { pen: 0, dmg: 600, radius: 6, reserve: 5, noRefill: true }, golden: { pen: 0 },
 };
 const cache = new Map();
 /** A weapon as the campaign uses it, with its parts fitted. Same shape as an entry of WEAPONS, plus: pen, move, swap, aim, noise and the special properties. */

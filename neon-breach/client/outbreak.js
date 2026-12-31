@@ -12,7 +12,9 @@ import { actionDown, actionPressed, input } from './input.js';
 import { settings } from './settings.js';
 import * as audio from './audio.js';
 import { noteAt } from './notes.js';
-import { obWeapon, cleanKit, EMPTY } from '/shared/gunsmith.js';
+import { obWeapon, cleanKit, EMPTY, partOf, describe, slotOk } from '/shared/gunsmith.js';
+import { loadKits, drawKitPart } from './gunmodels.js';
+import { isSide } from '/shared/weapons.js';
 
 const $ = (id) => document.getElementById(id);
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
@@ -39,11 +41,17 @@ const myO = () => (me() && me().o) || {};
 export const isInfected = () => active() && S().team === 1;
 
 // ------------------------------------------------------------------ gunsmith
-export const kitOf = (id) => cleanKit(id, settings.guns[id]);
+/** The build the player would like (saved with the settings), and what is really on the gun: in a match only parts found since they last died. */
+export const planOf = (id) => cleanKit(id, settings.guns[id]);
+export const inRun = () => active() && C.game.view === 'match' && S().team === 0;
+export const kitOf = (id) => active() ? (OB.kits || {})[id] || EMPTY : planOf(id);
+export const hasPart = (kind) => { const q = partOf(kind); return !!q && !!OB.found && OB.found.has(q.id); };
+const wanted = (q) => Object.keys(settings.guns).some(g => slotOk(g, q.key) && +planOf(g)[q.slot] === q.n);
 export const weapon = (id) => obWeapon(id, kitOf(id));
-export function sendKit() { const k = {}; for (const id of Object.keys(settings.guns)) { const c = kitOf(id); if (c !== EMPTY) k[id] = c; } if (C) C.send({ t: 'kit', k }); }
+export function sendKit(f) { const k = {}; for (const id of Object.keys(settings.guns)) { const c = planOf(id); if (c !== EMPTY) k[id] = c; } if (C) C.send({ t: 'kit', k, f }); }
 /** After a change in the middle of a match: rounds that no longer fit go back to the spare ammo. */
-export function kitChanged() { sendKit(); const inv = C && C.S.inv; if (!inv || !active()) return; for (const [id, a] of Object.entries(inv)) { const w = weapon(id); if (a.mag > w.mag) { if (a.reserve !== Infinity) a.reserve += a.mag - w.mag; a.mag = w.mag; } if (a.reserve !== Infinity) a.reserve = Math.min(a.reserve, w.reserve); } }
+export function kitChanged(f) { sendKit(f); fitRounds(); }
+function fitRounds() { const inv = C && C.S.inv; if (!inv || !active()) return; for (const [id, a] of Object.entries(inv)) { const w = weapon(id); if (a.mag > w.mag) { if (a.reserve !== Infinity) a.reserve += a.mag - w.mag; a.mag = w.mag; } if (a.reserve !== Infinity) a.reserve = Math.min(a.reserve, w.reserve); } }
 /** What the player's own body collides with: survivors are also kept off the balconies. */
 export function bodyBoxes() { const m = C.game.map; if (S().team !== 0 || !m.clips || !m.clips.length) return m.boxes; if (OB.bbKey !== OB.dynKey || OB.bbMap !== m) { OB.bbKey = OB.dynKey; OB.bbMap = m; OB.bb = m.boxes.concat(m.clips); } return OB.bb; }
 
@@ -64,12 +72,13 @@ function syncDyn(key) {
 
 export function onMatch(m) {
   OB.ents.clear(); OB.corpses = []; OB.oj.clear(); OB.heli = null; OB.falls.clear(); resetUsables(); OB.ar = []; OB.dynKey = '__'; OB.chapterMsg = null; OB.ghost = false; OB.cls = null; OB.tension = 0; OB.bruteOn = false;
-  OB.stam = SURV.stamina; OB.winded = OB.sprinting = false; OB.doorK.clear(); OB.dealt = []; sendKit();
+  OB.stam = SURV.stamina; OB.winded = OB.sprinting = false; OB.doorK.clear(); OB.dealt = []; OB.found = new Set(); OB.kits = {}; if (MODES[m.mode] && MODES[m.mode].outbreak) loadKits(); sendKit();
   OB.info = m.ob || {}; document.body.classList.toggle('outbreak', !!(MODES[m.mode] && MODES[m.mode].outbreak));
   if (MODES[m.mode] && MODES[m.mode].outbreak) { audio.setMusic('dread'); C.banner(`CHAPTER ${OB.info.chapter || ''} · ${(OB.info.name || '').toUpperCase()}`, '#e8e2d0', 3200); }
 }
 export function onSpawn(m) {
   const s = S(); OB.ghost = false; OB.stam = SURV.stamina;
+  if (m.ob && m.ob.side && isSide(m.ob.side) && m.ob.side !== 'pistol') { const w = weapon(m.ob.side); delete s.inv.pistol; s.inv[m.ob.side] = { mag: w.mag, reserve: w.reserve }; s.cur = m.ob.side; }
   if (m.ob && m.ob.primary && WEAPONS[m.ob.primary]) { const w = weapon(m.ob.primary); s.inv[m.ob.primary] = { mag: w.mag, reserve: w.reserve }; s.cur = m.ob.primary; }
   if (m.ob && m.ob.closet) C.toast('YOU ARE IN A RESCUE CLOSET - WAIT FOR YOUR TEAM', '#ffd23f');
   if (m.ob && m.ob.takeover) C.toast('YOU TOOK OVER A SURVIVOR', '#8ef');
@@ -77,6 +86,11 @@ export function onSpawn(m) {
 /** Server messages specific to Outbreak. Returns true if handled. */
 export function onMessage(m) {
   const s = S(), b = s.body;
+  if (m.t === 'parts') {
+    OB.found = new Set(m.f); OB.kits = m.k || {}; fitRounds(); C.game.emit('parts');
+    if (m.got) { const q = partOf(m.got), on = +kitOf(s.cur)[q.slot] === q.n; C.toast(`${q.p.name.toUpperCase()} · ${on ? 'FITTED' : 'FIT IT IN THE GUNSMITH (ESC)'}`, '#ffb35c'); audio.play('weapon'); }
+    if (m.lost) C.toast(`YOU LOST YOUR ${m.lost === 1 ? 'GUN PART' : m.lost + ' GUN PARTS'}`, '#ff8a7a'); return true;
+  }
   switch (m.t) {
     case 'kb': b.vx += m.vx; b.vy = Math.max(b.vy, m.vy); b.vz += m.vz; b.grounded = false; s.shake = 1; return true;
     case 'leap': b.vx = m.vx; b.vy = m.vy; b.vz = m.vz; b.grounded = false; OB.leap = { until: performance.now() / 1000 + 1.4 }; audio.play('lurker'); return true;
@@ -255,7 +269,7 @@ export function canFire() {
   if (o.u != null) return false;
   return true;
 }
-export function forcedWeapon() { const o = myO(); return o.st === ST.DOWN ? 'pistol' : null; }
+export function forcedWeapon() { const o = myO(); return o.st === ST.DOWN ? Object.keys(S().inv).find(isSide) || 'pistol' : null; }
 export const isDown = () => myO().st === ST.DOWN;
 export const isGhost = () => active() && S().team === 1 && OB.ghost;
 export const eyeHeight = () => { if (S().team === 1) { const c = OB.cls; return c === 'brute' ? 2.25 : c === 'lurker' ? 0.95 : c === 'bloater' ? 1.55 : c === 'tether' ? 1.85 : c === 'rammer' ? 1.75 : c === 'vanguard' ? 1.88 : c === 'crawler' ? 0.42 : 1.6; } return isDown() ? 0.55 : null; };
@@ -442,8 +456,18 @@ export function drawViewmodel(R, t, cam) {
 }
 
 /** Outline colour of a pickup in reach: what sort of thing it is. */
-export const itemColor = (k) => k === 'medkit' || k === 'pills' ? [0.45, 1, 0.55] : k === 'ammo' ? [1, 0.82, 0.3] : ['pipe', 'molotov', 'bile'].includes(k) ? [1, 0.55, 0.25] : [0.85, 0.93, 1];
-export function drawPickup(R, kind, x, y, z, spin, t) { return drawObItem(R, kind, x, y + 0.02, z, spin, t); }
+export const itemColor = (k) => k.startsWith('part') ? (wanted(partOf(k)) ? [1, 0.45, 0.95] : [1, 0.7, 0.2]) : k === 'medkit' || k === 'pills' ? [0.45, 1, 0.55] : k === 'ammo' ? [1, 0.82, 0.3] : ['pipe', 'molotov', 'bile'].includes(k) ? [1, 0.55, 0.25] : [0.85, 0.93, 1];
+/** A gun part in an open case, so it can be seen from across a room. */
+function drawPart(R, kind, x, y, z, spin, d) {
+  const q = partOf(kind), rot = Array.from(R.rotate(spin, 0, 0)), at = (a, b, c) => [x + rot[0] * a + rot[3] * b + rot[6] * c, y + rot[1] * a + rot[4] * b + rot[7] * c, z + rot[2] * a + rot[5] * b + rot[8] * c], o = at(0, -0.1, 0);
+  R.rbox(o[0], o[1], o[2], 0.24, 0.05, 0.42, spin, 0, [0.055, 0.06, 0.066], 0.012, 0.35); const r = at(0, -0.072, 0); R.rbox(r[0], r[1], r[2], 0.2, 0.02, 0.38, spin, 0, [0.5, 0.46, 0.38], 0.004, 0.1);
+  const lid = at(-0.25, -0.112, 0), l2 = at(-0.25, -0.092, 0); R.rbox(lid[0], lid[1], lid[2], 0.24, 0.03, 0.42, spin, 0, [0.055, 0.06, 0.066], 0.012, 0.35); R.rbox(l2[0], l2[1], l2[2], 0.2, 0.012, 0.38, spin, 0, [0.5, 0.46, 0.38], 0.004, 0.1);      // the lid lies open beside it
+  drawKitPart(R, q.key + '_' + q.p.id, at(0.01, PARTY[q.key] ?? 0, PARTZ[q.key] ?? 0), rot, { scale: 1.35, low: d > 7 });
+}
+const PARTY = { scope: -0.05, barrel: -0.025, mag: 0.03, grip: 0.08, stock: 0.01, extra: -0.025 }, PARTZ = { barrel: 0.1, stock: -0.12 };
+export function drawPickup(R, kind, x, y, z, spin, t, d = 0) {
+  if (kind.startsWith('part')) { drawPart(R, kind, x, y, z, spin, d); return true; }
+  return drawObItem(R, kind, x, y + 0.02, z, spin, t); }
 
 // ------------------------------------------------------------------ HUD (canvas)
 export function drawHud(h, W, H, t) {
@@ -571,11 +595,12 @@ function usePrompt() {
   }
   let best = null, bs = Infinity;
   map.pickups.forEach((pk, i) => {
-    if (s.pk[i] !== '1') return;
+    if (s.pk[i] !== '1' || hasPart(s.pkKinds[i])) return;
     const dx = pk.x - b.x, dz = pk.z - b.z, d = Math.hypot(dx, dz); if (d > 1.9 || Math.abs(pk.y - b.y) > 1.6) return;
     const sc = d - (d > 0.1 ? (dx * fx + dz * fz) / d : 1) * 0.8; if (sc < bs) { bs = sc; best = s.pkKinds[i]; }
   });
   if (table && !(best && bs < 0.6)) return table;
+  const pt = best && partOf(best); if (pt) return `${key('use')}TAKE ${pt.p.name.toUpperCase()} · ${pt.label.toUpperCase()}`;
   if (best) { const n = WEAPONS[best] ? WEAPONS[best].name : (ITEMS[best] || {}).name || best.toUpperCase(); return `${key('use')}${best === 'ammo' ? 'REFILL AMMO' : 'PICK UP ' + n}`; }
   if (o.it && o.it.includes('k') && s.hp < 99) return '';
   return '';

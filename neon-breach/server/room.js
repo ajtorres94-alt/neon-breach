@@ -12,6 +12,7 @@ import { Streaks, UNIT_WIDS } from './streaks.js';
 import { Outbreak } from './outbreak.js';
 import { SURVIVOR_NAMES, DIFFICULTY } from '../shared/outbreak.js';
 import { obWeapon, cleanKit, EMPTY } from '../shared/gunsmith.js';
+import { isSide } from '../shared/weapons.js';
 
 const DT = 1 / TICK_RATE;
 const nowS = () => Date.now() / 1000;
@@ -136,7 +137,7 @@ export class Room {
   }
   /** Copy a survivor's body (position, health, items, state) to another player: a joining human replaces a bot, a bot replaces a leaver. */
   takeOver(to, from) {
-    const keys = ['x', 'y', 'z', 'vx', 'vy', 'vz', 'yaw', 'pitch', 'hp', 'tmp', 'downs', 'downHp', 'down', 'dead', 'closet', 'alive', 'kit', 'pills', 'thr', 'wpn', 'maxFlow', 'deadAt', 'bileUntil', 'spawnI', 'startK', 'from', 'way', 'grp', 'kills', 'ck', 'sk', 'int', 'grounded', 'crouch'];
+    const keys = ['x', 'y', 'z', 'vx', 'vy', 'vz', 'yaw', 'pitch', 'hp', 'tmp', 'downs', 'downHp', 'down', 'dead', 'closet', 'alive', 'kit', 'pills', 'thr', 'found', 'kits', 'wpn', 'maxFlow', 'deadAt', 'bileUntil', 'spawnI', 'startK', 'from', 'way', 'grp', 'kills', 'ck', 'sk', 'int', 'grounded', 'crouch'];
     for (const k of keys) if (from[k] !== undefined) to[k] = from[k];
     to.owned = new Set(from.owned || ['pistol']); to.team = 0; to.squad = from.squad; to.carryKey = from.carryKey;
     to.pinBy = from.pinBy || null; if (to.pinBy) to.pinBy.pinV = to;
@@ -145,7 +146,8 @@ export class Room {
     this.players.delete(from.id);
   }
   sendTakeover(p) {
-    this.send(p, { t: 'spawn', x: p.x, y: p.y, z: p.z, yaw: p.yaw, mines: 0, ob: { primary: [...p.owned].find(w => w !== 'pistol') || null, takeover: 1 } });
+    this.send(p, { t: 'spawn', x: p.x, y: p.y, z: p.z, yaw: p.yaw, mines: 0, ob: { primary: [...p.owned].find(w => !isSide(w)) || null, side: [...p.owned].find(isSide) || null, takeover: 1 } });
+    if (this.ob) this.ob.tellParts(p);
   }
 
   fillBots(silent) {
@@ -255,7 +257,7 @@ export class Room {
       this.ob = null; this.teamScore = [...this.vsScore];
       this.endMatch(w); return;
     }
-    if (!res.ok) return this.startOutbreak(this.chapterCarry, null);         // wiped: try the chapter again from its start
+    if (!res.ok) { for (const c of this.chapterCarry.values()) { c.found = null; c.kits = null; } return this.startOutbreak(this.chapterCarry, null); }         // wiped: try the chapter again from its start
     if (res.final) { this.ob = null; this.endMatch({ type: 'team', id: 0, campaign: true }); return; }
     const carry = ob.collectCarry();
     this.arrive = ob.base.exits ? ob.finN : null; this.settings.map = ob.base.next;
@@ -368,7 +370,7 @@ export class Room {
       case 'throw': return this.onThrow(p, msg);
       case 'melee': return this.onMelee(p);
       case 'use': if (this.ob && this.phase === 'play') this.ob.onUse(p, msg.h ? 1 : 0); return;
-      case 'kit': { const k = msg.k && typeof msg.k === 'object' ? msg.k : {}; p.kits = {}; for (const id of WEAPON_IDS) if (k[id]) { const c = cleanKit(id, k[id]); if (c !== EMPTY) p.kits[id] = c; } return; }
+      case 'kit': { const k = msg.k && typeof msg.k === 'object' ? msg.k : {}; p.plan = {}; for (const id of WEAPON_IDS) if (k[id]) { const c = cleanKit(id, k[id]); if (c !== EMPTY) p.plan[id] = c; } if (this.ob && p.team === 0) this.ob.refit(p, Array.isArray(msg.f) ? msg.f.slice(0, 6) : []); return; }      // what they would like on each gun; what is on it depends on the parts they have found
       case 'heal': if (this.ob && this.phase === 'play') this.ob.onHeal(p, msg.h ? 1 : 0); return;
       case 'pills': if (this.ob && this.phase === 'play') this.ob.onPills(p); return;
       case 'throwi': { if (!this.ob || this.phase !== 'play') return; const o = Array.isArray(msg.o) ? msg.o : null, d = Array.isArray(msg.d) ? msg.d : null; if (!o || !d || ![...o, ...d].every(Number.isFinite)) return; const eye = [p.x, this.eyeY(p), p.z]; this.ob.onThrowItem(p, Math.hypot(o[0] - eye[0], o[1] - eye[1], o[2] - eye[2]) < 2.2 ? o : eye, norm3(d)); return; }
@@ -419,7 +421,7 @@ export class Room {
   /** Authoritative hitscan. Shared by humans and bots. */
   fire(p, wid, origin, dir, ads) {
     if (!p.alive || this.phase !== 'play') return;
-    if (this.ob && (p.team !== 0 || p.pinBy || p.use || (p.down && wid !== 'pistol') || this.ob.state !== 'play')) return;
+    if (this.ob && (p.team !== 0 || p.pinBy || p.use || (p.down && !isSide(wid)) || this.ob.state !== 'play')) return;
     const w = this.ob ? obWeapon(wid, p.kits && p.kits[wid]) : WEAPONS[wid] || (wid === 'sentry' ? SENTRY_W : null);
     if (!w || !p.owned.has(wid)) return;
     const t = nowS();

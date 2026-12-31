@@ -4,7 +4,7 @@ import { wayCosts } from './fields.js';
 import { P, hitBox, stepBody, raycast, dirFromAngles, norm3 } from '../shared/physics.js';
 import { nearestNode, findPath } from '../shared/nav.js';
 import { SURV, INF } from '../shared/outbreak.js';
-import { WEAPONS } from '../shared/weapons.js';
+import { WEAPONS, isSide } from '../shared/weapons.js';
 import { obWeapon } from '../shared/gunsmith.js';
 
 const angDiff = (a, b) => { let d = b - a; while (d > Math.PI) d -= 2 * Math.PI; while (d < -Math.PI) d += 2 * Math.PI; return d; };
@@ -107,8 +107,8 @@ export function survivorBotThink(ob, p, dt, t) {
     if (nt && (!b.threat || nt.a !== b.threat.a)) b.reactAt = t + 0.22 + Math.random() * 0.2;
     b.threat = nt;
   }
-  const primary = [...p.owned].filter(w => w !== 'pistol' && WEAPONS[w]).sort((a, c) => (RANK[c] || 1) - (RANK[a] || 1))[0];
-  p.wpn = p.down ? 'pistol' : (primary || 'pistol');
+  const primary = [...p.owned].filter(w => !isSide(w) && WEAPONS[w]).sort((a, c) => (RANK[c] || 1) - (RANK[a] || 1))[0];
+  const side = [...p.owned].find(isSide) || 'pistol'; p.wpn = p.down ? side : (primary || side);
   const tgt = b.threat && !b.threat.a.dead && (b.threat.a.ent || b.threat.a.alive) ? b.threat : null;
 
   // ---- shooting (also from the ground while incapacitated; not while pinned or busy)
@@ -166,7 +166,7 @@ export function survivorBotThink(ob, p, dt, t) {
       for (const s of room.pickups) {
         if (!s.active) continue;
         const d = Math.hypot(s.x - p.x, s.z - p.z); if (d > bd || Math.abs(s.y - p.y) > 1.5) continue;
-        const k = s.kind, useful = WEAPONS[k] ? (RANK[k] || 1) > (RANK[primary] || 0) + (primary ? 0.5 : -1) : k === 'medkit' ? !p.kit : k === 'pills' ? !p.pills : (k === 'pipe' || k === 'molotov' || k === 'bile') ? !p.thr : false;
+        const k = s.kind, useful = k === 'launcher' || isSide(k) ? false : WEAPONS[k] ? (RANK[k] || 1) > (RANK[primary] || 0) + (primary ? 0.5 : -1) : k === 'medkit' ? !p.kit : k === 'pills' ? !p.pills : (k === 'pipe' || k === 'molotov' || k === 'bile') ? !p.thr : false;
         if (useful && !(b.skip && b.skip.has(s.id))) { bd = d; best = s; }
       }
       if (best) {

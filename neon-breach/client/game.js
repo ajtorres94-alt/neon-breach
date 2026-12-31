@@ -433,10 +433,10 @@ function onPick(ev) {
     const it = { medkit: ['MEDKIT' + tip('heal', 'HOLD # TO HEAL'), '#ff7b8b'], pills: ['PILLS' + tip('pills', '# FOR +50 TEMP HEALTH'), '#7dffb0'], pipe: ['PIPE BOMB' + tip('throwi', '# TO THROW'), '#ffb35c'], molotov: ['MOLOTOV' + tip('throwi', '# TO THROW'), '#ff8a4a'], bile: ['BILE JAR' + tip('throwi', '# TO THROW'), '#d8e05a'] }[ev.k];
     if (it) toast(it[0], it[1]);
   }
-  else if (T === 'ammo') { for (const k of Object.keys(S.inv)) { const w = wdef(k); if (w.reserve !== Infinity) S.inv[k].reserve = w.reserve; } toast('AMMO', '#ffe66d'); }
+  else if (T === 'ammo') { for (const k of Object.keys(S.inv)) { const w = wdef(k); if (w.reserve !== Infinity && !w.noRefill) S.inv[k].reserve = w.reserve; } toast('AMMO', '#ffe66d'); }
   else if (T === 'weapon' || T === 'golden') {
     const id = ev.w, w = wdef(id);
-    if (ev.drop) { delete S.inv[ev.drop]; if (S.cur === ev.drop) S.cur = 'pistol'; }
+    if (ev.drop) { delete S.inv[ev.drop]; if (S.cur === ev.drop) S.cur = id; }
     if (S.inv[id]) S.inv[id].reserve = w.reserve; else S.inv[id] = { mag: w.mag, reserve: w.reserve };
     if (id === 'golden') S.golden = true;
     toast(w.name, w.color);
@@ -728,8 +728,8 @@ function updateLocal(dt, t) {
       const fw = OB.forcedWeapon(); if (fw && S.cur !== fw && S.inv[fw]) selectWeapon(fw, true);
       OB.actions(t, ctl, eyePos());
       if (ctl && !OB.isInfected()) {
-        const dig = digitPressed(), prim = owned().find(w => w !== 'pistol');
-        if (!fw) { if (dig === 1 && prim) selectWeapon(prim); if (dig === 2) selectWeapon('pistol'); if (actionPressed('next') || actionPressed('prev')) cycleWeapon(1); }
+        const dig = digitPressed(), prim = owned().find(w => WEAPONS[w].cat !== 'side'), side = owned().find(w => WEAPONS[w].cat === 'side') || 'pistol';
+        if (!fw) { if (dig === 1 && prim) selectWeapon(prim); if (dig === 2) selectWeapon(side); if (actionPressed('next') || actionPressed('prev')) cycleWeapon(1); }
         if (actionPressed('reload')) startReload();
         if (actionPressed('melee')) doMelee(t);
         if (OB.canFire()) tryFire(t, actionPressed('fire'), actionDown('fire'));
@@ -992,11 +992,11 @@ function drawWorldObjects(t, cam) {
   const spin = t * 1.6;
   // pickups
   mp.pickups.forEach((p, i) => {
-    if (S.pk[i] !== '1') return;
+    if (S.pk[i] !== '1' || OB.active() && OB.hasPart(S.pkKinds[i])) return;
     const kind = S.pkKinds[i], col = hex(PICKUP_COLORS[kind] || '#fff'), y = p.y + 0.85 + Math.sin(t * 2 + i) * 0.09;
     if (OB.active()) {
       const far = Math.hypot(p.x - cam.x, p.z - cam.z), y0 = Math.abs(p.y + 0.9 - cam.y); if (S.team === 0 && far < 3 && y0 < 2.4) R.mark(OB.itemColor(kind), Math.min(1, (3 - far) * 2.5) * 0.95);                             // within three metres it lights up round the edge
-      if (kind === 'ammo' ? !drawProp(R, 'ammopile', [p.x, p.y, p.z], i * 2.1) : !OB.drawPickup(R, kind, p.x, p.y + 0.12, p.z, i * 1.3, t)) drawItem(R, kind, GUNS, p.x, p.y + 0.22, p.z, i * 1.3 + Math.PI / 2, col, far);
+      if (kind === 'ammo' ? !drawProp(R, 'ammopile', [p.x, p.y, p.z], i * 2.1) : !OB.drawPickup(R, kind, p.x, p.y + 0.12, p.z, i * 1.3, t, far)) drawItem(R, kind, GUNS, p.x, p.y + 0.22, p.z, i * 1.3 + Math.PI / 2, col, far);
       R.mark(null); return;
     }
     const sc = Math.cos(spin), ss = Math.sin(spin);                                // spin direction (local +x -> world)
@@ -1368,7 +1368,7 @@ function drawMini(t) {
   if (S.flags) S.flags.forEach((f, i) => { mctx.fillStyle = teamInfo(i).css; mctx.fillRect(f[2] * ppu - 4, f[4] * ppu - 4, 8, 8); });
   if (game.mode === 'gg' && S.goldenW && S.goldenW[0] == null) dot(S.goldenW[1], S.goldenW[2], 4, '#ffd23f');
   for (const k2 of S.tokens) dot(k2[1], k2[3], 3, teamInfo(k2[4]).css);
-  mp.pickups.forEach((p, i) => { if (S.pk[i] === '1') dot(p.x, p.z, 1.8, PICKUP_COLORS[S.pkKinds[i]] || '#fff'); });
+  mp.pickups.forEach((p, i) => { if (S.pk[i] === '1' && !OB.hasPart(S.pkKinds[i])) dot(p.x, p.z, 1.8, PICKUP_COLORS[S.pkKinds[i]] || '#fff'); });
   for (const m of S.minesWorld) { if (teamMode() ? m[7] === S.team : m[8] === game.myId) dot(m[1], m[3], 2, '#6f6'); }
   for (const L of S.lz) { if (teamMode() ? L[8] === S.team : L[9] === game.myId) dot(L[1], L[3], 2, '#f66'); }
   for (const c of S.calls) { const col = CALLS.find(x => x.k === c.k).css, age = t - c.t; dot(c.p[0], c.p[2], 4, col); mctx.strokeStyle = col; mctx.lineWidth = 2; mctx.globalAlpha = Math.max(0, 1 - (age % 1)); mctx.beginPath(); mctx.arc(c.p[0] * ppu, c.p[2] * ppu, 4 + (age % 1) * 14, 0, 7); mctx.stroke(); mctx.globalAlpha = 1; }

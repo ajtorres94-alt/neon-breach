@@ -72,8 +72,10 @@ export const ITEMS = {
 export const THROWABLES = ['pipe', 'molotov', 'bile'];
 
 /** Weapon tiers: the start safe room holds tier 1, weapon caches deeper in hold tier 2. */
-export const TIER1 = ['smg', 'mp5', 'mossberg', 'shotgun'];
+export const TIER1 = ['smg', 'mp5', 'p90', 'mossberg', 'shotgun'];
 export const TIER2 = ['rifle', 'm4', 'aug', 'spas', 'sniper'];
+/** Better pistols: they replace the one everybody starts with. */
+export const SIDE2 = ['revolver', 'deagle'];
 
 /** AI Director tuning (after Valve's GDC 2009 talk on Left 4 Dead: intensity per survivor, build up / sustain peak / peak fade / relax). */
 export const DIRECTOR = {
@@ -105,7 +107,7 @@ export const DIFFICULTY = {
 };
 
 /** The police helicopter: seconds until its first pass and between passes, how high and fast it flies, how far out it comes from, and what it may drop (kind, weight). */
-export const HELI = { first: [40, 75], every: [80, 130], height: 21, speed: 15, reach: 105, fall: 1.9, drops: [['medkit', 24], ['pills', 20], ['pipe', 15], ['molotov', 14], ['bile', 9], ['rifle', 5], ['m4', 5], ['aug', 4], ['spas', 5], ['sniper', 3]] };
+export const HELI = { first: [40, 75], every: [80, 130], height: 21, speed: 15, reach: 105, fall: 1.9, drops: [['medkit', 24], ['pills', 20], ['pipe', 15], ['molotov', 14], ['bile', 9], ['rifle', 5], ['m4', 5], ['aug', 4], ['spas', 5], ['sniper', 3], ['launcher', 4], ['part', 12]] };
 
 /** Survivor names for bots (players keep their codenames). */
 export const SURVIVOR_NAMES = ['Rook', 'Dace', 'Marla', 'Juno', 'Tobin', 'Vee', 'Hollis', 'Price'];

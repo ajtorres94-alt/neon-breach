@@ -1,0 +1,30 @@
+// Gun parts: found on the maps, kept until you die. Also the better pistols and the launcher.
+let fake = 1.8e12; Date.now = () => fake;
+const { Room } = await import('../server/room.js'), { partOf, PART_KINDS, EMPTY, obWeapon } = await import('../shared/gunsmith.js'), { MAP_IDS } = await import('../shared/maps.js'), { WEAPONS } = await import('../shared/weapons.js'), { INF } = await import('../shared/outbreak.js'), { hitBox } = await import('../shared/physics.js');
+let fails = 0; const ok = (c, m) => { console.log(`  ${c ? '✓' : '✗'} ${m}`); if (!c) fails++; };
+function make(map = 'blackout', n = 1, mode = 'campaign') {
+  const r = new Room('P' + map + n + mode, { settings: { map, mode } }); clearInterval(r.interval); const got = []; const H = Array.from({ length: n }, (_, i) => { got[i] = []; return r.join({ readyState: 1, send: (s) => got[i].push(JSON.parse(s)) }, 'P' + i, 0); });
+  r.handle(H[0], { t: 'kit', k: { rifle: '300000' } }); r.startMatch(); for (let i = 0; i < 100; i++) { fake += 1000 / 30; r.update(); } r.ob.director.tick = () => {}; r.ob.ents.length = 0; for (const p of H) p.lastIn = 1e12;
+  const tick = (s) => { for (let i = 0; i < s * 30; i++) { fake += 1000 / 30; r.update(); } }; return { r, ob: r.ob, H, got, tick };
+}
+const last = (g, f = () => true) => g.filter(m => m.t === 'parts' && f(m)).pop();
+
+console.log('On the maps');
+for (const map of MAP_IDS) { const n = [], slots = [], bad = []; for (let i = 0; i < 6; i++) { const { r, ob } = make(map, 6), L = r.pickups.filter(s => s.active && s.kind.startsWith('part')); n.push(L.length); const six = new Set(L.slice(0, 12).map(s => partOf(s.kind).slot)).size; slots.push(six); if (new Set(L.map(s => s.kind)).size !== L.length) bad.push('twice'); for (const s of L) if (hitBox(ob.map.boxes, s.x, s.y + 0.05, s.z, 0.1, 0.25) || !ob.node(s.x, s.y, s.z)) bad.push([s.x, s.y, s.z].join()); r.destroy(); }
+  ok(Math.min(...n) >= 12 && Math.max(...n) <= 24 && Math.min(...slots) === 6 && !bad.length, `${map}: ${Math.min(...n)} to ${Math.max(...n)} parts, all six slots among the first twelve, none inside anything ${bad.slice(0, 3)}`); }
+
+console.log('Finding and losing');
+{ const { r, ob, H: [me, mate], got, tick } = make('blackout', 2);
+  ok(!me.found.size && !me.kits.rifle, 'everybody starts with guns as they come, whatever they planned');
+  const spot = r.pickups.find(s => s.spot === 'part'); Object.assign(spot, { kind: 'part03', active: true }); const go = (p, s) => { Object.assign(p, { x: s.x, y: s.y, z: s.z + 0.3, yaw: 0 }); ob.takePickup(p, s); };
+  go(me, spot); ok(me.found.has('03') && me.kits.rifle === '300000' && me.kits.pistol === '300000', 'a part goes on every gun with room for it'); ok(spot.active && last(got[0]).got === 'part03', 'and stays for the others'); ok(ob.takePickup(me, spot) === false, 'but not twice for one person'); go(mate, spot); ok(mate.found.has('03'), 'a teammate can take it too');
+  spot.kind = 'part05'; go(me, spot); ok(me.kits.rifle === '300000', 'a second scope does not push the first off'); r.handle(me, { t: 'kit', k: { rifle: '500000' }, f: [['rifle', 0, 5]] }); ok(me.kits.rifle === '500000' && me.kits.pistol === '300000', 'the gunsmith swaps parts that have been found'); r.handle(me, { t: 'kit', k: { rifle: '580000' }, f: [['rifle', 1, 8]] }); ok(me.kits.rifle === '500000', 'and not one that has not'); r.handle(me, { t: 'kit', k: {}, f: [['pistol', 0, 0], ['x', 9, 9], 5] }); ok(me.kits.pistol === EMPTY, 'a part can come off');
+  spot.kind = 'part18'; go(me, spot); r.handle(me, { t: 'kit', k: { rifle: '580000' } }); ok(me.kits.rifle === '580000', 'planned parts fit themselves');
+  ob.goDown(me); ok(me.down && me.found.size === 3, 'going down costs nothing'); const c = ob.collectCarry().get(me.carryKey); ok(c.found.length === 3 && c.kits.rifle === '580000', 'they come along to the next chapter');
+  ob.die(me); ok(!me.found.size && !Object.keys(me.kits).length && last(got[0]).lost === 3, 'dying loses them all'); ok(mate.found.size === 1, 'only your own'); ok(ob.collectCarry().get(me.carryKey).found === null, 'and nothing is carried over'); me.dead = false; me.alive = true; go(me, spot); ok(me.found.has('18'), 'the same part can be found again'); r.destroy(); }
+{ const { r, ob, H: [me], tick } = make('blackout', 1); ob.givePart(me, 'part21'); r.chapterCarry = ob.collectCarry(); ob.wipe(); ok(!me.found.size, 'a wipe loses them'); tick(8); ok(r.ob !== ob && !me.found.size, 'and the chapter starts again without'); r.destroy(); }
+
+console.log('Better pistols and the launcher');
+{ const { r, ob, H: [me], tick } = make('blackout', 1), s = r.pickups[ob.base.pickups.findIndex(q => q.side)]; ok(s && ['revolver', 'deagle'].includes(s.kind), `a ${s && WEAPONS[s.kind].name} lies on the way`); ob.takePickup(me, { ...s, kind: 'rifle' }); ob.takePickup(me, { ...s, kind: 'deagle' }); ok([...me.owned].sort().join() === 'deagle,rifle', 'it takes the place of the pistol only'); ob.goDown(me); const f = me.lastFire.deagle; r.fire(me, 'deagle', [me.x, me.y + 1, me.z], [0, 0, -1], false); ok(me.lastFire.deagle !== f, 'and is what you fire when you are down'); ok(ob.collectCarry().get(me.carryKey).side === 'deagle', 'it comes along too');
+  me.down = false; me.hp = 100; ob.takePickup(me, { ...s, kind: 'launcher' }); const n = ob.map.nav.nodes.find(q => q.y === 0 && ob.base.flow[q.i] > 40 && !hitBox(ob.map.boxes, q.x, 0.1, q.z - 6, 0.5, 1.7) && !hitBox(ob.map.boxes, q.x, 0.1, q.z - 3, 0.5, 1.7)); Object.assign(me, { x: n.x, y: 0, z: n.z }); const E = [0, 1, 2, 3].map(i => { const e = ob.spawnInfected('common', n); Object.assign(e, { x: n.x + i * 0.7 - 1, y: 0, z: n.z - 6, delay: 0 }); return e; }); r.fire(me, 'launcher', [n.x, 1.5, n.z], [0, -0.05, -1], false); ob.tickRockets(1 / 30, ob.now); for (let i = 0; i < 60 && r.projs.length; i++) ob.tickRockets(1 / 30, ob.now); ok(E.every(e => e.dead) && !r.projs.length, 'a rocket clears a crowd'); ok(me.hp === 100, 'without hurting survivors'); r.destroy(); }
+ok(PART_KINDS.length === 48, '48 parts in all'); console.log(fails ? `${fails} FAILED` : 'Parts OK'); process.exit(fails ? 1 : 0);

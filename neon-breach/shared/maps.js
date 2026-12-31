@@ -420,6 +420,8 @@ function finishCampaign(m) {
   m.flow = m.finales || m.exits ? goalFlow(m) : computeFlow(m);
   { const way = (q, y) => m.way ? m.way[nearestNode(m.nav, q.x, y, q.z).i] : -1; for (const c of m.crescendos) c.way = Math.max(-1, way(c, c.y - 1.3)); for (const c of m.closets) c.way = way(c.out, c.y || 0); }
   addPerches(m); { const f = new Float64Array(m.nav.nodes.length).fill(Infinity); f.set(m.flow); m.flow = f; }
+  // a gun part only lies where this run can go
+  m.pickups = m.pickups.filter(p => p.spot !== 'part' || m.nav.nodes.some(n => m.flow[n.i] < Infinity && !n.perch && !(m.way && m.way[n.i] === -2) && Math.hypot(n.x - p.x, n.z - p.z) < 1.6 && Math.abs(n.y - p.y) < 1.3)); m.pickups.forEach((p, i) => { p.id = i; });
   const goal = m.end || (m.finale && { x0: m.finale.zone[0], x1: m.finale.zone[1], z0: m.finale.zone[2], z1: m.finale.zone[3], y: m.finale.y || 0 });
   m.goal = goal;
   const gn = nearestNode(m.nav, (goal.x0 + goal.x1) / 2, goal.y || 0, (goal.z0 + goal.z1) / 2);

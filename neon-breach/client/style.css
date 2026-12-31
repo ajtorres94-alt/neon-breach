@@ -300,3 +300,5 @@ body.outbreak #h-banner { color: #f0e0c0; text-shadow: 0 2px 10px #000; }
 #ob-read { position: absolute; left: 50%; bottom: 19%; transform: translateX(-50%); width: min(560px, 74vw); text-align: center; pointer-events: none; }
 #ob-read p { display: inline-block; margin: 0; padding: 10px 16px; border-radius: 8px; background: rgba(12, 11, 9, 0.74); color: #e9e1cb; font: 500 16px/1.42 system-ui, sans-serif; text-shadow: 0 1px 2px #000; }
 #ob-read p.paint { font-weight: 800; letter-spacing: 0.06em; color: #ffb3a4; }
+
+.gunsmith .ghint { margin: 0 0 10px; font-size: 13px; opacity: .85; } .gunsmith .gpart.lock { opacity: .5; border-style: dashed; } .gunsmith .gpart.lock em { font-style: normal; font-weight: 400; font-size: 12px; color: #ff9ae8; }

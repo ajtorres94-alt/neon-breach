@@ -3,17 +3,17 @@
 import { P, raycast, rayAABB, hitBox, floorAt, norm3, dirFromAngles } from '../shared/physics.js';
 import { nearestNode, findPath } from '../shared/nav.js';
 import { getMap, drawMap, drawSplit, inEnd, roomOf } from '../shared/maps.js';
-import { WEAPONS } from '../shared/weapons.js';
+import { WEAPONS, WEAPON_IDS, isSide } from '../shared/weapons.js';
 import { USABLES, SURV, INF, ITEMS, SPECIALS, DIRECTOR, HELI, DIFFICULTY, ST, KIND_IDS, BODY, isCommon } from '../shared/outbreak.js';
 import { Usables } from './usables.js';
 import { Director } from './director.js';
 import { buildField, wayCosts, downhill, climbFrom } from './fields.js';
-import { obWeapon } from '../shared/gunsmith.js';
+import { obWeapon, partOf, slotOk, withPart, EMPTY, PART_KINDS } from '../shared/gunsmith.js';
 import { survivorBotThink } from './survivorbots.js';
 
 const r2 = (v) => Math.round(v * 100) / 100;
 const rnd = (a, b) => a + Math.random() * (b - a);
-const pickHeli = () => { let r = Math.random() * HELI.drops.reduce((n, d) => n + d[1], 0); for (const [k, w] of HELI.drops) if ((r -= w) < 0) return k; return 'pills'; };
+const pickHeli = () => { let r = Math.random() * HELI.drops.reduce((n, d) => n + d[1], 0); for (const [k, w] of HELI.drops) if ((r -= w) < 0) return k === 'part' ? PART_KINDS[(Math.random() * PART_KINDS.length) | 0] : k; return 'pills'; };
 const angDiff = (a, b) => { let d = b - a; while (d > Math.PI) d -= 2 * Math.PI; while (d < -Math.PI) d += 2 * Math.PI; return d; };
 const GRAV = 24;
 const inZone = (z, x, zz) => z && x > z.x0 && x < z.x1 && zz > z.z0 && zz < z.z1;
@@ -216,9 +216,9 @@ export class Outbreak {
       p.x = sp.x + (Math.random() - 0.5) * 0.3; p.y = sp.y; p.z = sp.z; p.yaw = sp.yaw; p.pitch = 0; p.vx = p.vy = p.vz = 0; p.crouch = false; p.grounded = true;
       const c = this.carry.get(p.carryKey || p.id) || {};
       p.hp = c.hp ?? 100; p.tmp = 0; p.downs = 0; p.downHp = 0; p.alive = true; p.protectUntil = 0;
-      p.owned = new Set(['pistol']); if (c.primary) p.owned.add(c.primary); p.wpn = c.primary || 'pistol';
+      const side = c.side || 'pistol'; p.owned = new Set([side]); if (c.primary) p.owned.add(c.primary); p.wpn = c.primary || side; p.found = new Set(c.found || []); p.kits = { ...c.kits };
       p.kit = !!c.kit; p.pills = !!c.pills; p.thr = c.thr || null;
-      room.send(p, { t: 'spawn', x: p.x, y: p.y, z: p.z, yaw: p.yaw, mines: 0, ob: { primary: c.primary || null, ammo: c.ammo || null } });
+      room.send(p, { t: 'spawn', x: p.x, y: p.y, z: p.z, yaw: p.yaw, mines: 0, ob: { primary: c.primary || null, side: c.side || null, ammo: c.ammo || null } }); this.tellParts(p);
       if (p.bot) p.bot.path = null;
     } else {
       p.alive = false; p.hp = 0; p.ghost = false; p.respawnAt = t + (this.versus ? 18 : 9999); p.owned = new Set(['claw']); p.wpn = 'claw';
@@ -286,7 +286,7 @@ export class Outbreak {
   goDown(p, att, wid) {
     if (p.downs >= this.maxDowns) return this.die(p, att, wid);
     p.down = true; p.downs++; p.downHp = SURV.downHp; p.hp = 0; p.tmp = 0; p.use = null;
-    if (!p.owned.has('pistol')) p.owned.add('pistol');
+    if (![...p.owned].some(isSide)) p.owned.add('pistol');
     this.director.onDown(p);
     this.room.emit({ e: 'down', id: p.id, by: att ? att.id : 0 });
     this.cancelUsesOn(p);
@@ -295,7 +295,7 @@ export class Outbreak {
     if (p.dead) return;
     const pin = p.pinBy; if (pin) this.release(p, 'died');
     p.dead = true; p.alive = false; p.down = false; p.hp = 0; p.tmp = 0; p.deadAt = this.now; p.use = null; p.deaths++;
-    p.kit = false; p.pills = false; p.thr = null; p.ads = false;
+    p.kit = false; p.pills = false; p.thr = null; p.ads = false; this.loseParts(p);
     this.cancelUsesOn(p);
     this.room.emit({ e: 'kill', a: att && !att.ent ? att.id : null, v: p.id, w: att && att.ent ? att.k : wid, hs: false });
   }
@@ -1025,7 +1025,7 @@ export class Outbreak {
     const room = this.room, fx = -Math.sin(p.yaw), fz = -Math.cos(p.yaw);
     let pk = null, ps = Infinity;
     for (const s of room.pickups) {
-      if (!s.active) continue;
+      if (!s.active || s.kind.startsWith('part') && p.found && p.found.has(s.kind.slice(4))) continue;
       const dx = s.x - p.x, dz = s.z - p.z, d = Math.hypot(dx, dz);
       if (d > 1.9 || Math.abs(s.y - p.y) > 1.6) continue;
       const sc = d - (d > 0.1 ? (dx * fx + dz * fz) / d : 1) * 0.8;
@@ -1040,9 +1040,10 @@ export class Outbreak {
   }
   takePickup(p, s) {
     const k = s.kind, room = this.room;
+    if (k.startsWith('part')) { if (!this.givePart(p, k)) return false; if (s.spot === 'air') { s.active = false; room.emit({ e: 'pu', id: s.id, by: p.id }); } return true; }      // it stays there for the others
     if (WEAPONS[k]) {
       if (p.owned.has(k)) { room.emit({ e: 'pick', kind: 'ammo' }, p.id); return true; }
-      const drop = [...p.owned].find(w => w !== 'pistol');
+      const drop = [...p.owned].find(w => isSide(w) === isSide(k));
       if (drop) p.owned.delete(drop);
       p.owned.add(k); p.wpn = k;
       room.emit({ e: 'pick', kind: 'weapon', w: k, drop: drop || null }, p.id);
@@ -1058,6 +1059,22 @@ export class Outbreak {
     room.emit({ e: 'pick', kind: 'item', k }, p.id);
     return true;
   }
+  // ---------------------------------------------------------------- gun parts: found on the way, kept until you die
+  /** A part goes on every gun that has nothing in that slot yet, or was planned to have it. */
+  givePart(p, kind) {
+    const q = partOf(kind); if (!q || !p.found || p.found.has(q.id)) return false; p.found.add(q.id);
+    for (const g of WEAPON_IDS) if (slotOk(g, q.key) && (!+(p.kits[g] || EMPTY)[q.slot] || +((p.plan || {})[g] || EMPTY)[q.slot] === q.n)) p.kits[g] = withPart(g, p.kits[g], q.slot, q.n);
+    this.tellParts(p, { got: kind }); return true;
+  }
+  /** After a change in the gunsmith: planned parts that have been found go on. f: [gun, slot, part] fitted or taken off by hand. */
+  refit(p, f) {
+    if (!p.found) return;
+    for (const [g, code] of Object.entries(p.plan || {})) [...code].forEach((n, s) => { if (+n && p.found.has(s + n)) p.kits[g] = withPart(g, p.kits[g], s, +n); });
+    for (const q of f) { if (!Array.isArray(q)) continue; const [g, s, n] = q; if (WEAPON_IDS.includes(g) && Number.isInteger(s) && s >= 0 && s < 6 && (n === 0 || p.found.has(`${s}${n}`))) p.kits[g] = withPart(g, p.kits[g], s, n); }
+    this.tellParts(p);
+  }
+  loseParts(p) { if (!p.found || !p.found.size) return; const lost = p.found.size; p.found = new Set(); p.kits = {}; this.tellParts(p, { lost }); }
+  tellParts(p, more) { if (!p.bot) this.room.send(p, { t: 'parts', f: [...(p.found || [])], k: p.kits || {}, ...more }); }
   onHeal(p, h) {
     if (!h) { if (p.use && p.use.kind === 'heal') this.endUse(p, false); return; }
     if (!p.kit || p.down || p.pinBy || !p.alive || p.use) return;
@@ -1247,6 +1264,16 @@ export class Outbreak {
   }
 
   // ---------------------------------------------------------------- projectiles + areas
+  tickRockets(dt, t) {
+    const L = this.room.projs;
+    for (let i = L.length - 1; i >= 0; i--) {
+      const q = L[i]; q.born0 ??= t; if (t - q.born0 > 5) { L.splice(i, 1); continue; }
+      const sp = Math.hypot(q.vx, q.vy, q.vz), len = sp * dt, d = [q.vx / sp, q.vy / sp, q.vz / sp], o = [q.x, q.y, q.z], wh = raycast(this.map.boxes, o, d, len), hit = this.hitEnts(o, d, wh ? wh.t : len);
+      let T = hit ? hit.t : wh ? wh.t : null; for (const p of this.infectedPlayers()) if (p.alive && !p.ghost) { const k = rayAABB(o[0], o[1], o[2], d[0], d[1], d[2], p.x - 0.5, p.y, p.z - 0.5, p.x + 0.5, p.y + 1.9, p.z + 0.5); if (k >= 0 && k <= (T ?? len)) T = k; }
+      if (T == null) { q.x += q.vx * dt; q.y += q.vy * dt; q.z += q.vz * dt; continue; }
+      L.splice(i, 1); const W = obWeapon('launcher'), at = { x: q.x + d[0] * (T - 0.3), z: q.z + d[2] * (T - 0.3) }, y = q.y + d[1] * T; this.blast({ ...at, y: y - 0.5 }, W.radius, W.dmg, q.owner);
+    }
+  }
   tickProjs(dt, t) {
     const b = this.map.boxes;
     for (let i = this.projs.length - 1; i >= 0; i--) {
@@ -1302,8 +1329,8 @@ export class Outbreak {
   blast(a, radius, dmg, ownerId) {
     const owner = this.room.players.get(ownerId) || null;
     this.room.emit({ e: 'boom', x: r2(a.x), y: r2(a.y + 0.3), z: r2(a.z), r: radius });
-    for (const e of [...this.ents]) { const d = Math.hypot(e.x - a.x, e.z - a.z); if (d < radius) this.damageEnt(e, dmg * (1 - d / radius * 0.6), owner, 'boom'); }
-    for (const p of this.infectedPlayers()) if (p.alive && !p.ghost && Math.hypot(p.x - a.x, p.z - a.z) < radius) this.damagePlayer(p, dmg * 0.6, owner, 'boom');
+    for (const e of [...this.ents]) { const d = Math.hypot(e.x - a.x, e.z - a.z); if (d < radius && Math.abs(e.y - a.y) < radius) this.damageEnt(e, dmg * (1 - d / radius * 0.6), owner, 'boom'); }
+    for (const p of this.infectedPlayers()) if (p.alive && !p.ghost && Math.hypot(p.x - a.x, p.z - a.z) < radius && Math.abs(p.y - a.y) < radius) this.damagePlayer(p, dmg * 0.6, owner, 'boom');
     this.use.caught(a, radius, ownerId);
   }
 
@@ -1344,7 +1371,7 @@ export class Outbreak {
     this.director.tick(dt, t); this.tickHeli(t);
     this.tickEnts(dt);
     this.tickInfectedPlayers(dt, t);
-    this.tickProjs(dt, t); this.use.tick(dt, t);
+    this.tickProjs(dt, t); this.tickRockets(dt, t); this.use.tick(dt, t);
     this.tickUses(t);
     this.tickDoors(dt, t);
     // survivors: bleeding out, temp health decay, bots, closets
@@ -1417,7 +1444,7 @@ export class Outbreak {
     this.room.emit({ e: 'chapter', ok: 1, final: final ? 1 : 0, made: this.result.made, score: this.result.score });
   }
   wipe() {
-    if (this.state !== 'play') return;
+    if (this.state !== 'play') return; for (const p of this.survivors()) this.loseParts(p);
     this.state = 'wipe'; this.endAt = this.now + 6;
     this.result = { ok: false, made: [], score: this.versus ? this.scoreHalf(null) : 0 };
     this.room.emit({ e: 'chapter', ok: 0, score: this.result.score });
@@ -1426,9 +1453,9 @@ export class Outbreak {
   collectCarry() {
     const out = new Map();
     for (const p of this.survivors()) {
-      const prim = [...p.owned].find(w => w !== 'pistol' && WEAPONS[w]);
+      const prim = [...p.owned].find(w => !isSide(w) && WEAPONS[w]);
       const alive = p.alive && !p.dead && !p.closet;
-      out.set(p.carryKey || p.id, { hp: alive ? Math.max(40, Math.round(p.hp + p.tmp * 0.5)) : 50, primary: alive ? prim || null : null, kit: alive && p.kit, pills: alive && p.pills, thr: alive ? p.thr : null });
+      out.set(p.carryKey || p.id, { hp: alive ? Math.max(40, Math.round(p.hp + p.tmp * 0.5)) : 50, primary: alive ? prim || null : null, kit: alive && p.kit, pills: alive && p.pills, thr: alive ? p.thr : null, side: alive ? [...p.owned].find(isSide) || null : null, found: alive ? [...(p.found || [])] : null, kits: alive ? p.kits : null });
     }
     return out;
   }

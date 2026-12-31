@@ -30,7 +30,7 @@ console.log('Helicopter');
 for (const id of MAP_IDS) {
   const { r, ob, V, tick } = make(id), n = at(ob, 60); ob.director.started = true; const ev = [], em = r.emit.bind(r); r.emit = (e, to) => { if (e.e === 'heli' || e.e === 'airdrop') ev.push({ ...e, at: fake / 1000 }); em(e, to); }; const t0 = fake / 1000; tick(430, () => pin(V, n)); const H = ev.filter(e => e.e === 'heli'), D = ev.filter(e => e.e === 'airdrop');
   if (!ob.base.open) { ok(!ev.length, `${id}: underground, no helicopter`); continue; }
-  ok(H.length >= 3 && H.length <= 5 && H[0].at - t0 >= HELI.first[0] - 1, `${id}: ${H.length} passes in seven minutes, the first after ${(H[0].at - t0).toFixed(0)} s`); ok(D.length >= 3 && D.every(d => HELI.drops.some(k => k[0] === d.k)), `${id}: it dropped ${D.map(d => d.k).join(', ')}`); ok(D.every(d => { const f = ob.flowOf(d.x, d.y, d.z); return f > 60 && f < 95; }), `${id}: all a little ahead of the team`);
+  ok(H.length >= 3 && H.length <= 5 && H[0].at - t0 >= HELI.first[0] - 1, `${id}: ${H.length} passes in seven minutes, the first after ${(H[0].at - t0).toFixed(0)} s`); ok(D.length >= 3 && D.every(d => HELI.drops.some(k => k[0] === d.k || k[0] === 'part' && d.k.startsWith('part'))), `${id}: it dropped ${D.map(d => d.k).join(', ')}`); ok(D.every(d => { const f = ob.flowOf(d.x, d.y, d.z); return f > 60 && f < 95; }), `${id}: all a little ahead of the team`);
   const s = r.pickups[D[0].id]; Object.assign(V[0], { x: s.x, y: s.y, z: s.z, kit: false, pills: false, thr: null }); V[0].owned = new Set(['pistol']); ok(s.active && s.spot === 'air' && ob.takePickup(V[0], s), `${id}: and it can be picked up`); ok(ob.snapshot(fake / 1000, true).ob.ai.length >= 1, `${id}: someone who joins later is told where the rest lie`);
 }
 

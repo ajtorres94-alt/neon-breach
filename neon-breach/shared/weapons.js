@@ -44,6 +44,8 @@ export const CATEGORIES = ['side', 'smg', 'rifle', 'shotgun', 'heavy', 'gold'];
 export const WEAPON_IDS = Object.keys(WEAPONS);
 export const WEAPON_ORDER = CATEGORIES.flatMap(c => WEAPON_IDS.filter(w => WEAPONS[w].cat === c));
 export const SIDEARMS = WEAPON_IDS.filter(w => WEAPONS[w].cat === 'side');
+/** Campaign: a survivor carries one sidearm (the pistol until they find a better one) and one of these. */
+export const isSide = (w) => SIDEARMS.includes(w);
 export const PRIMARY = WEAPON_IDS.filter(w => ['smg', 'rifle', 'shotgun', 'heavy'].includes(WEAPONS[w].cat));
 
 // ---- gadgets (not in the weapon slots)

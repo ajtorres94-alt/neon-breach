@@ -35,7 +35,7 @@ async function loadGun(id) {
     const g = GUNS[id], m = want.meta; g.ads = { y: m.ads[0], z: m.ads[1] }; g.foreY = m.foreY; g.foreV = !!m.foreV; g.meta = m; files.set(id, { buf });
   } catch (e) { console.warn(`gun ${id}: ${e.message}`); }
 }
-const FIRST = ['pistol', 'smg', 'mp5', 'mossberg', 'shotgun', 'rifle', 'm4', 'aug', 'spas', 'sniper'];      // what the campaign uses, in the order it turns up
+const FIRST = ['pistol', 'smg', 'mp5', 'mossberg', 'shotgun', 'rifle', 'm4', 'aug', 'spas', 'sniper', 'p90', 'revolver', 'deagle', 'launcher'];      // what the campaign uses, in the order it turns up
 /** Start downloading: hands and the campaign's guns now, the others the first time they are drawn. */
 export function preloadGuns() {
   return started ||= (async () => {
