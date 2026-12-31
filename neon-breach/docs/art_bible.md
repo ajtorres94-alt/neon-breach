@@ -56,6 +56,7 @@ Set in `SURFACES` in `client/impacts.js`. Holes only go on real walls, floors an
 - No trim strips between the storeys of a building: walls run clean from the ground to the roof line.
 - Fire on the ground is made of patches that catch, climb and die one by one (`shared/fire.js` decides where, `client/blaze.js` draws it): low at the creeping edge, tall in the middle, scorched ground after. Never a ring of equal flames.
 - A dead Tether's smoke is dirty grey, never green, and hides everything behind it, flames too.
+- The Brute is built like a silverback: one smooth line from shoulder to fist (`limb` in art/warp.py gives a limb a single thickness curve; never thicken it piece by piece), a hump higher than his head, short bowed legs. Only the head itself takes headshots, not the shoulders round it.
 - The Brute runs on its knuckles like a gorilla (`poseApe` in client/models.js) and rears up to hit or throw. Each landing gives the picture a slight jolt; "Reduce shake" turns it off.
 - Things are thrown with the left arm (`client/throwables.js`), in first person and on teammates; the gun stays low in the right hand.
 - The horde is heard before it is seen: `roarfar` streets away, `roarloop` close, both from `art/roar.py`, with eight separate voices screaming over it (`screechloop`, `art/screech.py`). None of them may sound like a special: players listen for those.

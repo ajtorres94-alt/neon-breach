@@ -351,7 +351,7 @@ export class Outbreak {
       if (e.dead || e.delay > this.now || (skip && skip.has(e))) continue;
       const I = INF[e.k].hit || INF[e.k], down = e.k === 'brute' && !['attack', 'throw', 'stun', 'climb'].includes(e.st), h = down ? INF.brute.low : e.st === 'sit' ? I.h * 0.6 : (e.st === 'stalk' ? I.h * 0.7 : I.h), r = I.r + (down ? 0.16 : 0.06);
       const tt = rayAABB(o[0], o[1], o[2], d[0], d[1], d[2], e.x - r, e.y, e.z - r, e.x + r, e.y + h, e.z + r);
-      if (tt >= 0 && tt < bt) { bt = tt; const front = (o[0] + d[0] * tt - e.x) * -Math.sin(e.yaw) + (o[2] + d[2] * tt - e.z) * -Math.cos(e.yaw); best = { t: tt, e, head: (o[1] + d[1] * tt) > e.y + h - (down ? 0.85 : e.k === 'brute' ? 0.6 : 0.3) && (!down || front > 0.5) }; }                // on its knuckles the head hangs in front, and its back is only a back
+      if (tt >= 0 && tt < bt) { bt = tt; const front = (o[0] + d[0] * tt - e.x) * -Math.sin(e.yaw) + (o[2] + d[2] * tt - e.z) * -Math.cos(e.yaw); best = { t: tt, e, head: (o[1] + d[1] * tt) > e.y + h - (down ? 0.85 : e.k === 'brute' ? 0.6 : 0.3) && (!down || front > 0.5 && o[1] + d[1] * tt < e.y + 1.95 && Math.abs((o[0] + d[0] * tt - e.x) * Math.cos(e.yaw) - (o[2] + d[2] * tt - e.z) * Math.sin(e.yaw)) < 0.34) }; }                // on its knuckles the head hangs in front, and its back is only a back
     }
     return best;
   }
