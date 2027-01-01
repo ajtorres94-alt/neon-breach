@@ -15,6 +15,7 @@ import { noteAt } from './notes.js';
 import { initBlaze, clearBlaze, addBlaze, fireLight, drawBlaze, drawAlight, drawSmoke, smokeAt } from './blaze.js';
 import { drawThrowable, tumble } from './throwables.js';
 import { apeTurns } from './models.js';
+import { newRag } from './ragdoll.js';
 import { obWeapon, cleanKit, EMPTY, partOf, describe, slotOk, SLOT_COLORS, slotCss } from '/shared/gunsmith.js';
 import { loadKits, drawKitPart, loadMelee, drawMeleeModel, loadThrow } from './gunmodels.js';
 import { isSide, MELEE } from '/shared/weapons.js';
@@ -149,6 +150,7 @@ export function update(dt, t) {
     const ox = e.rx, oz = e.rz;
     e.rx = lerp(e.rx, e.tx, k); e.ry = lerp(e.ry, e.ty, k); e.rz = lerp(e.rz, e.tz, k); e.ra += angDiff(e.ra, e.ta) * k;
     const sp = Math.hypot(e.rx - ox, e.rz - oz) / Math.max(dt, 1e-3);
+    e.pvx = lerp(e.pvx || 0, (e.rx - ox) / Math.max(dt, 1e-3), 0.3); e.pvz = lerp(e.pvz || 0, (e.rz - oz) / Math.max(dt, 1e-3), 0.3); if (e.k === 'brute') { if (e.hopped && e.st !== 14) { e.trod = null; tread(e, e.rx, e.ry, e.rz, 0, 6); tread(e, e.rx, e.ry, e.rz, 0.5, 9); } e.hopped = e.st === 14; }
     e.speed = lerp(e.speed, sp, 1 - Math.exp(-dt * 6)); e.walk += e.speed * dt * 1.3;
     if (e.k === 'brute') { const up = e.st === 2 || e.st === 3 || e.st === 8 ? 1 : 0; e.rear = (e.rear ?? up) + clamp(up - (e.rear ?? up), -dt * 2.6, dt * 4); if (e.st < 2 && e.speed > 1) tread(e, e.rx, e.ry, e.rz, apeTurns(e), e.speed); }
   }
@@ -159,7 +161,7 @@ export function update(dt, t) {
     if (k >= 1 && !f.hit) { f.hit = true; audio.play('thud', C.spatial(f.x, f.y, f.z, 0.7)); C.spark([f.x, f.y + 0.1, f.z], 10, [0.5, 0.46, 0.4], 3); } if (t > (f.puff || 0)) { f.puff = t + 0.12; C.gore.smoke(f.x + 0.35, p.y + 0.15, f.z, t, [0.34, 0.045, 0.035]); }
   }
   for (const o of OB.oj.values()) { o.rx = lerp(o.rx, o.tx, k * 1.5); o.ry = lerp(o.ry, o.ty, k * 1.5); o.rz = lerp(o.rz, o.tz, k * 1.5); }
-  for (let i = OB.corpses.length - 1; i >= 0; i--) if (t - OB.corpses[i].t0 > 11) OB.corpses.splice(i, 1);
+  for (let i = OB.corpses.length - 1; i >= 0; i--) if (t - OB.corpses[i].t0 > 13.5) OB.corpses.splice(i, 1);
   const set = C.game.map && C.game.map.safe, shut = new Set((OB.dynKey || '').split(','));
   if (set) for (const d of set) { const v = OB.doorK.get(d.id) ?? (shut.has(d.id) ? 0 : 1); OB.doorK.set(d.id, clamp(v + (shut.has(d.id) ? -1 : 1) * dt * 3.2, 0, 1)); }
   ambientAudio(t);
@@ -173,7 +175,7 @@ export function onEvent(ev) {
     case 'zd': {
       const e = OB.ents.get(ev.i), p = s.players.get(ev.i);
       const yaw = e ? e.ra : p ? p.ra : 0;
-      OB.corpses.push({ k: KIND_IDS[ev.k] || 'common', x: ev.x, y: ev.y, z: ev.z, yaw, seed: e ? e.seed : 0.5, t0: t, hs: ev.hs, fire: ev.w === 1 });
+      OB.corpses.push({ k: KIND_IDS[ev.k] || 'common', x: ev.x, y: ev.y, z: ev.z, yaw, seed: e ? e.seed : 0.5, t0: t, hs: ev.hs, fire: ev.w === 1, rag: ev.k !== KIND_IDS.indexOf('spider') ? newRag({ pose: e && e.pc && e.pc.p && t - (e.visT || 0) < 0.5 ? e.pc.p : null, v: e ? [e.pvx || 0, 0, e.pvz || 0] : [0, 0, 0], h: ev.h, hs: ev.hs, fire: ev.w === 1, k: KIND_IDS[ev.k] || 'common', boxes: C.game.map.boxes, x: ev.x, y: ev.y, z: ev.z, t }) : null });
       if (OB.corpses.length > 70) OB.corpses.shift();
       OB.ents.delete(ev.i);
       C.spark([ev.x, ev.y + (ev.hs ? 1.55 : 1.1), ev.z], ev.hs ? 14 : 7, [0.5, 0.04, 0.04], ev.hs ? 4 : 3);
@@ -209,6 +211,7 @@ export function onEvent(ev) {
       const d = Math.hypot(ev.x - s.body.x, ev.z - s.body.z); if (d < 11) s.shake = Math.min(1, s.shake + 0.75 * (1 - d / 11)); return true;
     }
     case 'spit': { const e = ent(ev.i); voice(ev.i, 'spitter', e, 1.2); return true; }
+    case 'zi': for (const [id, a, y, sd, f] of ev.l) { const e = OB.ents.get(id); if (!e) continue; const o = e.hit, left = o ? o.f * Math.exp(-(t - o.t0) * 5) * 0.5 : 0; e.hit = { t0: t, a: a / 100, y: y / 100, s: sd / 100, f: Math.min(6, f / 10 + left) }; if (e.pc) e.pc.n = 0; } return true;                    // the body gives where it was hit
     case 'blaze': addBlaze(ev.i, ev.c, t); return true;
     case 'smoke': audio.play('exthiss', sp(ev.x, ev.y + 1, ev.z, 1.3)); return true;
     case 'gobhit': if (!ev.s) C.gore.puddle(ev.x, ev.y, ev.z, t); audio.play('bile', sp(ev.x, ev.y, ev.z, 0.45)); return true;
@@ -367,7 +370,7 @@ export function drawWorld(R, t, cam) {
     if (ghost && s.team !== 1) continue;
     drawInfected(R, entFromPlayer(p, t), t, { ghost });
   }
-  if (window.__obShow) for (const e of window.__obShow) { if (e.corpse) drawCorpse(R, { ...e, t0: t - (e.age || 3) }, t); else e.hd = drawInfected(R, { walk: t * 1.5, speed: e.st === 1 ? 5 : 0, ...e, atk: e.atk != null ? t - e.atk : -9 }, t, { ghost: e.ghost, batch: true, heat }); if (!e.corpse) eyes(R, e.hd, e, cam, Math.hypot(e.rx - cam.x, e.rz - cam.z)); }   // test hook: a lineup
+  if (window.__obShow) window.__T = t; if (window.__obShow) for (const e of window.__obShow) { if (e.corpse) drawCorpse(R, { ...e, t0: t - (e.age || 3) }, t); else e.hd = drawInfected(R, { walk: t * 1.5, speed: e.st === 1 ? 5 : 0, ...e, atk: e.atk != null ? t - e.atk : -9 }, t, { ghost: e.ghost, batch: true, heat }); if (!e.corpse) eyes(R, e.hd, e, cam, Math.hypot(e.rx - cam.x, e.rz - cam.z)); }   // test hook: a lineup
   R.style({ outline: 0, rim: 0.2 });
   if (settings.gfx.quality !== 'low' || shown < 40) for (const b of bodiesOf(C.game.map)) {                                          // the dead who were here before you
     const dx = b.rx - cam.x, dz = b.rz - cam.z, d = Math.hypot(dx, dz); if (d > 44 || shown > 235 || d > 3 && (dx * fx + dz * fz) / d < 0.15) continue;

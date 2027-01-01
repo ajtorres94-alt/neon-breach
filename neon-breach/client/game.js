@@ -822,7 +822,7 @@ function computeCamera(dt, t) {
 }
 
 // ------------------------------------------------------------------ rendering
-function drawViewmodel(t, cam) {
+function drawViewmodel(t, cam) { if (window.__noVm) return;                 // test hook: pictures without the gun
   if (!S.alive || game.view !== 'match' || window.__showcase) return;
   if (OB.active() && (OB.isInfected() || (S.players.get(game.myId) || {}).o && S.players.get(game.myId).o.st === ST.PINNED)) { OB.drawViewmodel(R, t, cam); return; }
   const id = S.cur, w = wdef(id), gun = GUNS[id] || MELEE_GUNS[id], kit = OB.active() && !MELEE[id] ? OB.kitOf(id) : null; if (!gun) return;

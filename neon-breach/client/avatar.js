@@ -466,7 +466,7 @@ export function drawInfectedBody(R, e, t, o = {}) {
     R.texture('plain');
     if (e.st === 10 && !o.corpse) R.sphere(e.rx, e.ry + 0.012, e.rz, 0.62, 0.006, 0.55, ZBLOOD, 0, 0.75);                   // a Crawler playing dead lies in its own pool, like any corpse
     if (e.st === 8 && !o.corpse && e.k !== 'spider') { const [a, b] = m.hands; R.rbox((a[0] + b[0]) / 2, (a[1] + b[1]) / 2 + 0.28, (a[2] + b[2]) / 2, 0.8, 0.62, 0.7, e.ra + 0.4, 0.3, [0.5, 0.48, 0.45], 0.12); }
-    if (o.corpse && !o.corpse.fire && !o.corpse.still && t - o.corpse.t0 < 11) R.sphere(e.rx, e.ry + 0.012, e.rz, 0.3 + Math.min(0.45, (t - o.corpse.t0) * 0.12), 0.006, 0.28 + Math.min(0.4, (t - o.corpse.t0) * 0.1), ZBLOOD, 0, 0.75);
+    if (o.corpse && !o.corpse.fire && !o.corpse.still) { const g = o.corpse.rag, a = t - o.corpse.t0 - (g ? 0.7 : 0), at = g && g.at ? g.at : [e.rx, e.ry, e.rz]; if (a > 0 && a < 14) R.sphere(at[0], at[1] + 0.012, at[2], 0.12 + Math.min(0.62, a * 0.13), 0.006, 0.10 + Math.min(0.58, a * 0.11), ZBLOOD, 0, 0.75); }                 // it spreads from where the chest came to rest
     return m;
   }
   const K = ZK[e.k] || ZK.common, idx = Math.floor((e.seed || 0.5) * 9973);

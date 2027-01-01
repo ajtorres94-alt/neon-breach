@@ -126,7 +126,7 @@ export function drawInfectedOld(R, e, t, o = {}) {
 export function drawBody(R, b, t) { return drawInfectedBody(R, { k: b.k, rx: b.rx, ry: b.ry, rz: b.rz, ra: b.yaw, st: 0, walk: 0, speed: 0, seed: b.seed, pc: b.pc }, t, { batch: true, corpse: { t0: t - 5, hs: b.hs, still: true } }); }
 /** A body on the ground (kind code k, seed, yaw) that sinks away after a while. */
 export function drawCorpse(R, c, t) {
-  return drawInfectedBody(R, { k: c.k, rx: c.x, ry: c.y, rz: c.z, ra: c.yaw, st: 0, walk: 0, speed: 0, seed: c.seed, pc: c.pc ||= {} }, t, { batch: true, corpse: { t0: c.t0, hs: c.hs, fire: c.fire } });
+  return drawInfectedBody(R, { k: c.k, rx: c.x, ry: c.y - Math.max(0, t - c.t0 - 10) * 0.22, rz: c.z, ra: c.yaw, st: 0, walk: 0, speed: 0, seed: c.seed, pc: c.pc ||= {} }, t, { batch: true, corpse: { t0: c.t0, hs: c.hs, fire: c.fire, rag: c.rag } });
 }
 export function drawCorpseOld(R, c, t) {
   const age = t - c.t0, L = LOOK[c.k] || LOOK.common, sc = L.h / 1.74, sink = age > 9 ? (age - 9) * 0.25 : 0, fall = clamp(age / 0.45, 0, 1);

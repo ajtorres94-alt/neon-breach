@@ -4,7 +4,7 @@ import { P, raycast, rayAABB, hitBox, floorAt, norm3, dirFromAngles } from '../s
 import { nearestNode, findPath } from '../shared/nav.js';
 import { getMap, drawMap, drawSplit, inEnd, roomOf } from '../shared/maps.js';
 import { WEAPONS, WEAPON_IDS, MELEE, isSide, slotOf } from '../shared/weapons.js';
-import { USABLES, SURV, INF, ITEMS, SPECIALS, DIRECTOR, HELI, DIFFICULTY, ST, KIND_IDS, BODY, isCommon, THROW } from '../shared/outbreak.js';
+import { USABLES, SURV, INF, ITEMS, SPECIALS, DIRECTOR, HELI, DIFFICULTY, ST, KIND_IDS, BODY, isCommon, THROW, HITS, VAULT } from '../shared/outbreak.js';
 import { burnPlan, burnMap } from '../shared/fire.js';
 import { Usables } from './usables.js';
 import { Director } from './director.js';
@@ -31,7 +31,7 @@ export class Outbreak {
     this.versus = room.settings.mode === 'versus';
     this.carry = carry;
     this.now = Date.now() / 1000;
-    this.ents = []; this.projs = []; this.areas = []; this.nextEnt = 100000;
+    this.ents = []; this.struck = new Set(); this.projs = []; this.areas = []; this.nextEnt = 100000;
     this.director = new Director(this);
     // dynamic geometry: one barricade per route pair, gates and closet doors start closed
     this.layout = layout || this.makeLayout();
@@ -339,7 +339,7 @@ export class Outbreak {
     if (e.pinV) this.release(e.pinV, 'killed');
     this.lastBreath(e, e.k);
     this.ents.splice(this.ents.indexOf(e), 1);
-    this.room.emit({ e: 'zd', i: e.id, k: KIND_IDS.indexOf(e.v || e.k), x: r2(e.x), y: r2(e.y), z: r2(e.z), hs: head ? 1 : 0, w: wid === 'fire' ? 1 : wid === 'boom' ? 2 : 0 });
+    this.room.emit({ e: 'zd', i: e.id, k: KIND_IDS.indexOf(e.v || e.k), x: r2(e.x), y: r2(e.y), z: r2(e.z), hs: head ? 1 : 0, w: wid === 'fire' ? 1 : wid === 'boom' ? 2 : 0, ...(e.hitBy && this.now - e.hitBy.at < 0.04 ? { h: this.hitOf(e) } : {}) });
     if (att && !att.ent && att.team === 0) { att.kills++; if (e.k !== 'common') { att.sk = (att.sk || 0) + 1; this.room.emit({ e: 'kill', a: att.id, v: 0, w: wid, hs: !!head, cls: e.k }); } else att.ck = (att.ck || 0) + 1; }
     this.director.onInfectedDied(e.x, e.z);
   }
@@ -379,7 +379,7 @@ export class Outbreak {
       let dmg = w.dmg * k * (head ? w.hs : 1); if (!w.nofall) dmg *= 1 - 0.5 * Math.pow(Math.min(1, T / w.range), 2);
       ends.push([...at(T), 1]);
       if (v) { skip.add(v); this.damagePlayer(v, dmg, p, wid, head); if (v.cls !== 'common') return; }
-      else { skip.add(eh.e); if (w.burn) { eh.e.burnUntil = this.now + 3; eh.e.burnBy = p.id; } this.damageEnt(eh.e, dmg, p, wid, head); if (eh.e.k !== 'common') return; }
+      else { skip.add(eh.e); if (w.burn) { eh.e.burnUntil = this.now + 3; eh.e.burnBy = p.id; } this.strike(eh.e, d, dmg * HITS.push, at(T)); if (w.pellets > 1) eh.e.hitBy.vol = dmg * HITS.push * w.pellets * 0.7; this.damageEnt(eh.e, dmg, p, wid, head); if (eh.e.k !== 'common') return; }
       k *= 0.75; if (i === w.pen) return;
     }
     if (sh) {                                                                                                                     // stopped by the bone
@@ -439,13 +439,65 @@ export class Outbreak {
   }
 
   /** Move an entity by (dx, dz) per second, sliding along walls and following the floor. */
+  /** Something has hit this body: d = which way it was going, f = how hard (metres a second), q = where. Every pellet of one volley adds up; `tickStruck` acts on the sum. */
+  strike(e, d, f, q = null, up = 0) {
+    const l = Math.hypot(d[0], d[2]) || 1, I = INF[e.k].hit || INF[e.k], h = e.hitBy && e.hitBy.at === this.now ? e.hitBy : (e.hitBy = { at: this.now, x: 0, z: 0, f: 0, y: 0, s: 0, up: 0 });
+    const y = q ? Math.max(0, Math.min(1, (q[1] - e.y) / I.h)) : 0.6, s = q ? Math.max(-1, Math.min(1, ((q[0] - e.x) * Math.cos(e.yaw) - (q[2] - e.z) * Math.sin(e.yaw)) / I.r)) : 0;
+    h.x += d[0] / l * f; h.z += d[2] / l * f; h.y += y * f; h.s += s * f; h.f += f; h.up = Math.max(h.up, up); this.struck.add(e);
+  }
+  /** Direction, height, side and force of the last blow, small enough to send: [direction x100, height x100, side x100, force x10, lift x10]. */
+  hitOf(e) { const h = e.hitBy; return h && h.f > 0 ? [Math.round(Math.atan2(h.x, h.z) * 100), Math.round(h.y / h.f * 100), Math.round(h.s / h.f * 100), Math.round(Math.min(HITS.most * 1.6, Math.max(h.f, e.dead && h.vol || 0)) * 10), Math.round(h.up * 10)] : null; }
+  /** Everyone hit since the last tick: tell the clients (who bend the body), and break the stride of those hit hard enough. */
+  tickStruck(t) {
+    if (!this.struck.size) return; const out = [];
+    for (const e of this.struck) {
+      if (e.dead) continue; const h = e.hitBy, f = Math.min(HITS.most, h.f), common = e.k === 'common', y = h.y / (h.f || 1); out.push([e.id, ...this.hitOf(e)]);
+      if (e.trav || e.vault || !(common ? ['idle', 'chase', 'attack', 'stun'] : ['chase', 'attack', 'flee']).includes(e.st) || !common && !HITS.light.includes(e.k)) continue;
+      if (e.st === 'stun' && e.stunUntil > t + 0.3) continue;                                                                       // already thrown back by a shove, a bat or a blast: that is the stronger of the two, leave it alone
+      const l = Math.hypot(h.x, h.z) || 1, trip = common ? f >= HITS.trip || Math.random() < f * 0.55 : f >= HITS.tripSpecial;
+      if (trip && t >= (e.steadyAt || 0)) {                                                                                       // off balance: it goes back with the blow and has to find its feet; hit in the legs it takes longer
+        e.st = 'stun'; e.stunUntil = t + 0.26 + Math.min(0.42, f * 0.11) + (y < 0.42 ? 0.35 : 0); e.steadyAt = e.stunUntil + (common ? HITS.steady : HITS.steadySpecial); const v = Math.min(3.4, f * (common ? 1.15 : 0.6)); e.vx = h.x / l * v; e.vz = h.z / l * v;
+      } else e.slowUntil = t + HITS.slowFor;
+    }
+    this.struck.clear(); if (out.length) this.room.emit({ e: 'zi', l: out });
+  }
+
+  // ---- over things: sandbags, barriers, counters, a car's bonnet
+  /** The highest thing underfoot within a body's width of (x, z): whatever is about to be cleared counts before the feet are over it. */
+  topAt(b, x, z, y, ux, uz, w = 0.32) { let f = floorAt(b, x, z, y); for (const [i, j] of [[w, w], [w, -w], [-w, w], [-w, -w]]) f = Math.max(f, floorAt(b, x + ux * i - uz * j, z + uz * i + ux * j, y)); return f; }
+  /** The straight line to the target, if nothing is in the way that can't be hopped over. True only when there is something to hop. */
+  overWay(e, tgt, d) {
+    if (this.now < (e.overAt || 0)) return e.overOk; e.overAt = this.now + 0.3; e.overOk = false; if (d > VAULT.sight || Math.abs(tgt.y - e.y) > 1.2) return false;
+    const ux = (tgt.x - e.x) / d, uz = (tgt.z - e.z) / d; let run = 0, any = false;
+    for (let s = 0.4; s < d - 0.5; s += 0.35) {
+      const x = e.x + ux * s, z = e.z + uz * s, b = this.around(x, z), f = floorAt(b, x, z, e.y + VAULT.high + 0.05), up = f - e.y, t = this.topAt(b, x, z, e.y + VAULT.high + 0.05, ux, uz, 0.31); if (up < -1.3 || up > VAULT.high || hitBox(b, x, t + (t - e.y > 0.5 ? 0.15 : 0.6), z, 0.3, 1.1)) return false;
+      if (up > 0.5) { any = true; run += 0.35; if (run > VAULT.deep) return false; } else run = 0;
+    }
+    return e.overOk = any;
+  }
+  /** Standing up against something low, going (ux, uz): find the far side of it, and go. */
+  tryVault(e, ux, uz) {
+    if (this.now < (e.vaultAt || 0) || this.use.blocking(e)) return false; e.vaultAt = this.now + 0.25; const I = INF[e.k], r = Math.min(0.6, I.r); let top = 0;
+    for (let s = 0.15; s < VAULT.deep + 2 * r + 0.4; s += 0.15) {
+      const x = e.x + ux * s, z = e.z + uz * s, b = this.around(x, z), f = floorAt(b, x, z, e.y + VAULT.high + 0.05), up = f - e.y; if (up < -1.3 || hitBox(b, x, Math.max(this.topAt(b, x, z, e.y + VAULT.high + 0.05, ux, uz), e.y + top) + 0.15, z, Math.min(0.3, r), 1.0)) return false;
+      top = Math.max(top, up); if (top < 0.5 && s > r + 0.6) return false; if (top < 0.5 || up > 0.5 || hitBox(b, x, f + 0.56, z, r, Math.max(0.4, Math.min(1.4, I.h) - 0.6))) continue;
+      e.vault = { x0: e.x, y0: e.y, z0: e.z, x1: x, y1: f, z1: z, h: top + 0.2 - Math.max(0, up) * 0.5, t0: this.now, dur: Math.max(0.42, Math.min(0.9, s / Math.max(3, I.speed * 0.85))) }; e.yaw = Math.atan2(-ux, -uz); e.st = 'vault'; return true;
+    }
+    return false;
+  }
+  tickVault(e) {
+    const v = e.vault, k = Math.min(1, (this.now - v.t0) / v.dur); e.x = v.x0 + (v.x1 - v.x0) * k; e.z = v.z0 + (v.z1 - v.z0) * k; e.y = v.y0 + (v.y1 - v.y0) * k + v.h * 4 * k * (1 - k); e.vy = 0; e.stuckT = 0;
+    if (k >= 1) { e.y = v.y1; e.vault = null; e.next = -1; const n = this.node(e.x, e.y, e.z); if (n) e.node = n.i; if (e.st === 'vault') e.st = 'chase'; e.overAt = 0; }
+  }
+
   moveEnt(e, dx, dz, dt, r) {
-    if (e.mistUntil > this.now) { dx *= USABLES.ext.slow; dz *= USABLES.ext.slow; }
+    if (e.mistUntil > this.now) { dx *= USABLES.ext.slow; dz *= USABLES.ext.slow; } if (e.slowUntil > this.now && e.st !== 'stun') { dx *= HITS.slow; dz *= HITS.slow; }
     const b = this.around(e.x, e.z), y0 = e.y + 0.56, hh = Math.max(0.4, INF[e.k].h - 0.6);
     let nx = e.x + dx * dt;
-    if (!hitBox(b, nx, y0, e.z, r, hh)) e.x = nx;
+    let shut = 0; if (!hitBox(b, nx, y0, e.z, r, hh)) e.x = nx; else shut += Math.abs(dx);
     let nz = e.z + dz * dt;
-    if (!hitBox(b, e.x, y0, nz, r, hh)) e.z = nz;
+    if (!hitBox(b, e.x, y0, nz, r, hh)) e.z = nz; else shut += Math.abs(dz);
+    if (shut && e.k !== 'common' && ['chase', 'rage', 'flee'].includes(e.st)) { const sp = Math.hypot(dx, dz) || 1; if (shut > sp * 0.6 && this.tryVault(e, dx / sp, dz / sp)) return; }
     const fy = floorAt(b, e.x, e.z, e.y + 0.6);
     if (fy > -50) { if (fy >= e.y - 0.05) { e.y = fy; e.vy = 0; } else { e.vy -= GRAV * dt; e.y = Math.max(fy, e.y + e.vy * dt); if (e.y <= fy) { e.y = fy; e.vy = 0; } } }
   }
@@ -462,6 +514,7 @@ export class Outbreak {
         const l = d || 1, a = e.flank * Math.max(0, Math.min(1, (d - 1.6) / 7)), c = Math.cos(a), s = Math.sin(a), ux = (tgt.x - e.x) / l, uz = (tgt.z - e.z) / l; return [ux * c - uz * s, ux * s + uz * c, d];
       }
     }
+    if (tgt && e.k !== 'common' && field !== this.lureField && !(e.roundAt > t)) { const d = Math.hypot(tgt.x - e.x, tgt.z - e.z); if (d > 1 && this.overWay(e, tgt, d)) return [(tgt.x - e.x) / d, (tgt.z - e.z) / d, d]; }        // only sandbags between them: straight over
     if (!field) return [0, 0, Infinity];
     const cur = nav.nodes[e.node];
     if (!cur || Math.hypot(cur.x - e.x, cur.z - e.z) > 2.6 || Math.abs(cur.y - e.y) > 1.4) { const n = this.node(e.x, e.y, e.z); if (n) { e.node = n.i; e.next = -1; } }
@@ -551,6 +604,7 @@ export class Outbreak {
     this.tickAuras(t); for (const p of this.room.players.values()) p.claws = 0;
     for (const e of [...this.ents]) {
       if (e.dead || e.delay > t) continue;
+      if (e.vault) { this.tickVault(e); if (e.y < -20) this.killEnt(e, null, 'fall'); continue; }
       if (e.trav && e.st !== 'stun') { this.travel(e, dt); continue; }
       if (e.trav) e.trav = null;                                                                   // knocked off the wall
       const fn = this['tick_' + e.k];
@@ -594,7 +648,7 @@ export class Outbreak {
   }
   /** The horde spreads out instead of stacking on one point (neighbours only, found on a 1.5 m grid). */
   separate(t) {
-    const busy = (e) => e.delay > t || e.trav || e.st === 'pin' || e.st === 'air' || e.st === 'lie' || e.st === 'charge', grid = new Map(), S = 1.5, out = this.ents.filter(e => !busy(e));
+    const busy = (e) => e.delay > t || e.trav || e.vault || e.st === 'pin' || e.st === 'air' || e.st === 'lie' || e.st === 'charge', grid = new Map(), S = 1.5, out = this.ents.filter(e => !busy(e));
     out.forEach((e, i) => { e.si = i; const k = Math.floor(e.x / S) * 1000 + Math.floor(e.z / S), l = grid.get(k); if (l) l.push(e); else grid.set(k, [e]); });
     for (const a of out) {
       const ix = Math.floor(a.x / S), iz = Math.floor(a.z / S);
@@ -1017,7 +1071,7 @@ export class Outbreak {
       if (['pin', 'charge', 'brace'].includes(e.st)) continue;
       if (e.st === 'lie') e.wokeAt = t;
       e.st = 'stun'; e.stunUntil = t + SURV.shoveStun * (gun.stun || 1) * (e.k === 'common' ? 1 : 0.7);
-      e.vx = fx * 4.5; e.vz = fz * 4.5; hit = true;
+      e.vx = fx * 4.5; e.vz = fz * 4.5; hit = true; this.strike(e, [fx, 0, fz], 2.4);
       if (e.k === 'common') this.damageEnt(e, gun.shove || 6, p, 'shove');
     }
     for (const q of this.infectedPlayers()) if (q.alive && !q.ghost && q.cls !== 'brute' && q.cls !== 'vanguard' && !q.charge && !(q.pinV && q.cls === 'rammer') && inCone(q.x, q.z, q.y)) { q.stunUntil = t + 1; this.room.send(q, { t: 'kb', vx: r2(fx * 6), vy: 2, vz: r2(fz * 6) }); hit = true; }
@@ -1040,7 +1094,7 @@ export class Outbreak {
       const k = v.ent ? v.k : v.cls, dx = v.x - p.x, dz = v.z - p.z, d = Math.hypot(dx, dz) || 1, sh = k === 'vanguard' ? this.hitShield([p.x, eye, p.z], [dx / d, 0, dz / d], d + 1) : null, bone = !!sh && sh.v === v, dmg = W.dmg * (bone ? W.breaks || INF.vanguard.shield.take : 1);
       at.push([r2(v.x - dx / d * 0.25), r2(v.y + Math.min(1.3, (INF[k].h || 1.7) * 0.7)), r2(v.z - dz / d * 0.25), bone ? 2 : 1]);
       const heavy = k === 'brute' || k === 'spider' || k === 'weeper' || k === 'vanguard' && !(W.breaks && bone) || (v.ent ? ['pin', 'charge', 'brace'].includes(v.st) : !!v.charge || !!v.pinV);
-      if (v.ent) { if (W.stun && !heavy) { v.st = 'stun'; v.stunUntil = t + SURV.shoveStun * W.stun * (k === 'common' ? 1 : 0.7); } if (!heavy) { v.vx = dx / d * W.knock; v.vz = dz / d * W.knock; } this.damageEnt(v, dmg, p, W.id, !!W.head && k === 'common'); }
+      if (v.ent) { if (W.stun && !heavy) { v.st = 'stun'; v.stunUntil = t + SURV.shoveStun * W.stun * (k === 'common' ? 1 : 0.7); } if (!heavy) { v.vx = dx / d * W.knock; v.vz = dz / d * W.knock; } this.strike(v, [dx, 0, dz], heavy ? 1 : W.knock * 0.9, [v.x, v.y + (INF[k] || INF.common).h * (W.head ? 0.85 : 0.65), v.z]); this.damageEnt(v, dmg, p, W.id, !!W.head && k === 'common'); }
       else { if (W.stun && !heavy) { v.stunUntil = t + W.stun; this.room.send(v, { t: 'kb', vx: r2(dx / d * W.knock), vy: 2, vz: r2(dz / d * W.knock) }); } this.damagePlayer(v, dmg, p, W.id, false); }
     }
     let wall = 0; if (!at.length) { const d = dirFromAngles(p.yaw, p.pitch || 0), h = raycast(this.map.boxes, [p.x, eye, p.z], d, W.reach - 0.2); if (h) { wall = 1; at.push([r2(p.x + d[0] * h.t), r2(eye + d[1] * h.t), r2(p.z + d[2] * h.t), 0]); } }
@@ -1426,7 +1480,7 @@ export class Outbreak {
   blast(a, radius, dmg, ownerId) {
     const owner = this.room.players.get(ownerId) || null;
     this.room.emit({ e: 'boom', x: r2(a.x), y: r2(a.y + 0.3), z: r2(a.z), r: radius });
-    for (const e of [...this.ents]) { const d = Math.hypot(e.x - a.x, e.z - a.z); if (d < radius && Math.abs(e.y - a.y) < radius) this.damageEnt(e, dmg * (1 - d / radius * 0.6), owner, 'boom'); }
+    for (const e of [...this.ents]) { const d = Math.hypot(e.x - a.x, e.z - a.z); if (d < radius && Math.abs(e.y - a.y) < radius) { const k = 1 - d / radius * 0.6; this.strike(e, [e.x - a.x, 0, e.z - a.z], 8 * k, null, 4.5 * k); this.damageEnt(e, dmg * k, owner, 'boom'); } }
     for (const p of this.infectedPlayers()) if (p.alive && !p.ghost && Math.hypot(p.x - a.x, p.z - a.z) < radius && Math.abs(p.y - a.y) < radius) this.damagePlayer(p, dmg * 0.6, owner, 'boom');
     this.use.caught(a, radius, ownerId);
   }
@@ -1466,7 +1520,7 @@ export class Outbreak {
     if (t >= this.wayAt && this.fieldSrc) { this.wayAt = t + 0.06; const W = wayCosts(this.map), k = this.wayN++ % W.length; this.wayFields[k] = buildField(this.map.nav, this.fieldSrc, this.walls, 380, W[k]); }      // one of the seven ways at a time
     this.humanLeft ||= this.survivors().some(p => !p.bot && (p.dead || !this.inStartRoom(p)));
     this.director.tick(dt, t); this.tickHeli(t);
-    this.tickEnts(dt);
+    this.tickStruck(t); this.tickEnts(dt);
     this.tickInfectedPlayers(dt, t);
     for (const p of this.survivors()) if (p.swing && t >= p.swing.at) this.blow(p);
     this.tickProjs(dt, t); this.tickRockets(dt, t); this.use.tick(dt, t);
@@ -1600,6 +1654,6 @@ export function packEnts(list) {
 function stCode(e) {
   switch (e.st) {
     case 'idle': return 0; case 'chase': return 1; case 'attack': return 2; case 'stun': return 3; case 'air': return 4; case 'pin': return 5;
-    case 'sit': return 6; case 'rage': return 7; case 'throw': return 8; case 'flee': return 9; case 'lie': return 10; case 'charge': return 11; case 'brace': return 12; case 'climb': return 13; default: return 1;
+    case 'sit': return 6; case 'rage': return 7; case 'throw': return 8; case 'flee': return 9; case 'lie': return 10; case 'charge': return 11; case 'brace': return 12; case 'climb': return 13; case 'vault': return 14; default: return 1;
   }
 }

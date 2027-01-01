@@ -72,6 +72,10 @@ export const ITEMS = {
   bile:   { name: 'BILE JAR',  slot: 'throw', color: '#c8d44a', lure: 20, time: 14 },
   ammo:   { name: 'AMMO',      slot: null,    color: '#ffe66d' },
 };
+/** What a bullet does to the body it hits. push: metres a second per point of damage; most: the hardest shove one volley gives; trip: how hard it has to be to break a stride; steady: seconds before the same one can be staggered again. */
+export const HITS = { push: 0.045, most: 6, trip: 1.1, tripSpecial: 2.6, steady: 0.55, steadySpecial: 1.6, slow: 0.45, slowFor: 0.22, light: ['lurker', 'tether', 'bloater', 'spitter', 'crawler'] };
+/** What the special infected and the bosses go over instead of round: things up to `high` metres, no more than `deep` metres across. */
+export const VAULT = { high: 1.45, deep: 2.8, sight: 15 };
 /** A throw: seconds from the key to the moment it leaves the hand, and to the end of the movement. */
 export const THROW = { release: 0.36, total: 0.78 };
 export const THROWABLES = ['pipe', 'molotov', 'bile'];

@@ -29,6 +29,7 @@ function dump(label) {
     const n = ob.node(p.x, p.y, p.z), b = p.sb || {};
     console.log(`      ${p.name}${p.bot ? '' : ' (human)'} ${p.dead ? 'dead' : p.down ? 'down' : p.pinBy ? 'pinned' : Math.round(p.hp)} at ${p.x.toFixed(1)},${p.y.toFixed(2)},${p.z.toFixed(1)} · node ${n && n.i} y ${n && n.y.toFixed(2)} links ${n && n.links.length} flow ${n && ob.base.flow[n.i].toFixed(0)} · goal ${b.goalKey} path ${b.path ? b.path.length : 'none'}`);
   }
+  for (const e of ob.ents) { const d = Math.min(...ob.survivorsUp().map(p => Math.hypot(p.x - e.x, p.z - e.z))); if (d < 25 || e.k !== 'common') console.log(`      ${e.k} ${e.st} hp ${Math.round(e.hp)} at ${e.x.toFixed(1)},${e.y.toFixed(2)},${e.z.toFixed(1)}, ${d.toFixed(1)} m off`); }
 }
 for (let s = 0; s < 600 && room.ob && room.vsHalf === 1; s++) {
   step(1);
@@ -59,9 +60,9 @@ ok(room.vsHalf === 2 && me.team === 0, 'squads swapped: the human now plays a su
 ok(room.vsScore[0] > 0, `squad A (bot survivors) scored ${room.vsScore[0]} in the first half`);
 // second half: the human survivor goes down for good so the bots carry on; the director fills the infected
 if (room.ob) { step(4); room.ob.die(me, null, 'test'); }
-let ended = null;
+let ended = null; const h2 = fake;
 for (let s = 0; s < 900 && !ended; s++) { step(1); ended = sent.find(m => m.t === 'end'); }
-if (!ended && room.ob) dump('half 2');
+if (!ended && room.ob) dump('half 2'); else console.log(`    the second half took ${Math.round((fake - h2) / 1000)} s`);
 ok(!!ended, 'the match ended after the second half');
 if (ended) { ok(ended.winner.type === 'draw' || ended.winner.squads, `winner: ${ended.winner.type === 'draw' ? 'draw' : 'squad ' + 'AB'[ended.winner.id]}`); console.log(`    final score A ${room.vsScore[0]} · B ${room.vsScore[1]}`); }
 room.destroy();
