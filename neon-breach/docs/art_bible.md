@@ -69,6 +69,7 @@ Set in `SURFACES` in `client/impacts.js`. Holes only go on real walls, floors an
 - A wall is never just a wall with a balcony on it. `balcony()` in `shared/town.js` puts a whole house there: it stands out of the fence, has four faces and a roof.
 - A row of houses that stops in the open gets a corner house (`corners()`), wherever 2.4 m stay free round it.
 - Nothing crosses a window (`test/windows.js`).
+- No concrete strips up the walls: a wall is brick, windows, doors and pipes.
 
 ## Survivors
 Ordinary people in what they wore that day, each known from behind by one thing: briefcase, satchel, SECURITY, RESCUE, axe, bedroll. No military kit. The cyan armband is the only team colour on them.
@@ -77,7 +78,8 @@ Ordinary people in what they wore that day, each known from behind by one thing:
 - Nobody plays a death animation. The dead are their own skeleton turned into weights and strings (`client/ragdoll.js`): they start in the pose they died in, with the speed they had, take the blow where it landed, and fall as that works out. Muscles let go one after the other. Bodies laid out by the map and the Spider keep a fixed pose.
 - The living give where they are hit (`react` in `client/models.js`): a face snaps back, a shoulder turns, a belly folds, a knee buckles. Straight again in under a second. The server decides who stumbles (`HITS` in `shared/outbreak.js`): commons often, light specials on a heavy hit, never the Brute, Rammer, Vanguard or Spider.
 - Specials go over anything up to 1.45 m (`VAULT`): hands down, knees up. A Brute lands with a thump. Commons still climb or go round, and flipped tables still have to be beaten down.
-- `test/ragdoll.js` holds all three to it.
+- Each special has a jump of its own (`client/jumps.js`): Lurker a cat, Tether a hurdler, Bloater on his belly, Spitter on one hand, Rammer shoulder first, Crawler off his palms, Vanguard between his shields, Weeper as if lifted, Spider pair of legs after pair, Brute over his fists. The specials people play use the same ones.
+- `test/ragdoll.js` holds all of it.
 
 ## Dead skin and old steel
 - The skin of every infected is greyed and darkened in the shader (`deadSkin`, `DEADC`, `DEADL` in `client/models.js`), about 30% on screen, with half the wet shine gone. Wounds, clothes and eyes are left alone.

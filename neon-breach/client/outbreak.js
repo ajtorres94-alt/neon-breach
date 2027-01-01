@@ -16,6 +16,7 @@ import { initBlaze, clearBlaze, addBlaze, fireLight, drawBlaze, drawAlight, draw
 import { drawThrowable, tumble } from './throwables.js';
 import { apeTurns } from './models.js';
 import { newRag } from './ragdoll.js';
+import { trackHop } from './jumps.js';
 import { obWeapon, cleanKit, EMPTY, partOf, describe, slotOk, SLOT_COLORS, slotCss } from '/shared/gunsmith.js';
 import { loadKits, drawKitPart, loadMelee, drawMeleeModel, loadThrow } from './gunmodels.js';
 import { isSide, MELEE } from '/shared/weapons.js';
@@ -151,9 +152,11 @@ export function update(dt, t) {
     e.rx = lerp(e.rx, e.tx, k); e.ry = lerp(e.ry, e.ty, k); e.rz = lerp(e.rz, e.tz, k); e.ra += angDiff(e.ra, e.ta) * k;
     const sp = Math.hypot(e.rx - ox, e.rz - oz) / Math.max(dt, 1e-3);
     e.pvx = lerp(e.pvx || 0, (e.rx - ox) / Math.max(dt, 1e-3), 0.3); e.pvz = lerp(e.pvz || 0, (e.rz - oz) / Math.max(dt, 1e-3), 0.3); if (e.k === 'brute') { if (e.hopped && e.st !== 14) { e.trod = null; tread(e, e.rx, e.ry, e.rz, 0, 6); tread(e, e.rx, e.ry, e.rz, 0.5, 9); } e.hopped = e.st === 14; }
+    if (e.k !== 'common') trackHop(e, e.ry, t, dt, e.st === 14);
     e.speed = lerp(e.speed, sp, 1 - Math.exp(-dt * 6)); e.walk += e.speed * dt * 1.3;
     if (e.k === 'brute') { const up = e.st === 2 || e.st === 3 || e.st === 8 ? 1 : 0; e.rear = (e.rear ?? up) + clamp(up - (e.rear ?? up), -dt * 2.6, dt * 4); if (e.st < 2 && e.speed > 1) tread(e, e.rx, e.ry, e.rz, apeTurns(e), e.speed); }
   }
+  for (const p of S().players.values()) if (p.team === 1 && p.o) { if (p.al && !p.o.gh) { const was = p.hopping; trackHop(p, p.ry, t, dt); if (was && !p.hopping && KIND_IDS[p.o.cl] === 'brute') { p.trod = null; tread(p, p.rx, p.ry, p.rz, 0, 6); tread(p, p.rx, p.ry, p.rz, 0.5, 9); } } else p.hopping = false; }      // the specials people play jump the same way
   for (const p of S().players.values()) if (p.team === 1 && p.al && p.o && KIND_IDS[p.o.cl] === 'brute' && p.speed > 1) tread(p, p.rx, p.ry, p.rz, apeTurns({ walk: p.walk, seed: (p.id * 0.37) % 1 }), p.speed);
   if (OB.heli && (t - OB.heli.t0) * HELI.speed > HELI.reach * 2 + 25) OB.heli = null;
   for (const [id, f] of OB.falls) {                                                                      // under a small parachute, then a red flare beside it for half a minute
@@ -343,7 +346,7 @@ export function extraLights(cam, t) {
 
 // ------------------------------------------------------------------ rendering
 function entFromPlayer(p, t) {
-  return { id: p.id, k: KIND_IDS[p.o.cl] || 'lurker', rx: p.rx, ry: p.ry, rz: p.rz, ra: p.ra, st: p.o.ch ? (p.o.ch === 1 ? 12 : 11) : p.o.pv ? 5 : p.o.li ? 10 : (p.speed > 1 ? 1 : 0), walk: p.walk, speed: p.speed, seed: (p.id * 0.37) % 1, atk: OB.lastAtk.get(p.id) || -9 };
+  return { id: p.id, k: KIND_IDS[p.o.cl] || 'lurker', rx: p.rx, ry: p.ry, rz: p.rz, ra: p.ra, st: p.o.ch ? (p.o.ch === 1 ? 12 : 11) : p.o.pv ? 5 : p.o.li ? 10 : p.hopping ? 14 : (p.speed > 1 ? 1 : 0), hop: p.hop, landAt: p.landAt, walk: p.walk, speed: p.speed, seed: (p.id * 0.37) % 1, atk: OB.lastAtk.get(p.id) || -9 };
 }
 /** A faint yellow glow in front of each pair of eyes that is turned towards you. */
 function eyes(R, p, e, cam, d) {

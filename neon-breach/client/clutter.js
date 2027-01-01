@@ -258,7 +258,7 @@ export function scatterClutter(map, H) {
     if (sz >= 2) { faces.push({ b, n: [1, 0], len: sz }); faces.push({ b, n: [-1, 0], len: sz }); }
   }
   const taken = [];
-  // architectural trim: baseboards, cornice, pilasters (walls built with openings are separate boxes, so gaps stay clear)
+  // architectural trim: baseboards, cornice (walls built with openings are separate boxes, so gaps stay clear)
   const trimC = { foundry: [0.3, 0.3, 0.32], atrium: [0.82, 0.78, 0.7], courtyard: [0.7, 0.66, 0.58], reactor: [0.22, 0.25, 0.3], crosswire: [0.35, 0.3, 0.27], wildwood: [0.4, 0.28, 0.17], wreckage: [0.32, 0.31, 0.3] }[map.id] || [0.4, 0.4, 0.4];
   for (const F of faces) {
     const b = F.b, ns = F.n, hgt = Math.min(b.y1, 5.2), horiz = ns[1] !== 0, len = F.len;
@@ -270,7 +270,6 @@ export function scatterClutter(map, H) {
     trim( [base[0], 0.11, base[1]], len, 0.22, 0.04, trimC.map(c => c * 0.8));
     trim( [top[0], hgt - 0.12, top[1]], len, 0.1, 0.05, trimC);
     trim( [top[0], hgt - 0.2, top[1]], len, 0.04, 0.07, trimC.map(c => c * 0.9));
-    if (len > 5) for (let u = 2; u < len - 1; u += 4) { const q = horiz ? [b.x0 + u, cz + ns[1] * 0.04] : [cx + ns[0] * 0.04, b.z0 + u]; if (H.written && H.written(q[0], q[1], ns[0], ns[1], 0.2, 0, hgt)) continue; trim( [q[0], hgt / 2, q[1]], 0.34, hgt - 0.3, 0.08, trimC.map(c => c * 0.95)); }
   }
   const WALL = {
     poster(P) {

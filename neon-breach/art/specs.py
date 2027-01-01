@@ -91,7 +91,7 @@ def spots(f):
     return go
 CHEEK = lambda m, V, hs, s=1: (m(.040 * s, .004, .006), V(.030, .032, .045) * hs, 'jaw')
 OPEN = {
-    'brute': spots(lambda at, V, ch, pv, m, top, hs: [(ch + V(.21, -.15, -.17), V(.17, .21, .24), 'ribs'), (at('uaL', 'laL', .30, (-.10, .13, -.20)), V(.13, .18, .15), 'meat'), (at('laR', 'haR', .35, (.06, 0, -.21)), V(.10, .17, .12), 'bone'), (ch + V(-.18, .02, .40), V(.20, .26, .20), 'meat'),
+    'brute': spots(lambda at, V, ch, pv, m, top, hs: [(ch + V(.21, -.15, -.30), V(.17, .21, .24), 'ribs'), (at('uaL', 'laL', .30, (-.10, .13, -.20)), V(.13, .18, .15), 'meat'), (at('laR', 'haR', .35, (.06, 0, -.21)), V(.10, .17, .12), 'bone'), (ch + V(-.18, .02, .40), V(.20, .26, .20), 'meat'),
         (at('caL', 'ftL', .42, (0, 0, -.09)), V(.075, .16, .10), 'bone'), (pv + V(-.17, .16, -.17), V(.13, .11, .15), 'gut'), (m(.050, .004, .012), V(.034, .034, .05) * hs, 'jaw')]),
     # the Lurker has starved: ribs on both sides, a flayed back with the spine in it, scalp torn off the skull, a shoulder and a shin to the bone
     'lurker': spots(lambda at, V, ch, pv, m, top, hs: [(ch + V(.105, -.10, -.07), V(.085, .125, .12), 'ribs'), (ch + V(-.115, -.15, -.05), V(.070, .085, .11), 'ribs'), (ch + V(0, -.05, .13), V(.060, .24, .09), 'bone'), (at('uaR', 'laR', .10, (.02, .02, -.02)), V(.065, .075, .07), 'meat'),
@@ -152,13 +152,14 @@ def w_weeper(v, J, joints):          # fingers as long as her forearms
     return Wp.neck(v, joints(v), .06, .05, .78)
 def w_brute(v, J, joints):           # built like a silverback: everything hangs off the shoulders. Arms like tree trunks all the way down to the fists, a hump of back higher than the head, short bowed legs
     v = v0 = Wp.squat(v, J, .84); J = joints(v); n = J['neck']
-    v = Wp.swell(v, J, J['chest'] + [0, .30, .20], (.62, .34, .34), .24, (.8, .9, 1.1)); v = Wp.swell(v, J, J['chest'] + [0, .22, -.12], (.42, .26, .24), .10, (.7, .5, 1.))                               # back and chest
+    v = Wp.swell(v, J, J['chest'] + [0, .30, .20], (.62, .34, .34), .24, (.8, .9, 1.1))                               # back
     for s in (-1, 1): v = Wp.swell(v, J, np.array([s * .36, n[1] - .10, n[2] + .06]), (.30, .22, .28), .15, (.5, 1.2, .8), arms=True)                                                                      # the ridge from neck to shoulder
     h = Wp.skull(v0, J); v = v0 + (v - v0) * (1 - h)[:, None]; c = J['head']; v = v + (np.array([0, -.09, -.27]) + (v - c) * -.06) * h[:, None]                         # but the head keeps its own shape, and hangs forward and low between the shoulders
+    v = Wp.trunk(v, joints(v), [(1.22, .37), (1.45, .41), (1.7, .46), (1.95, .50), (2.15, .48), (2.32, .39)], [(1.22, .45), (1.45, .465), (1.7, .50), (1.95, .61), (2.15, .70), (2.32, .70)], .5)      # belly, ribs and chest are one slab: no shelf of pectorals, and a waist as wide as the hips
     J = joints(v)
     for q in 'LR': v = Wp.limb(v, J, q, Wp.ARM_[q], [(-.2, .30), (0, .300), (.25, .292), (.5, .265), (.8, .236), (1, .230), (1.2, .240), (1.45, .232), (1.7, .205), (1.9, .180), (2, .175)], .45, (.10, .16), 1.32)
     J = joints(v)
-    for q in 'LR': v = Wp.limb(v, J, q, Wp.LEG_[q], [(-.2, .30), (0, .30), (.3, .285), (.7, .235), (1, .205), (1.3, .205), (1.6, .175), (1.85, .150), (2, .150)], .35, (0, 0), 1.12)
+    for q in 'LR': v = Wp.limb(v, J, q, Wp.LEG_[q], [(-.2, .225), (0, .235), (.3, .232), (.7, .206), (1, .186), (1.3, .192), (1.6, .175), (1.85, .150), (2, .150)], .35, (0, 0), 1.12)
     return v
 def w_spider(v, J, joints):          # arms like legs, a waist like a wasp's, everything behind it blown up into an abdomen
     for q in 'LR': v = Wp.longer(v, J, q, .16, .24)
@@ -212,7 +213,7 @@ SPECS = {
     'crawler': dict(seed=77, height=1.76, poly=2.1, morphs={**macro('male', -0.3, -0.75), **snarl(0.9), **gaunt(1.4), **long_fingers(1.0)}, skin=(0.52, 0.52, 0.47), hair='short', shirt=dict(sleeve=0.6, hem=0.1), pants=dict(hem=0.12), boots=False, warp=w_crawler, rot=rotten(hue=(.84, .92, .66), green=.7, black=.03, sz=.6), open=OPEN['crawler'], wounds=18, budget=dict(body=5400), slashes=9, rag=0.13, gore=1.0, curl=(0.35, 0.5, 0.4)),
     'vanguard': dict(poly=2.1, seed=67, height=2.02, bulk=1.24, morphs={**macro('male', 1.0, 0.45), **snarl(1.1), **both('arms/@-upperarm-shoulder-muscle-incr', 1.5), **both('arms/@-upperarm-muscle-incr', 1.3), 'torso/torso-vshape-incr': 1.0, 'torso/torso-muscle-dorsi-incr': 1.4, 'neck/neck-scale-horiz-incr': 1.5, 'neck/neck-scale-depth-incr': 1.4, 'neck/neck-scale-vert-decr': 1.0, 'chin/chin-width-incr': 1.0},
                      skin=(0.52, 0.49, 0.42), hair=None, shirt=None, pants=dict(hem=0.14), boots=False, warp=w_vanguard, shell=carapace, rot=rotten(hue=(.90, .94, .70), green=.65, livid=.7, sz=.78), open=OPEN['vanguard'], wounds=9, veins=1.3, rag=0.14, slashes=7, lump_h=0.35, lumps=[('body', 12, 0.022, 0.05, shoulders)], lump_col=(0.42, 0.38, 0.27), curl=(0.5, 0.7, 0.5), gore=0.6, budget=dict(body=8000)),
-    'brute': dict(poly=2.1, seed=53, height=3.0, bulk=1.42, morphs={**macro('male', 1.0, 0.15), **snarl(1.2), **hulk}, skin=(0.6, 0.48, 0.42), hair=None, shirt=None, pants=dict(hem=0.2), boots=False, warp=w_brute, rot=rotten(sz=1), open=OPEN['brute'], wounds=14, veins=1.6, rag=0.16, slashes=9, lump_h=0.3, lumps=[('body', 13, 0.022, 0.055, shoulders), ('body', 9, 0.02, 0.05, belly)], lump_col=(0.36, 0.35, 0.2), eyeglow=(1.0, 0.2, 0.12), curl=(0.7, 0.9, 0.6), gore=0.6, budget=dict(body=6200)),
+    'brute': dict(poly=2.1, seed=53, height=3.0, bulk=1.42, morphs={**macro('male', 1.0, 0.15), **snarl(1.2), **hulk}, skin=(0.6, 0.48, 0.42), hair=None, shirt=None, pants=dict(hem=0.2, grow=0.02), boots=False, warp=w_brute, rot=rotten(sz=1), open=OPEN['brute'], wounds=14, veins=1.6, rag=0.16, slashes=9, lump_h=0.3, lumps=[('body', 13, 0.022, 0.055, shoulders), ('body', 9, 0.02, 0.05, belly)], lump_col=(0.36, 0.35, 0.2), eyeglow=(1.0, 0.2, 0.12), curl=(0.7, 0.9, 0.6), gore=0.6, budget=dict(body=6200)),
     'spider': dict(poly=2.1, seed=83, height=1.92, morphs={**macro('male', 0.1, -0.9), **snarl(1.5), **gaunt(1.5), 'chin/chin-jaw-drop-incr': 1.8, **long_fingers(1.6)}, skin=(0.46, 0.47, 0.40), hair=None, shirt=None, pants=dict(hem=0.52, ease=0.008), boots=False, warp=w_spider, paint_skin=many_eyes, rot=rotten(shade=.52, hue=(.80, 1.0, .60), green=.8, black=.03, limbs=.25, blisters=.60, sz=.6), open=OPEN['spider'], wounds=10, veins=1.6, rag=0.16, slashes=6,
                    lump_h=0.5, lumps=[('body', 16, 0.03, 0.065, lambda p, J: (np.abs(p[:, 1] - J['pelvis'][1]) < .20) & (p[:, 2] > J['pelvis'][2] + .06)), ('body', 7, 0.02, 0.04, back)], lump_col=(0.40, 0.42, 0.20), curl=(0.35, 0.5, 0.4), gore=0.7, budget=dict(body=7400)),
     # the second and third pair of arms: the same body, only its arms kept. The game draws it twice, sunk into the Spider's sides

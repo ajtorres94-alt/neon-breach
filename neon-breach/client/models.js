@@ -6,6 +6,7 @@
 // .m.webp masks (R = how much the per-zombie tint applies, G = wet/shiny, B = glows).
 
 import { ragPose } from './ragdoll.js';
+import { jumpPose, landing } from './jumps.js';
 const BONES = 17, PEL = 0, SPI = 1, CHE = 2, NEC = 3, HEA = 4, ARM = [[5, 6, 7], [8, 9, 10]], LEG = [[11, 12, 13], [14, 15, 16]];
 const KINDS = { common: ['common_a', 'common_b', 'common_c', 'common_d'], lurker: ['lurker'], tether: ['tether'], bloater: ['bloater'], spitter: ['spitter'], brute: ['brute'], weeper: ['weeper'], rammer: ['rammer'], crawler: ['crawler'], vanguard: ['vanguard'], spider: ['spider'], clown: ['clown'], cop: ['cop'], coach: ['coach'] };
 
@@ -63,7 +64,7 @@ export function poseSpider(J, A, e, t, o = {}) {
   const amp = Math.min(1, (e.speed || 0) / 5), ph = (e.walk || 0) * 3.6 + idx, atk = e.atk == null ? 9 : e.atk, swing = st === 2 ? 0.5 + 0.5 * Math.sin(t * 11 + idx) : atk < 0.4 ? Math.sin(atk / 0.4 * Math.PI) : 0, pin = st === 5, stun = st === 3, wind = st === 8, clb = st === 13;
   const age = o.corpse ? t - o.corpse.t0 : 0, lie = o.corpse ? ease(age / 0.55) : 0, sink = age > 9 ? (age - 9) * 0.22 : 0, floor = e.ry - sink, breath = Math.sin(t * 2.3 + idx) * 0.015;
   let hipH = (0.66 + Math.abs(Math.sin(ph * 2)) * 0.035 * amp + breath) * S, pit = -1.42 + swing * 0.30 + (wind ? 0.55 : 0) + (stun ? 0.12 : 0) + (pin ? -0.12 + Math.sin(t * 9) * 0.07 : 0), roll = Math.sin(ph) * 0.05 * amp, tw = Math.sin(ph) * 0.08 * amp, back = 0.42 * S;
-  if (stun) hipH = 0.36 * S; if (clb) { pit = -0.22; hipH = 0.75 * S; back = 0.1; } if (lie) { hipH = mix(hipH, 0.30 * S, lie); pit = mix(-1.42, 1.50, lie); roll = 0.12 * lie; back = mix(back, -0.35, lie); }             // dead: over on her back
+  if (stun) hipH = 0.36 * S; if (st === 14) { const u = e.hop ?? 0.5; pit = mix(-1.05, -1.80, u); hipH = (0.72 + 0.16 * Math.sin(u * Math.PI)) * S; roll = Math.sin(u * 9) * 0.06; } else hipH -= landing(e, t) * 0.26 * S; if (clb) { pit = -0.22; hipH = 0.75 * S; back = 0.1; } if (lie) { hipH = mix(hipH, 0.30 * S, lie); pit = mix(-1.42, 1.50, lie); roll = 0.12 * lie; back = mix(back, -0.35, lie); }             // dead: over on her back
   R[PEL] = ypr(yaw + tw, pit - 0.10 * (1 - lie), roll); T[PEL] = [e.rx - fwd[0] * back, floor + hipH, e.rz - fwd[2] * back]; const child = (b, p, jb, jp) => { T[b] = add(T[p], app(R[p], sub(J[jb], J[jp])), S); };
   R[SPI] = ypr(yaw, pit, roll * 0.5); child(SPI, PEL, 'spine', 'pelvis'); R[CHE] = ypr(yaw - tw, pit + 0.12 * (1 - lie), -roll); child(CHE, SPI, 'chest', 'spine');
   const twitch = Math.sin(t * 6.1 + idx) > 0.9 ? 0.25 : 0, hp = lie ? pit * lie : pin ? -0.75 : 0.10 + swing * 0.25 - (wind ? 0.1 : 0); R[NEC] = ypr(yaw, (pit + hp) / 2, 0); child(NEC, CHE, 'neck', 'chest'); R[HEA] = ypr(yaw + twitch * 0.6, hp, twitch + Math.sin(t * 1.1 + idx) * 0.10); child(HEA, NEC, 'head', 'neck');
@@ -71,6 +72,7 @@ export function poseSpider(J, A, e, t, o = {}) {
   const foot = (k, s, root, out, ahead, reach) => {
     if (lie) { const c = add(add(root, right, s * (0.20 + 0.10 * (k & 1)) * S), up, (0.42 + 0.10 * Math.sin(k * 2.1 + s)) * S), f = add(add(root, right, s * out * S), fwd, ahead * S); f[1] = floor + 0.05; const q = f.map((v, i) => mix(v, c[i], lie)); if (t - o.corpse.t0 < 2.5) q[1] += Math.sin(t * 21 + k * 2 + s) * 0.05 * (1 - (age / 2.5)); return q; }      // legs folded over her, still kicking
     const f = ph + ((k + (s > 0 ? 1 : 0)) % 2) * Math.PI + k * 0.22, q = add(add(root, right, s * out * S), fwd, (ahead + Math.sin(f) * 0.34 * amp) * S); q[1] = floor + 0.05 + Math.max(0, Math.cos(f)) * 0.20 * amp * S + (amp < 0.1 && Math.sin(t * 1.3 + k * 1.9 + s + idx) > 0.93 ? 0.09 : 0);
+    if (st === 14) { const u = Math.max(0, Math.min(1, (e.hop ?? 0.5) * 1.5 - k * 0.16)), a = Math.sin(u * Math.PI); q[0] += fwd[0] * (u - 0.35) * 0.95 * S; q[2] += fwd[2] * (u - 0.35) * 0.95 * S; q[1] = floor + (0.05 + a * (0.95 - k * 0.12)) * S; return q; }                 // over something: pair after pair reaches up, over and down
     if (clb) q[1] = root[1] + ahead * S + Math.sin(f) * 0.25 * S; return q;
   };
   const knee = (s, k) => lie ? add(right.map(v => v * s * 1.4), [0, 0.4, 0]) : add(add(right.map(v => v * s * 0.55), up, 1.25), fwd, k);
@@ -103,11 +105,11 @@ export const apeTurns = (e) => (e.walk || 0) / 1.3 / (APE.cyc * apeS(Math.floor(
  */
 export function poseApe(J, e, t) {
   const idx = Math.floor((e.seed || 0.5) * 9973), S = apeS(idx), st = e.st, hop = st === 14, yaw = e.ra, fwd = [-Math.sin(yaw), 0, -Math.cos(yaw)], right = [Math.cos(yaw), 0, -Math.sin(yaw)], R = new Array(BONES), T = new Array(BONES), floor = e.ry;
-  const HT = react(e, t, yaw, 0.30); const rear = ease(e.rear ?? (st === 2 || st === 8 || st === 3 ? 1 : 0)), gr = 1 - rear, amp = Math.min(1, (e.speed || 0) / 5), run = ease((amp - 0.35) / 0.4), go = Math.min(1, amp * 1.6) * gr, u = apeTurns(e), W = 6.2832, breath = Math.sin(t * 1.5 + idx) * 0.02;
+  const HT = react(e, t, yaw, 0.30), hopK = e.hop ?? 0.5, ride = (...q) => { const x = Math.min(0.9999, hopK) * 4, n = Math.floor(x), u = x - n; return mix(q[n], q[n + 1], u * u * (3 - 2 * u)); }; const rear = ease(e.rear ?? (st === 2 || st === 8 || st === 3 ? 1 : 0)), gr = 1 - rear, amp = Math.min(1, (e.speed || 0) / 5), run = ease((amp - 0.35) / 0.4), go = Math.min(1, amp * 1.6) * gr, u = apeTurns(e), W = 6.2832, breath = Math.sin(t * 1.5 + idx) * 0.02;
   const atk = e.atk == null ? 9 : e.atk, up = st === 3 ? 0 : atk < 0.15 ? 1 - ease(atk / 0.15) : atk < 0.42 ? 0 : ease((atk - 0.42) / 0.5), slam = atk < 0.42 ? ease(atk / 0.15) : 1 - ease((atk - 0.42) / 0.5), wind = st === 8, stun = st === 3;
   // the back: level and rocking on the run, tail end high while the weight is on the fists; nearly upright when it rears
   const rock = Math.cos(W * (u - 0.17)) * run * go, hipH = mix((0.98 + rock * 0.13 + (1 - run) * Math.abs(Math.sin(W * u)) * 0.03 * go + breath * 0.5) * S, (J.pelvis[1] * 0.93 - slam * 0.2) * S, rear), lift = Math.max(0, Math.sin(W * (u - 0.80))) * 0.10 * run * go;
-  const pit = mix(-0.95 - rock * 0.17 + breath, wind ? 0.12 : stun ? 0.25 : -0.12 + up * 0.22 - slam * 0.62, rear), sway = Math.sin(W * u) * (1 - run) * go, back = 0.50 * S * gr;
+  const pit = mix(hop ? ride(-0.85, -0.50, -1.02, -1.22, -0.98) : -0.95 - rock * 0.17 - landing(e, t) * 0.16 + breath, wind ? 0.12 : stun ? 0.25 : -0.12 + up * 0.22 - slam * 0.62, rear), sway = Math.sin(W * u) * (1 - run) * go, back = 0.50 * S * gr;
   R[PEL] = ypr(yaw + sway * 0.10, pit * mix(0.82, 0.5, rear), sway * 0.07); T[PEL] = [e.rx - fwd[0] * back + right[0] * sway * 0.06, floor + hipH + lift, e.rz - fwd[2] * back + right[2] * sway * 0.06];
   const child = (b, p, jb, jp) => { T[b] = add(T[p], app(R[p], sub(J[jb], J[jp])), S); };
   R[SPI] = ypr(yaw, pit, 0); child(SPI, PEL, 'spine', 'pelvis'); R[CHE] = ypr(yaw - sway * 0.12 + (HT ? HT.s * HT.fb * HT.k : 0), pit * 1.1 - (HT ? HT.fb * HT.k * 0.5 : 0), -sway * 0.08 - (HT ? HT.lr * HT.k * 0.6 : 0)); child(CHE, SPI, 'chest', 'spine');
@@ -118,11 +120,11 @@ export function poseApe(J, e, t) {
   for (let i = 0; i < 2; i++) {
     const s = i ? 1 : -1, sd = i ? 'R' : 'L', at = (p, fw, side, y) => [p[0] + fwd[0] * fw + right[0] * s * side, floor + y, p[2] + fwd[2] * fw + right[2] * s * side], base = [e.rx, 0, e.rz];
     const hip = add(T[PEL], app(R[PEL], sub(J['th' + sd], J.pelvis)), S), walkF = i ? 0 : 0.5, F = path(mix(walkF, APE.feet[i], run > 0.5 ? 1 : 0), 0.34);
-    const ank = hop ? at(base, (-0.18 + (i ? 0.1 : -0.06)) * S, 0.44 * S, 0.52 * S) : at(base, mix((-0.42 + (i ? 0.07 : -0.05) * (1 - go)) * S + F[0], (i ? -0.32 : 0.20) * S, rear), mix(0.34, 0.42, rear) * S, J.ftL[1] * S + F[1] * gr);
+    const ank = hop ? at(base, (ride(-0.55, -0.62, -0.05, 0.50, 0.05) + (i ? 0.1 : -0.06)) * S, 0.44 * S, ride(0, 0.30, 0.62, 0.30, 0) * S) : at(base, mix((-0.42 + (i ? 0.07 : -0.05) * (1 - go)) * S + F[0], (i ? -0.32 : 0.20) * S, rear), mix(0.34, 0.42, rear) * S, J.ftL[1] * S + F[1] * gr);
     reachLimb(J, R, T, S, LEG[i], hip, ['th' + sd, 'ca' + sd, 'ft' + sd], ank, add(add(fwd, right, s * 0.75), [0, 1, 0], 0.25), [0, 0, -1], ypr(yaw - s * 0.32, -F[2] * 0.75 * gr));
     const sh = add(T[CHE], app(R[CHE], sub(J['ua' + sd], J.chest)), S), a1 = len(sub(J['ua' + sd], J['la' + sd])) * S * APE.arm, a2 = len(sub(J['la' + sd], J['ha' + sd])) * S * APE.arm, A = a1 + a2, H = path(mix(i ? 0.5 : 0, APE.hands[i], run > 0.5 ? 1 : 0), 0.40);
     const want = (fw, y, out) => [sh[0] + fwd[0] * fw * A + right[0] * s * out * A, sh[1] + y * A, sh[2] + fwd[2] * fw * A + right[2] * s * out * A];
-    const ground = hop ? at(sh, (0.30 + (i ? 0.08 : -0.06)) * S, 0.06 * S, 0.12 * S) : at(sh, 0.10 * S + H[0], 0.10 * S, 0.33 * S + H[1]), hit = want(0.72, -0.62, -0.12), high = wind ? want(0.12, 0.86, -0.10) : stun ? want(0.2, 0.1, 0.6) : want(0.30 - (i ? 0 : 0.08), 0.72, 0.10); hit[1] = Math.max(hit[1], floor + 0.3 * S);
+    const ground = hop ? at(sh, (ride(0.10, 0.62, 0.12, -0.20, 0.45) + (i ? 0.08 : -0.06)) * S, 0.06 * S, ride(0.10, 0.30, 0, 0.34, 0.04) * S) : at(sh, 0.10 * S + H[0], 0.10 * S, 0.33 * S + H[1]), hit = want(0.72, -0.62, -0.12), high = wind ? want(0.12, 0.86, -0.10) : stun ? want(0.2, 0.1, 0.6) : want(0.30 - (i ? 0 : 0.08), 0.72, 0.10); hit[1] = Math.max(hit[1], floor + 0.3 * S);
     const hand = ground.map((v, k) => mix(v, mix(high[k], hit[k], wind || stun ? 0 : slam), rear)), hint = mix(1, 0, rear) > 0.5 ? add(add(right.map(v => v * s * 0.9), fwd, -0.55), [0, 1, 0], 0.15) : add(add(right.map(v => v * s * 1.1), fwd, 0.35), [0, 1, 0], -0.5);
     const names = ['ua' + sd, 'la' + sd, 'ha' + sd], [ja, jb, jc] = names, q = ik(sh, hand, a1, a2, hint), d1 = sub(J[jb], J[ja]), d2 = sub(J[jc], J[jb]), r1 = frame(d1, [0, 0, 1]), r2 = frame(d2, [0, 0, 1]), fr = frame(sub(q.end, q.mid), q.bend), bend = -0.55 * gr + 0.1, c = Math.cos(bend), n = Math.sin(bend);
     const [b0, b1, b2] = ARM[i]; T[b0] = sh; T[b1] = q.mid; T[b2] = q.end; R[b0] = mulT(frame(sub(q.mid, sh), q.bend), r1); R[b1] = mulT(fr, r2); R[b2] = mulT(mul(fr, [1, 0, 0, 0, c, -n, 0, n, c]), r2); st2[b0] = [unit(d1), APE.arm - 1]; st2[b1] = [unit(d2), APE.arm - 1];
@@ -146,7 +148,7 @@ export function pose(J, e, t, o = {}) {
   const run = st === 1 || st === 7 || st === 9, amp = Math.min(1.15, (e.speed || 0) / 5.5), jog = run && !K.prowl && !K.prone && !K.guard && !o.corpse, cyc = (2.75 + zh(idx + 7) * 0.75) * S * (K.wide ? 1.1 : 1),                       // metres covered by two steps at a run
     ph = st === 13 ? t * 10 + idx : jog ? (e.walk || 0) / 1.3 * 6.2832 / cyc + idx : (e.walk || 0) * (2.4 + zh(idx + 7) * 0.7), style = zh(idx + 21), limp = jog && zh(idx + 17) < 0.22 ? 1 : 0, stag = jog ? Math.max(0, Math.sin(t * 1.9 + idx) - 0.8) * 2.2 : 0;
   const atk = e.atk == null ? 9 : e.atk, swing = st === 2 ? 0.55 + 0.45 * Math.sin(t * 8 + idx) : atk < 0.45 ? Math.sin(atk / 0.45 * Math.PI) : 0;
-  const lurk = K.prowl && st < 3, sit = st === 6, air = st === 4, pin = st === 5, stun = st === 3, wind = st === 8, charge = st === 11, brace = st === 12, clb = st === 13, hop = st === 14, dead = st === 10, prone = K.prone && !dead && !o.corpse, body = o.corpse || (dead && { t0: t - 3 }), ankH = J.ftL[1] * S;
+  const lurk = K.prowl && st < 3, sit = st === 6, air = st === 4, pin = st === 5, stun = st === 3, wind = st === 8, charge = st === 11, brace = st === 12, clb = st === 13, hop = st === 14, dead = st === 10, prone = K.prone && !dead && !o.corpse && !hop, JP = hop ? jumpPose(e.k, e.hop ?? 0.5) : null, body = o.corpse || (dead && { t0: t - 3 }), ankH = J.ftL[1] * S;
   const HT = o.corpse ? null : react(e, t, yaw, K.guard || e.k === 'rammer' ? 0.5 : 1), shot = stun && e.hit && t - e.hit.t0 < 1.6;                       // reeling from a blow rather than shoved over
   const legL = L('thL', 'caL') + L('caL', 'ftL'), standH = J.pelvis[1] * S, breath = Math.sin(t * 1.7 + idx) * 0.012;
   let hipH = standH * (0.975 - 0.02 * amp) + Math.abs(Math.sin(ph)) * 0.035 * amp, pit = -(K.hunch + amp * 0.2) + breath, sway = Math.sin(ph) * 0.045 * amp, roll = Math.sin(ph) * 0.05 * amp + (zh(idx + 5) - 0.5) * 0.14, twist = Math.sin(ph) * 0.16 * amp;
@@ -159,7 +161,7 @@ export function pose(J, e, t, o = {}) {
   if (sit) { hipH = 0.17 * standH + 0.03; pit = -0.62 + Math.sin(t * 5.2) * 0.02; }
   if (air) { hipH = standH; pit = -1.15; }
   if (stun) pit = shot ? -0.10 + Math.sin(t * 5 + idx) * 0.05 : 0.24; if (wind) pit = 0.14;
-  if (hop) { hipH = standH * 0.86; pit = -0.95; twist = 0.22; roll = 0.16; }
+  if (hop) { hipH = standH * JP.hip; pit = JP.pit; twist = JP.tw; roll = JP.ro; sway = 0; } else if (e.landAt && !prone) { const q = landing(e, t); hipH -= standH * 0.24 * q; pit -= 0.30 * q; }
   if (HT) {                                                               // the blow itself: the part it hit goes with it, the rest follows late
     const { k, fb, lr, legs, belly, head } = HT, body = 1 - legs - belly - head; pit += -fb * k * (0.62 * Math.max(0, body) + 0.26 * head) + fb * k * 0.70 * belly - k * 0.42 * legs; roll -= lr * k * (0.55 * Math.max(0, body) + 0.2) + HT.s * k * 0.40 * legs; hipH -= standH * k * (0.05 + 0.15 * legs + 0.07 * belly); sway += lr * k * 0.12;
   }
@@ -171,14 +173,14 @@ export function pose(J, e, t, o = {}) {
   if (body) { const age = t - body.t0; lie = Math.min(1, age / 0.5); lie = lie * lie * (3 - 2 * lie); face = zh(idx + 3) < 0.5 ? 1 : -1; const depth = Math.abs(J.chest[2] - J.pelvis[2]) + (K.wide ? 0.24 : 0.13); hipH = mix(standH * 0.97, depth * S, lie); pit = face * 1.53 * lie; roll = (zh(idx + 6) - 0.5) * 0.3 * lie; twist = 0; sway = 0; if (dead) roll += Math.sin(t * 1.3 + idx) > 0.985 ? 0.03 * Math.sin(t * 30) : 0; sink = age > 9 ? (age - 9) * 0.22 : 0; }
   const floor = e.ry - sink, R = new Array(BONES), T = new Array(BONES);                      // R = world rotation of each bone, T = where its rest joint goes
   if (prone) { const back = 0.42 * S; T[PEL] = null; e = { ...e, rx: e.rx - fwd[0] * back, rz: e.rz - fwd[2] * back }; }       // the torso, not the hips, is where the entity stands
-  const k1 = body || prone ? 1 : lurk || pin ? 0.8 : sit ? 0.55 : 0.45, k3 = body ? 1 : prone ? 0.72 : lurk || pin ? 1.12 : 1.3;                          // the spine curls: hips tilt less than the shoulders
+  const k1 = body || prone ? 1 : (lurk && !hop) || pin ? 0.8 : hop ? 0.75 : sit ? 0.55 : 0.45, k3 = body ? 1 : prone ? 0.72 : lurk || pin ? 1.12 : hop ? 1.05 : 1.3;                          // the spine curls: hips tilt less than the shoulders
   R[PEL] = ypr(yaw + twist, pit * k1, roll); T[PEL] = [e.rx + right[0] * sway, floor + hipH, e.rz + right[2] * sway];
   const child = (b, p, jb, jp) => { T[b] = add(T[p], app(R[p], sub(J[jb], J[jp])), S); };
   R[SPI] = ypr(yaw, pit * (body ? 1 : 0.9), roll * 0.3); child(SPI, PEL, 'spine', 'pelvis');
   const hitTw = HT ? HT.s * HT.fb * HT.k * 0.95 * (1 - HT.legs) : 0;
   R[CHE] = ypr(yaw - twist * 1.4 + hitTw + (body ? 0 : swing * 0.22), pit * k3, -roll * 0.8); child(CHE, SPI, 'chest', 'spine');
   const twitch = body ? 0 : Math.sin(t * 7.3 + idx) > 0.93 ? 0.12 : 0;
-  const hp = prone ? 0.12 + swing * 0.2 : charge || brace ? -0.35 : body ? pit + 0.12 * face : sit ? -1.05 : lurk || pin ? -0.12 : air ? -0.2 : stun ? (shot ? -0.05 : 0.45) : (hop ? -0.25 : pit * 0.25 + 0.05), hy = yaw + (body ? (zh(idx + 8) - 0.5) * 1.2 * lie : twitch + Math.sin(t * 0.9 + idx) * 0.09), hr = body ? 0 : (zh(idx + 9) - 0.5) * 0.4 + twitch + (jog ? Math.sin(ph + 0.6) * 0.13 * Math.min(1, amp) : 0);
+  const hp = prone ? 0.12 + swing * 0.2 : charge || brace ? -0.35 : body ? pit + 0.12 * face : sit ? -1.05 : lurk || pin ? -0.12 : air ? -0.2 : stun ? (shot ? -0.05 : 0.45) : (hop ? JP.hd - 0.35 : pit * 0.25 + 0.05), hy = yaw + (body ? (zh(idx + 8) - 0.5) * 1.2 * lie : twitch + Math.sin(t * 0.9 + idx) * 0.09), hr = body ? 0 : (zh(idx + 9) - 0.5) * 0.4 + twitch + (jog ? Math.sin(ph + 0.6) * 0.13 * Math.min(1, amp) : 0);
   const hpH = HT ? HT.k * (HT.head > 0.5 ? -HT.fb * 1.15 : HT.fb * 0.55) : 0, hrH = HT ? -HT.lr * HT.k * (0.35 + HT.head * 0.7) : 0;                    // hit in the face it snaps back; hit in the chest it whips forward
   R[NEC] = ypr((yaw + hy) / 2, (pit * k3 + hp + hpH) / 2, (hr + hrH) * 0.5); child(NEC, CHE, 'neck', 'chest');
   R[HEA] = ypr(hy + hitTw * 0.3, hp + hpH, hr + hrH); child(HEA, NEC, 'head', 'neck');
@@ -195,7 +197,7 @@ export function pose(J, e, t, o = {}) {
     if (body) { ank = add(add(T[PEL], app(R[PEL], [s * (0.13 + zh(idx + i) * 0.14), -1, 0]), 1), app(R[PEL], [0, -1, 0]), mix(standH, legL * 0.97, lie) - 1 - ankH * 0.6 * (1 - lie)); ank[1] = Math.max(ank[1], floor + 0.07); hint = add(app(R[PEL], [s * 0.5, 0, -1]), [0, 0.4, 0]); }
     else if (prone) { const pull = Math.max(0, stp) * 0.22 * amp; ank = at(0.13 + pull * 0.6, -legL * (0.94 - pull), 0.0); ank[1] = floor + 0.07; hint = add(right.map(v => v * s), [0, -0.2, 0]); }
     else if (sit) { ank = at(0.13, 0.3 * standH, 0); hint = add([0, 1, 0], right, s * 0.25); }
-    else if (hop) { ank = at((i ? 0.30 : 0.16) * S, (i ? 0.10 : 0.34) * S, (i ? 0.34 : 0.50) * standH); hint = add(add(fwd, right, s * 0.7), up, 0.5); toe = -0.5; }      // over something: knees up, feet thrown to one side
+    else if (hop) { const q = i ? JP.r : JP.l; ank = at(q[0] * S, q[1] * S * standH, q[2] * standH); hint = add(app(R[PEL], [0, 0, -1]), right, s * 0.45); toe = -0.9 * Math.min(1, q[2] * 2.2) + (q[1] > 0.4 ? 0.5 : 0); }      // client/jumps.js
     else if (air) { ank = add(add(T[PEL], fwd, -0.5 * standH), right, s * 0.15); ank[1] -= 0.3 * standH; toe = -1.1; }
     else if (lurk || (pin && K.prowl)) { ank = at(0.24 * S, (0.02 + stp * 0.34 * amp) * S, lift); hint = add(add(fwd, right, s * 0.8), up, 0.3); toe = -lift * 2; }
     else if (clb) { const k = Math.max(0, stp); ank = at(0.15 * S, 0.1, 0.02 + k * 0.42 * standH); hint = add(add(fwd, right, s * 0.7), up, 0.2); toe = 0.5; }                 // up a wall: knees out, one foot over the other
@@ -223,7 +225,7 @@ export function pose(J, e, t, o = {}) {
     else if (wind) { hand = want(0.12, 0.82, -0.08); hint = add(fwd, right, s * 1.2); }
     else if (air) hand = want(0.86, 0.12, 0.05);
     else if (pin && K.prowl) { const sl = Math.sin(t * 15 + i * 2); hand = want(0.55 + sl * 0.22, -0.55 + sl * 0.1, 0.05); }
-    else if (hop) { hand = i ? want(0.42, -0.72, 0.10) : want(0.62, -0.70, 0.18); hint = add(right.map(v => v * s), fwd, -0.4); }                                                    // hands down on top of it
+    else if (hop) { const q = i ? JP.R : JP.L, n = Math.max(1, Math.hypot(...q) * 1.03); hand = want(q[0] / n, q[1] / n, q[2] / n); hint = K.guard ? [fwd[0] * 0.5 + right[0] * s, -0.6, fwd[2] * 0.5 + right[2] * s] : add(app(R[CHE], [0, -0.35, 0.6]), right, s * 0.9); }
     else if (stun) { const w = t * 8.5 + i * 2.4 + idx; hand = shot ? want(0.26 + Math.sin(w) * 0.20, -0.46 + Math.cos(w * 0.8) * 0.20, 0.44) : want(0.30 + Math.sin(w) * 0.12, -0.05 + Math.cos(w) * 0.14, 0.52); hint = [right[0] * s * 0.6 - fwd[0] * 0.5, -0.8, right[2] * s * 0.6 - fwd[2] * 0.5]; }      // arms out, feeling for balance
     else if (K.guard) { hand = want(0.60 + swing * 0.3, 0.12 + bob * 0.02 * amp - swing * 0.08, 0.02); hint = [fwd[0] + right[0] * s * 0.12, -1.05, fwd[2] + right[2] * s * 0.12]; }      // forearms up in front of him, edge to edge: two shields
     else if (lurk) hand = amp < 0.15 ? want(0.42, -0.78, 0.14) : want(0.45 - Math.sin(ph + (i ? Math.PI : 0)) * 0.42 * amp, -0.72 + Math.max(0, bob) * 0.16, 0.16);

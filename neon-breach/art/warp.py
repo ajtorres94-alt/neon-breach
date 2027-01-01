@@ -40,6 +40,16 @@ def limb(v, J, S, chain, prof, even=.4, grow=(0., 0.), end=1.):
     bins = np.arange(-.2, 2.05, .05); on = known & (w > .9) & (T < 2.02); mean = np.array([np.nan if (q := on & (np.abs(T - x) < .07)).sum() < 6 else D[q].mean() for x in bins]); ok = ~np.isnan(mean); mean = np.interp(bins, bins[ok], mean[ok]); mean = np.convolve(np.pad(mean, 2, 'edge'), np.ones(5) / 5, 'valid')
     want = np.interp(T, *zip(*prof)); k = want / np.interp(T, bins, mean); rad = D * k; rad = rad + (want - rad) * even; body = F + shift + (v - F) * (rad / np.maximum(D, 1e-6))[:, None]
     tip = c + u1 * grow[0] + u2 * grow[1] + (v - c) * end; e = sst(1.90, 2.12, T)[:, None]; return v + (body * (1 - e) + tip * e - v) * m[:, None]
+def trunk(v, J, front, wide, even=.6):
+    """One clean line down the front of the trunk and one down its sides: front / wide = [(height, metres from the spine's plane)...], even = how much of the bulging between is ironed flat."""
+    from infected import bone_weights
+    W = bone_weights(len(v)); known = W.sum(1) > .5; lo, hi = front[0][0], front[-1][0]; y = v[:, 1]; z0 = J['spine'][2]
+    t = np.where(known, sst(.25, .85, W[:, [0, 1, 2]].sum(1)), sst(.0, .1, .62 - np.abs(v[:, 0]))) * sst(lo - .10, lo + .06, y) * (1 - sst(hi - .06, hi + .10, y)); on = known & (W[:, [0, 1, 2]].sum(1) > .6)
+    bins = np.arange(lo - .2, hi + .2, .05); cf = np.array([np.nan if (q := on & (np.abs(y - b) < .06)).sum() < 8 else np.percentile(z0 - v[q, 2], 97) for b in bins]); cw = np.array([np.nan if (q := on & (np.abs(y - b) < .06)).sum() < 8 else np.percentile(np.abs(v[q, 0]), 97) for b in bins])
+    fill = lambda a: np.interp(bins, bins[~np.isnan(a)], a[~np.isnan(a)]); cf, cw = fill(cf), fill(cw); o = v.copy()
+    kx = np.interp(y, *zip(*wide)) / np.interp(y, bins, cw); o[:, 0] = v[:, 0] * (1 + (kx - 1) * t)
+    d = z0 - v[:, 2]; want = np.interp(y, *zip(*front)); d1 = d * want / np.interp(y, bins, cf); half = np.interp(y, *zip(*wide)); dome = want * np.sqrt(np.clip(1 - (o[:, 0] / (half * 1.06)) ** 2, 0, 1)) ** .55; d1 = np.where(d > 0, d1 + (np.maximum(dome, .0) - d1) * even * sst(.35, .75, d / np.maximum(np.interp(y, bins, cf), .01)), d)
+    o[:, 2] = z0 - (d + (d1 - d) * t); return o
 ARM_, LEG_ = {'L': (('ua', 'la', 'ha'), [5, 6, 7]), 'R': (('ua', 'la', 'ha'), [8, 9, 10])}, {'L': (('th', 'ca', 'ft'), [11, 12, 13]), 'R': (('th', 'ca', 'ft'), [14, 15, 16])}
 def skull(v, J):
     """How surely each point belongs to the head: 1 the head with its jaw, eyes and teeth, in between on the neck, 0 the body."""
