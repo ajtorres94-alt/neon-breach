@@ -4,7 +4,7 @@ export const ACTIONS = [
   ['forward', 'Move forward'], ['back', 'Move back'], ['left', 'Strafe left'], ['right', 'Strafe right'],
   ['jump', 'Jump'], ['crouch', 'Crouch (hold)'], ['sprint', 'Sprint (hold)'], ['fire', 'Fire'], ['ads', 'Aim down sights'],
   ['reload', 'Reload'], ['use', 'Use · pick up · revive (hold)'], ['heal', 'Use medkit (hold)'], ['pills', 'Take pills'], ['throwi', 'Throw pipe bomb / molotov / bile'], ['melee', 'Shove (infected: claw is Fire)'],
-  ['light', 'Flashlight on / off'], ['beam', 'Laser sight on / off (laser part fitted)'], ['next', 'Next weapon'], ['prev', 'Previous weapon'], ['call', 'Callout wheel (hold)'], ['score', 'Scoreboard (hold)'],
+  ['light', 'Flashlight on / off'], ['beam', 'Laser sight on / off (laser part fitted)'], ['next', 'Next weapon'], ['prev', 'Previous weapon'], ['call', 'Ping (tap) / callout wheel (hold)'], ['score', 'Scoreboard (hold)'],
 ];
 
 export const DEFAULTS = {

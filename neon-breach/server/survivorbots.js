@@ -34,10 +34,17 @@ function scan(ob, p, t) {
   return out;
 }
 
+const mainOf = (p) => [...p.owned].filter(w => slotOf(w) === 'main' && WEAPONS[w]).sort((a, c) => (RANK[c] || 1) - (RANK[a] || 1))[0];
+/** Would this teammate be better off with one of these? */
+export function wants(p, k, primary = mainOf(p)) { return k === 'launcher' || isSide(k) ? false : WEAPONS[k] ? (RANK[k] || 1) > (RANK[primary] || 0) + (primary ? 0.5 : -1) : k === 'medkit' ? !p.kit : k === 'pills' ? !p.pills : (k === 'pipe' || k === 'molotov' || k === 'bile') ? !p.thr : false; }
 function pickTarget(ob, p, all) {
   const open = all.filter(x => !x.sh), threats = open.length ? open : all;                                                    // don't empty a magazine into a shield while there is something else to hit
   const pinners = threats.filter(x => x.a.pinV);
   if (pinners.length) return pinners[0];
+  const o = p.order; if (o && ob.now < o.until && o.a) {                                                                       // somebody has pointed it out
+    if (o.k === 'foe' || o.k === 'free') { const x = all.find(x => x.a === o.a); if (x) return x; if (o.a.dead) p.order = null; }
+    if (o.k === 'drum') { if (o.a.used) p.order = null; else if (!ob.survivorsUp().some(s => Math.hypot(s.x - o.a.x, s.z - o.a.z) < 7)) { const q = [p.x, p.y + 1.62, p.z], v = [o.a.x - q[0], o.a.y + 0.6 - q[1], o.a.z - q[2]], l = Math.hypot(...v); if (!raycast(ob.map.boxes, q, v.map(c => c / l), l - 0.6)) return { a: o.a, k: 'oil', d: l, hy: 0.6, sh: false }; } }
+  }
   const sp = threats.filter(x => x.k !== 'common' && x.k !== 'weeper' && x.k !== 'brute' && x.k !== 'spider');
   if (sp.length) return sp[0];
   const br = threats.find(x => x.k === 'brute' || x.k === 'spider' || x.k === 'weeper'); if (br && br.d < 26) return br;
@@ -108,7 +115,7 @@ export function survivorBotThink(ob, p, dt, t) {
     if (nt && (!b.threat || nt.a !== b.threat.a)) b.reactAt = t + 0.22 + Math.random() * 0.2;
     b.threat = nt;
   }
-  const primary = [...p.owned].filter(w => slotOf(w) === 'main' && WEAPONS[w]).sort((a, c) => (RANK[c] || 1) - (RANK[a] || 1))[0];
+  const primary = mainOf(p);
   const side = [...p.owned].find(isSide) || 'pistol'; p.wpn = p.down ? side : (primary || side);
   const tgt = b.threat && !b.threat.a.dead && (b.threat.a.ent || b.threat.a.alive) ? b.threat : null;
 
@@ -161,13 +168,20 @@ export function survivorBotThink(ob, p, dt, t) {
     const shutAt = next ? ob.flowOf(next.c.x, next.c.y - 1.3, next.c.z) + 1.5 : Infinity;                             // not one behind a gate that has yet to be opened
     const cl = ob.base.closets.find(c => ob.closed.has(c.door) && ob.flowOf(c.out.x, c.y || 0, c.out.z) < shutAt && ob.survivors().some(q => q.closet === c) && Math.hypot(c.out.x - p.x, c.out.z - p.z) < 22);
     if (cl) { goal = { x: cl.out.x, y: cl.y || 0, z: cl.out.z, key: 'closet' }; stopAt = 1.2; act = 'use'; }
+    // what somebody has asked for
+    const o = p.order; if (o && t >= o.until) p.order = null;
+    else if (o && !goal && o.k === 'item') { if (!o.a.active || !wants(p, o.a.kind, primary)) p.order = null; else if (nearCommons < 3) { goal = { x: o.a.x, y: o.a.y, z: o.a.z, key: 'pk' + o.a.id }; stopAt = 1.6; act = { pick: o.a }; } }
+    else if (o && !goal && (o.k === 'go' || o.k === 'hold' || o.k === 'regroup' || o.k === 'mate')) {
+      const w = o.k === 'mate' ? o.a : o.k === 'regroup' ? o.by : null, x = w ? w.x : o.p[0], y = w ? w.y : o.p[1], z = w ? w.z : o.p[2];
+      if (w && (w.dead || !w.alive) || o.k === 'go' && Math.hypot(o.by.x - x, o.by.z - z) > 45) p.order = null; else { goal = { x, y, z, key: 'ord' + o.n + (w ? Math.round(x / 2) + ',' + Math.round(z / 2) : '') }; stopAt = 1.3 + 0.9 * Math.max(0, place(ob, p)); }
+    }
     // pick up what is useful within a few metres
     if (!goal && calm || !goal && nearCommons === 0) {
       let best = null, bd = 7;
       for (const s of room.pickups) {
         if (!s.active) continue;
         const d = Math.hypot(s.x - p.x, s.z - p.z); if (d > bd || Math.abs(s.y - p.y) > 1.5) continue;
-        const k = s.kind, useful = k === 'launcher' || isSide(k) ? false : WEAPONS[k] ? (RANK[k] || 1) > (RANK[primary] || 0) + (primary ? 0.5 : -1) : k === 'medkit' ? !p.kit : k === 'pills' ? !p.pills : (k === 'pipe' || k === 'molotov' || k === 'bile') ? !p.thr : false;
+        const k = s.kind, useful = wants(p, k, primary);
         if (useful && !(b.skip && b.skip.has(s.id))) { bd = d; best = s; }
       }
       if (best) {

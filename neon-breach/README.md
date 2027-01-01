@@ -78,15 +78,16 @@ The horde itself is cheap: every common walks downhill on one **flow field** (a 
 
 ## Controls
 
-**Mouse & keyboard**: WASD move · mouse aim · click fire · right-click aim · R reload · **E** use / pick up / hold to revive · **V** hold to use a medkit · **Q** pills · **G** throw · **F** shove · **T** flashlight · **X** laser sight (if one is fitted) · C crouch · Space jump · 1 primary, 2 pistol · hold Z for callouts · Tab scoreboard. As the infected: click to claw, right-click (or E) for your ability; as a ghost, fly anywhere (Space up, C down), E jumps to the next survivor and click spawns where you are. Everything is rebindable in Settings.
+**Mouse & keyboard**: WASD move · mouse aim · click fire · right-click aim · R reload · **E** use / pick up / hold to revive · **V** hold to use a medkit · **Q** pills · **G** throw · **F** shove · **T** flashlight · **X** laser sight (if one is fitted) · C crouch · Space jump · 1 primary, 2 pistol · **Z** tap to ping what is under the crosshair (an infected, an item, a teammate, a drum, a switch, a spot), tap twice for danger, hold for the wheel · Tab scoreboard. As the infected: click to claw, right-click (or E) for your ability; as a ghost, fly anywhere (Space up, C down), E jumps to the next survivor and click spawns where you are. Everything is rebindable in Settings.
 
-**Controller**: left stick move · right stick aim · LT aim · RT fire · A jump · B crouch · X reload · Y switch weapon · RB shove · right-stick click flashlight · LB throw · D-pad down use / revive · D-pad left medkit · D-pad right pills · D-pad up callouts.
+**Controller**: left stick move · right stick aim · LT aim · RT fire · A jump · B crouch · X reload · Y switch weapon · RB shove · right-stick click flashlight · LB throw · D-pad down use / revive · D-pad left medkit · D-pad right pills · D-pad up ping (hold for the wheel).
 
 ## Layout
 
 ```
 server/index.js        HTTP static + /api/rooms + WebSocket entry (three public rooms: two Campaign, one Versus)
 server/room.js         lobby, match lifecycle, hitscan; hands Campaign/Versus to the Outbreak
+server/pings.js        pings: what may be pointed out, who hears it, what the AI teammates do about it (shared/pings.js, client/pings.js)
 server/outbreak.js     Outbreak rules: survivors (downs, revives, items, closets, safe rooms), infected AI + abilities, pins, projectiles, chapters, Versus halves
 server/director.js     the AI Director (intensity, pacing, spawns, bosses, items, crescendo, finale)
 server/fields.js       flow fields for the horde

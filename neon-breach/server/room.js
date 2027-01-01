@@ -814,6 +814,7 @@ export class Room {
 
   // ------------------------------------------------------------ team callouts (ping wheel)
   onCall(p, m) {
+    if (this.ob) { this.ob.pings.call(p, m); return; }                 // Outbreak has its own: server/pings.js
     const KINDS = ['ping', 'attack', 'defend', 'enemy', 'help', 'move'];
     if (!p.alive || !this.teamMode || this.phase !== 'play' || !KINDS.includes(m.k)) return;
     const pos = m.p;

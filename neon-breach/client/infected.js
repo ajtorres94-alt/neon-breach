@@ -152,11 +152,11 @@ export function drawCorpseOld(R, c, t) {
 /** Outbreak pickups: medkit, pills, throwables (weapons and ammo are drawn by items.js). Returns false for kinds it doesn't know. */
 export function drawObItem(R, kind, x, y, z, spin, t) {
   const cs = Math.cos(spin), sn = Math.sin(spin);
-  if (kind === 'medkit') {
-    R.rbox(x, y, z, 0.42, 0.14, 0.3, spin, 0, [0.82, 0.12, 0.12], 0.03, 0, 1, 0.3);
-    R.rbox(x, y + 0.075, z, 0.12, 0.01, 0.035, spin, 0, [0.95, 0.95, 0.95], 0.004, 0.3);
-    R.rbox(x, y + 0.075, z, 0.035, 0.01, 0.12, spin, 0, [0.95, 0.95, 0.95], 0.004, 0.3);
-    R.rbox(x + cs * 0, y + 0.05, z, 0.43, 0.03, 0.31, spin, 0, [0.6, 0.08, 0.08], 0.01);
+  if (kind === 'medkit') {                                                                       // a canvas first-aid bag that has been carried about for weeks: dark, faded, dirty red, nothing about it shines
+    const at = (u, h, v) => [x + cs * u + sn * v, y + h, z - sn * u + cs * v], b = (u, h, v, sx, sy, sz, c, r = 0.008, a = 0) => { const q = at(u, h, v); R.rbox(q[0], q[1], q[2], sx, sy, sz, spin + a, 0, c, r, 0, 1, 0.02); }, red = [0.128, 0.036, 0.031], worn = [0.092, 0.029, 0.026], strap = [0.052, 0.047, 0.041], pale = [0.27, 0.255, 0.225];
+    R.texture('fabric', 2); b(0, 0, 0, 0.42, 0.14, 0.3, red, 0.035); b(0, -0.045, 0, 0.428, 0.05, 0.308, worn, 0.02); b(0, 0.02, 0.155, 0.30, 0.085, 0.03, worn, 0.015);                                   // the pocket in front
+    for (const u of [-0.13, 0.13]) { b(u, 0.072, 0, 0.032, 0.008, 0.30, strap); b(u, 0.0, 0.151, 0.032, 0.14, 0.008, strap); } b(0, 0.088, -0.125, 0.15, 0.018, 0.026, strap, 0.008); R.texture('plain');
+    b(0, 0.074, -0.02, 0.12, 0.006, 0.034, pale, 0.002, 0.03); b(0, 0.074, -0.02, 0.034, 0.006, 0.12, pale, 0.002, 0.03); b(0.045, 0.075, 0.07, 0.07, 0.004, 0.05, [0.060, 0.024, 0.020], 0.002, 0.5); for (const u of [-0.13, 0.13]) b(u, 0.035, 0.158, 0.038, 0.022, 0.006, [0.20, 0.19, 0.17], 0.003);      // a faded cross, a stain, dull buckles
     return true;
   }
   if (kind === 'pills') {

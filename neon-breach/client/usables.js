@@ -5,7 +5,7 @@ import { raycast } from '/shared/physics.js';
 const seenBits = new Map();                              // prop id -> { at, vis }: how long ago we checked whether it is behind a wall
 export const flips = new Map();                          // table id -> { t, up }
 export function resetUsables() { seenBits.clear(); flips.clear(); }
-const gone = (st) => new Set((st && st.px || '').split(','));
+export const gone = (st) => new Set((st && st.px || '').split(','));
 const ease = (k) => k * k * (3 - 2 * k);
 
 function visible(p, B, cam, d, t, y) {

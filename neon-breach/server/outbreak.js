@@ -13,6 +13,7 @@ import { Director } from './director.js';
 import { buildField, wayCosts, downhill, climbFrom } from './fields.js';
 import { obWeapon, partOf, slotOk, withPart, EMPTY, PART_KINDS } from '../shared/gunsmith.js';
 import { survivorBotThink } from './survivorbots.js';
+import { Pings } from './pings.js';
 
 const r2 = (v) => Math.round(v * 100) / 100;
 const rnd = (a, b) => a + Math.random() * (b - a);
@@ -37,7 +38,7 @@ export class Outbreak {
     this.versus = room.settings.mode === 'versus';
     this.carry = carry;
     this.now = Date.now() / 1000;
-    this.ents = []; this.struck = new Set(); this.projs = []; this.areas = []; this.nextEnt = 100000;
+    this.pings = new Pings(this); this.ents = []; this.struck = new Set(); this.projs = []; this.areas = []; this.nextEnt = 100000;
     this.director = new Director(this);
     // dynamic geometry: one barricade per route pair, gates and closet doors start closed
     this.layout = layout || this.makeLayout();
@@ -1608,7 +1609,7 @@ export class Outbreak {
     }
     if (t >= this.wayAt && this.fieldSrc) { this.wayAt = t + 0.06; const W = wayCosts(this.map), k = this.wayN++ % W.length; this.wayFields[k] = buildField(this.map.nav, this.fieldSrc, this.walls, 380, this.heat ? this.fireCost(W[k]) : W[k]); }      // one of the seven ways at a time
     this.humanLeft ||= this.survivors().some(p => !p.bot && (p.dead || !this.inStartRoom(p)));
-    this.director.tick(dt, t); this.tickHeli(t);
+    this.director.tick(dt, t); this.tickHeli(t); this.pings.tick(t);
     this.tickStruck(t); this.tickEnts(dt);
     this.tickInfectedPlayers(dt, t);
     for (const p of this.survivors()) if (p.swing && t >= p.swing.at) this.blow(p);

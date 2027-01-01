@@ -24,6 +24,8 @@ import { input, bindCanvas, beginFrame, endFrame, actionDown, actionPressed, pad
 import * as audio from './audio.js';
 import { boardHTML, esc } from './board.js';
 import * as OB from './outbreak.js';
+import * as PING from './pings.js';
+import { PINGS, WHEEL } from '/shared/pings.js';
 import { scopeLine, muzzleAdd } from './kits.js';
 import { flashStar } from './flash.js';
 import { throwU, viewThrow, drawThrowHand } from './throwables.js';
@@ -104,9 +106,10 @@ export function initGame() {
   R.onModels(() => { portraitCache = null; game.emit('portraits'); });
   preloadGuns(); R.models.preload();                                                         // Blender characters stream in while the menu is up
   bindCanvas(canvas); buildWheel(); S.models = () => R.models.info; S.rinfo = () => R.post;
-  OB.init({ R, S, game, send, flesh: (p, t) => IMPACT.flesh(p, t), get gore() { return GORE; }, spark: (...a) => spark(...a), toast: (...a) => toast(...a), banner: (...a) => banner(...a), spatial: (...a) => spatial(...a),
+  const obCtx = { R, S, game, send, flesh: (p, t) => IMPACT.flesh(p, t), get gore() { return GORE; }, spark: (...a) => spark(...a), toast: (...a) => toast(...a), banner: (...a) => banner(...a), spatial: (...a) => spatial(...a),
     project: (x, y, z) => { const p = R.project(x, y, z); return p ? { x: p.x * S.W / canvas.width, y: p.y * S.H / canvas.height } : null; },
-    los: (x, y, z) => { const e = eyePos(), d = [x - e[0], y - e[1], z - e[2]], L = Math.hypot(d[0], d[1], d[2]); return !raycast(game.map.boxes, e, [d[0] / L, d[1] / L, d[2] / L], L - 0.3); } });
+    los: (x, y, z) => { const e = eyePos(), d = [x - e[0], y - e[1], z - e[2]], L = Math.hypot(d[0], d[1], d[2]); return !raycast(game.map.boxes, e, [d[0] / L, d[1] / L, d[2] / L], L - 0.3); } };
+  OB.init(obCtx); PING.initPings(Object.assign(obCtx, { eye: eyePos, nameOf }));
   window.addEventListener('resize', resizeAll);
   onSettings(() => { resizeAll(); audio.setVolumes(settings.audio); buildMini(); });
   resizeAll();
@@ -221,7 +224,7 @@ function onMatch(m) {
   game.mode = m.mode; game.match = m.settings; S.weather = game.map && game.map.rain ? 'rain' : m.settings.weather || 'clear';
   S.roofs = game.map && game.map.rain ? game.map.boxes.filter(b => b.y0 > 2 && b.y1 - b.y0 < 0.9 && (b.x1 - b.x0) * (b.z1 - b.z0) > 12) : [];
   S.pkKinds = m.pk || []; S.tracers = []; S.sparks = []; S.booms = []; S.dmgInd = [];
-  S.calls = []; closeWheel(false); resetStreaks();
+  S.calls = []; PING.clearPings(); closeWheel(false); resetStreaks();
   S.flags = null; S.tokens = []; S.teamScore = [0, 0]; S.inv = { pistol: { mag: WEAPONS.pistol.mag, reserve: Infinity } };
   S.cur = 'pistol'; S.spotted.clear();
   S.cams = m.cams || []; S.camOff = 0; S.camInit = false; S.camAlert = []; S.exposed = false;
@@ -389,7 +392,9 @@ function onEvent(ev) {
     case 'intel':
       if (ev.by === game.myId) { toast(ev.kind === 'collect' ? 'INTEL SECURED +1' : 'INTEL DENIED', ev.kind === 'collect' ? '#8ef' : '#fc6'); audio.play('flag'); }
       break;
+    case 'callack': PING.onAck(ev); break;
     case 'call': {
+      if (ev.n) { PING.onCall(ev); break; }
       const c = CALLS.find(x => x.k === ev.k); if (!c) break;
       S.calls = S.calls.filter(x => x.id !== ev.id);
       S.calls.push({ id: ev.id, k: ev.k, p: ev.p, t });
@@ -543,7 +548,9 @@ const CALLS = [
   { k: 'help', label: 'Need help', css: '#ffd23f' }, { k: 'move', label: 'Going here', css: '#7dff9b' },
   { k: 'defend', label: 'Defend', css: '#5db0ff' }, { k: 'ping', label: 'Ping', css: '#ffffff' },
 ];
-const WHEEL_R = 90;
+const WHEEL_R = 90, NAMES = { go: 'Go here', danger: 'Danger', hold: 'Hold here', regroup: 'On me', help: 'Help me', thanks: 'Thanks' };
+/** Outbreak's own wheel, or the arena's. */
+const wheelAt = (i) => OB.active() ? { k: WHEEL[i], label: NAMES[WHEEL[i]], css: PINGS[WHEEL[i]].c } : CALLS[i];
 function buildWheel() {
   const el = $('callwheel'); if (!el || el.dataset.built) return; el.dataset.built = '1';
   CALLS.forEach((c, i) => {
@@ -555,13 +562,15 @@ function buildWheel() {
 }
 function openWheel() {
   if (!teamMode()) { toast('CALLOUTS ARE FOR TEAM MODES', '#aaa'); return; }
-  const w = S.wheel; w.open = true; w.x = w.y = 0; w.sel = -1; w.shown = -2;
+  const w = S.wheel; $('callwheel').querySelectorAll('.sector').forEach((el, i) => { const c = wheelAt(i); el.textContent = c.label; el.style.setProperty('--c', c.css); });
+  w.open = true; w.x = w.y = 0; w.sel = -1; w.shown = -2;
   $('callwheel').classList.remove('hidden');
 }
 function closeWheel(sendIt) {
   const w = S.wheel; if (!w.open) return;
   w.open = false; $('callwheel').classList.add('hidden');
-  if (sendIt) sendCall(w.sel >= 0 ? CALLS[w.sel].k : 'ping');
+  if (!sendIt) return; if (OB.active()) { if (w.sel >= 0) PING.pick(WHEEL[w.sel]); return; }
+  sendCall(w.sel >= 0 ? CALLS[w.sel].k : 'ping');
 }
 function sendCall(k) {
   const o = eyePos(), d = dirFromAngles(S.yaw, S.pitch), h = raycast(game.map.boxes, o, d, 150);
@@ -579,7 +588,7 @@ function updateWheel() {
   if (w.shown !== w.sel) {
     w.shown = w.sel;
     $('callwheel').querySelectorAll('.sector').forEach(el => el.classList.toggle('sel', +el.dataset.i === w.sel));
-    $('cw-label').textContent = w.sel >= 0 ? CALLS[w.sel].label : 'Ping';
+    $('cw-label').textContent = w.sel >= 0 ? wheelAt(w.sel).label : OB.active() ? '' : 'Ping';
   }
   $('cw-knob').style.transform = `translate(${w.x * 0.5}px, ${w.y * 0.5}px)`;
 }
@@ -696,8 +705,13 @@ function updateLocal(dt, t) {
   const ads = (ctl && actionDown('ads') || window.__ads) && S.alive && !S.reloadEnd && !OB.isInfected() && wDef.kind !== 'melee';
   S.adsT = lerp(S.adsT, ads ? 1 : 0, 1 - Math.exp(-dt * 14 / (wDef.aim || 1)));
   const zoom = lerp(1, wDef.zoom, S.adsT);
-  if (ctl && S.alive && actionPressed('call') && !OB.isInfected()) openWheel();
-  if (S.wheel.open && !(ctl && S.alive && actionDown('call'))) closeWheel(S.alive && ctl);
+  if (OB.active()) {                                                                                           // a tap points out what is under the crosshair, holding opens the wheel
+    const can = ctl && PING.canPing(), w = S.wheel, dn = can && actionDown('call'); if (can && actionPressed('call')) w.at = t;
+    if (dn && w.at && !w.open && t - w.at > 0.22) { w.at = 0; openWheel(); } if (!dn && w.at) { w.at = 0; if (can) PING.tap(); } if (w.open && !dn) closeWheel(can);
+  } else {
+    if (ctl && S.alive && actionPressed('call')) openWheel();
+    if (S.wheel.open && !(ctl && S.alive && actionDown('call'))) closeWheel(S.alive && ctl);
+  }
   updateWheel();
   if (ctl && S.alive && !S.wheel.open) {
     const [dx, dy] = mouseDelta();
@@ -1099,6 +1113,7 @@ function drawTransparent(t, cam) {
   if (game.mode === 'gg' && S.goldenW && S.goldenW[0] == null) beam(S.goldenW[1], S.goldenW[3], S.goldenW[2], 14, [1, 0.8, 0.2], 0.25, 0.4);
   if (!OB.active()) mp.pickups.forEach((p, i) => { if (S.pk[i] === '1') { const kind = S.pkKinds[i]; if (WEAPONS[kind]) beam(p.x, p.y, p.z, 3, hex(PICKUP_COLORS[kind]), 0.15, 0.3); } });
   if (OB.active()) OB.drawTransparent(R, t, cam);
+  for (const q of PING.pingsLive()) { const k = Math.min(1, (q.life - (performance.now() / 1000 - q.t)) / 1.5); if (q.k === 'go' || q.k === 'hold' || q.k === 'danger') beam(q.p[0], q.p[1], q.p[2], 2.2, hex(q.c), 0.14 * k, 0.045); }
   for (const c of S.calls) { const css = CALLS.find(x => x.k === c.k).css; beam(c.p[0], c.p[1], c.p[2], 5, hex(css), 0.22 * Math.min(1, (CALL_LIFE - (t - c.t)) / 1.5), 0.18); }
   for (const pl of S.players.values()) if (pl.al && pl.id !== game.myId) R.blob(pl.rx, pl.ry, pl.rz, pl.crouch ? 0.55 : 0.5, 0.42);
   // protection shimmer on spawn-protected players
@@ -1258,7 +1273,7 @@ function drawHud(t) {
     else if ((wdef(S.cur).scoped ?? S.cur === 'sniper') && ads > 0.6) drawScope(cx, cy, W, H);
     else drawReticle(cx, cy, ads, t);
   }
-  if (OB.active()) OB.drawHud(hctx, W, H, t); else drawMarkers(t, cx, cy, W, H);
+  if (OB.active()) { OB.drawHud(hctx, W, H, t); if (S.phase !== 'ended') PING.drawPings(hctx, W, H); } else drawMarkers(t, cx, cy, W, H);
   drawNametags(t);
 
   // hurt: the whole picture goes red, deepest on the side it came from (ahead = top, behind = bottom), and clears in about a second
@@ -1422,6 +1437,7 @@ function drawMini(t) {
   mp.pickups.forEach((p, i) => { if (S.pk[i] === '1' && !OB.hasPart(S.pkKinds[i])) dot(p.x, p.z, 1.8, PICKUP_COLORS[S.pkKinds[i]] || '#fff'); });
   for (const m of S.minesWorld) { if (teamMode() ? m[7] === S.team : m[8] === game.myId) dot(m[1], m[3], 2, '#6f6'); }
   for (const L of S.lz) { if (teamMode() ? L[8] === S.team : L[9] === game.myId) dot(L[1], L[3], 2, '#f66'); }
+  for (const q of PING.pingsLive()) dot(q.p[0], q.p[2], 4, q.c);
   for (const c of S.calls) { const col = CALLS.find(x => x.k === c.k).css, age = t - c.t; dot(c.p[0], c.p[2], 4, col); mctx.strokeStyle = col; mctx.lineWidth = 2; mctx.globalAlpha = Math.max(0, 1 - (age % 1)); mctx.beginPath(); mctx.arc(c.p[0] * ppu, c.p[2] * ppu, 4 + (age % 1) * 14, 0, 7); mctx.stroke(); mctx.globalAlpha = 1; }
   for (const u of S.units) {                                                          // friendly units
     const mine = teamMode() ? u.tm === S.team : u.o === game.myId; if (!mine) continue;

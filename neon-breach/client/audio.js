@@ -186,6 +186,9 @@ const SOUNDS = {
   capture: (t) => { [392, 523, 659, 784].forEach((f, i) => { tone('ui', t + i * 0.1, f, f, 0.8, 0.18, 'sawtooth', 0, { send: 0.7, lp: 1800, a: 0.02 }); tone('ui', t + i * 0.1, f / 2, f / 2, 0.8, 0.15, 'sine'); }); tone('ui', t, 70, 40, 0.6, 0.5, 'sine'); },
   lost: (t) => { tone('ui', t, 220, 165, 1.0, 0.25, 'sawtooth', 0, { lp: 700, send: 0.7, a: 0.05 }); tone('ui', t, 55, 45, 1.2, 0.5, 'sine'); },
   tick: (t) => { noise('ui', t, 0.025, 0.25, 'bandpass', 3500, 2500, 0, { q: 3, a: 0.0005 }); tone('ui', t, 900, 600, 0.03, 0.12, 'sine'); },
+  pinggo: (t, v) => { tone('ui', t, 760, 760, 0.07, 0.17 * v, 'sine', 0, { send: 0.25 }); tone('ui', t + 0.065, 1140, 1140, 0.16, 0.15 * v, 'sine', 0, { send: 0.3 }); },
+  pingbad: (t, v) => { for (const d of [0, 0.1]) { tone('ui', t + d, 620, 470, 0.09, 0.2 * v, 'triangle', 0, { send: 0.2 }); tone('ui', t + d, 1240, 940, 0.06, 0.06 * v, 'square', 0, { lp: 2200 }); } },
+  pingack: (t, v) => { tone('ui', t, 980, 980, 0.05, 0.13 * v, 'sine', 0, { send: 0.2 }); tone('ui', t + 0.05, 1470, 1470, 0.1, 0.12 * v, 'sine', 0, { send: 0.25 }); },
   callout: (t) => { tone('ui', t, 880, 880, 0.12, 0.2, 'sine', 0, { send: 0.3 }); tone('ui', t + 0.09, 1320, 1320, 0.2, 0.2, 'sine', 0, { send: 0.3 }); },
   camalert: (t) => { for (let i = 0; i < 3; i++) { tone('ui', t + i * 0.16, 1500, 1500, 0.09, 0.16, 'square', 0, { lp: 3200, send: 0.3 }); tone('ui', t + i * 0.16 + 0.08, 1000, 1000, 0.07, 0.12, 'square', 0, { lp: 2600 }); } },
   vote: (t) => { tone('ui', t, 660, 660, 0.12, 0.18, 'sine', 0, { send: 0.3 }); },
@@ -213,7 +216,7 @@ async function loadSamples() {
   const work = async () => { for (let j; (j = jobs.shift());) try { const r = await fetch('sounds/' + j.f); if (!r.ok) continue; const buf = await ctx.decodeAudioData(await r.arrayBuffer()); if (j.loop) loopAt.set(j.name, j.loop); if (!samples.has(j.name)) samples.set(j.name, []); samples.get(j.name).push(buf); if (j.name.startsWith('mus_') || j.name.startsWith('amb_')) refresh(); } catch { /* skip a bad file */ } };
   await Promise.all([1, 2, 3, 4].map(work));
 }
-const UI = new Set(['hit', 'headshot', 'kill', 'killhead', 'weapon', 'flag', 'capture', 'lost', 'tick', 'callout', 'camalert', 'vote', 'start', 'win', 'click', 'sting', 'stinghorde']);
+const UI = new Set(['hit', 'headshot', 'kill', 'killhead', 'weapon', 'flag', 'capture', 'lost', 'tick', 'callout', 'pinggo', 'pingbad', 'pingack', 'camalert', 'vote', 'start', 'win', 'click', 'sting', 'stinghorde']);
 const LEVEL = { 'gun:shotgun': 0.95, 'gun:spas': 0.95, 'gun:mossberg': 0.95, 'gun:sniper': 1, step: 0.42, stepin: 0.42, hit: 0.42, headshot: 0.62, kill: 0.8, killhead: 0.9, brass: 0.35, eject: 0.6, groan: 0.8, claw: 0.75, melee: 0.8, rasp: 0.9, far: 1, farin: 1, sting: 0.75, stinghorde: 0.9, win: 0.9, lost: 0.9 };
 let voices = 0; const lastAt = new Map(), lastTake = new Map();
 /** o: { vol, pan, occ (0..1 how much wall is in the way), d (metres), delay, rate } */

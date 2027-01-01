@@ -1,5 +1,5 @@
 // Nothing may run across a window: builds every campaign map's mesh and looks at what stands in front of each window, door and shop front.
-import { buildMapMesh } from '../client/mapmesh.js';
+import { buildMapMesh, NAILED } from '../client/mapmesh.js';
 import { getMap } from '../shared/maps.js';
 let fails = 0; const ok = (c, m) => { console.log(`  ${c ? '✓' : '✗'} ${m}`); if (!c) fails++; };
 for (const id of ['blackout', 'underpass', 'harbor', 'harrow']) {
@@ -12,6 +12,7 @@ for (const id of ['blackout', 'underpass', 'harbor', 'harrow']) {
       const f = (c[i] - o.p) * o.s, near = f - s[i] / 2, far = f + s[i] / 2; return far > 0.02 && near < 0.3 && c[j] - s[j] / 2 < o.a1 - 0.25 && c[j] + s[j] / 2 > o.a0 + 0.25 && c[1] - s[1] / 2 < o.y1 - 0.2 && c[1] + s[1] / 2 > o.y0 + 0.2; });
     if (hit.length) { bad++; for (const h of new Set(hit.map(h => h[2] + '/' + h[3]))) by[h] = (by[h] || 0) + 1; if (process.env.V && bad < 6) console.log('    ', o.id, JSON.stringify(hit.slice(0, 2))); }
   }
+  const ways = NAILED.k.filter(n => n > 0).length, all = NAILED.k.reduce((p, q) => p + q, 0); ok(ways >= 5, `${id}: ${all} openings boarded up in ${ways} different ways (${NAILED.k.join(' ')})`);
   ok(W.length > 30, `${id}: ${W.length} windows, doors and shop fronts (${ms} ms)`); ok(bad === 0, `${id}: nothing crosses a window (${bad} blocked${bad ? ': ' + JSON.stringify(by) : ''})`);
 }
 console.log(fails ? `\n${fails} FAILED` : '\nWindow tests OK'); process.exit(fails ? 1 : 0);

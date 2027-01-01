@@ -43,6 +43,8 @@ let CARS = null;                                                                
 const which = (d) => CARS[Math.floor(hash(d.x * 1.7 + 3, d.z * 2.3) * CARS.length) % CARS.length];
 /** What a parked car was painted at the factory, long ago. The map says roughly which colour; half of them are the greys and blacks real streets are full of. */
 const FACTORY = { rust: [0.135, 0.030, 0.026], olive: [0.062, 0.078, 0.058], blue: [0.028, 0.050, 0.110], red: [0.205, 0.016, 0.016], white: [0.44, 0.44, 0.42], yellow: [0.27, 0.235, 0.165], gray: [0.115, 0.122, 0.130] }, GREYS = [[0.30, 0.31, 0.32], [0.018, 0.019, 0.022], [0.115, 0.122, 0.130], [0.44, 0.44, 0.42]];
+/** How often each of the ten ways of boarding something up was used on the map built last. */
+export const NAILED = { n: 0, k: new Array(10).fill(0), at: [] };      // at: [way, x, y, z, nx, nz] of each
 export function setCar(bufs) {
   CARS = [].concat(bufs).map(readCar); unit().tcache.forEach((v, k, m) => { if (k.startsWith('car')) m.delete(k); });
 }
@@ -77,7 +79,7 @@ export function setProps(buf, index) {
   unit().tcache.forEach((v, k, m) => { if (k.startsWith('prop')) m.delete(k); });
 }
 /** Steel drums have stood outside for years: the paint has gone dark and chalky, with only a little sheen left. [how much light it keeps, how much colour, sheen when drawn live] */
-const DRUM = { get barrel() { return [TUNED.drumLight * 1.05, TUNED.drumColour * 0.9]; }, get oil() { return [TUNED.drumLight, TUNED.drumColour, TUNED.drumShine]; } }, tag = (name) => DRUM[name] ? '~' + TUNED.drumLight + ',' + TUNED.drumColour : '';      // shared/tuning.js
+const DRUM = { get barrel() { return [TUNED.drumLight * 1.05, TUNED.drumColour * 0.9]; }, get oil() { return [TUNED.drumLight, TUNED.drumColour, TUNED.drumShine]; }, medbag: [0.36, 0.62, 0.2] }, tag = (name) => DRUM[name] ? '~' + TUNED.drumLight + ',' + TUNED.drumColour : '';      // shared/tuning.js
 const worn = (name, c) => { const D = DRUM[name]; if (!D) return c; const l = c[0] * 0.3 + c[1] * 0.59 + c[2] * 0.11; return c.map(v => (l + (v - l) * D[1]) * D[0]); };
 const SHINY = new Set(['barrel', 'lamp', 'trashbag', 'toolbox', 'bucket']);
 const propMesh = (name, c, tint) => cached('prop' + name + tag(name) + c + (c ? '' : tint.map(v => v.toFixed(2))), () => { const v = PROPS[name][c], n = v.length / 10, out = new Float32Array(n * G.STRIDE); for (let i = 0; i < n; i++) { const a = i * 10, k = i * G.STRIDE; for (let j = 0; j < 6; j++) out[k + j] = v[a + j]; for (let j = 0; j < 3; j++) out[k + 6 + j] = c ? v[a + 6 + j] : v[a + 6 + j] * (1 - v[a + 9] + v[a + 9] * tint[j]); if (DRUM[name] && c !== 3) worn(name, [out[k + 6], out[k + 7], out[k + 8]]).forEach((q, j) => { out[k + 6 + j] = q; }); } return out; });
@@ -97,6 +99,7 @@ export function drawLooseCar(R, d, pos, turn, tip = 0) {
 }
 
 export function buildMapMesh(map, probe = null) {
+  NAILED.n = (map.id || '').length; NAILED.k.fill(0); NAILED.at.length = 0;
   const groups = {};
   const out = (mat) => (groups[mat] ||= new FBuf());
   const boxes = map.boxes;
@@ -419,6 +422,26 @@ export function buildMapMesh(map, probe = null) {
         { const [x, z] = at(u, 0); if (written(x, z, n[0], n[1], w / 2, y, y + h)) return false; if (escapes.some(q => overlap(rect(u, w, y, h), q))) return false; }
         const [bx, bz] = at(u, -0.3); return near(bx, bz).some(bi => { const b = boxes[bi]; return bx > b.x0 - 0.05 && bx < b.x1 + 0.05 && bz > b.z0 - 0.05 && bz < b.z1 + 0.05 && b.y0 < y + 0.3 && b.y1 > y + h - 0.2; });      // and there has to be a wall behind it
       };
+      /** One plank nailed on: its middle (u, y), length, width, and how far it hangs off level. */
+      const plank = (u, y, o, len, wd, a, q) => { const M = ax ? G.rotYXZ(new Float32Array(9), 0, -a * sg, 0) : rotZ(a * sg), t = [0.56 + q * 0.26, 0.45 + q * 0.21, 0.32 + q * 0.16], g = q > 0.72 ? 0.78 : 1, c = Math.cos(a), v = Math.sin(a), B = (mat, k, off, l, h, th, col) => strip(mat, ax ? d.x0 + n[0] * off : d.x0 + sg * (u + c * k), y + v * k, ax ? d.z0 + sg * (u + c * k) : d.z0 + n[1] * off, ax ? th : l, h, ax ? l : th, col, M);
+        B('wood', 0, o, len, wd, 0.03, q > 0.72 ? [0.42 * g, 0.41 * g, 0.39 * g] : t); for (const e of [-1, 1]) B('metal', e * (len / 2 - 0.07), o + 0.017, 0.022, 0.022, 0.012, [0.16, 0.14, 0.13]); };
+      /** Board up an opening w wide and h high whose foot is at y. Ten ways of doing it, from one plank to eight; the next opening along always gets another one (client/mapmesh.js counts them in NAILED). */
+      const nail = (u, y, w, h, o) => {
+        const k = (NAILED.n = (NAILED.n + 7) % 10), R = (i) => hash(u * 2.3 + i * 5.7 + sd * 61, y * 1.9 + i * 3.1 + k), j = (i, a) => (R(i) - 0.5) * 2 * a, L = w + 0.20, T = 0.028, cross = k === 0 || k === 3 || k === 5 || k === 8, cy = y + h / 2; let i = 0;
+        const P = (x, v, len, a = 0, wd = 0.15 + 0.09 * R(40 + i)) => { plank(u + x, y + h * v, o + T * (cross ? i : i % 2), len, wd, a, R(60 + i)); i++; }, tilt = (b) => j(20 + i, b), lim = Math.min(0.16, 0.34 / w), flat = (v, b = lim) => P(j(i, 0.07), v, L + j(10 + i, 0.09), tilt(b));
+        const diag = (s, v0 = 0.10, v1 = 0.90, f = 1) => { const a = Math.atan2(h * (v1 - v0), w * 0.94); P(0, (v0 + v1) / 2 + j(30 + i, 0.03), Math.hypot(h * (v1 - v0), w) * f, s * a); };
+        if (k === 0) { diag(1); diag(-1); }                                                                    // a cross
+        else if (k === 1) { flat(0.20); flat(0.47); flat(0.83); }                                               // three, none of them level
+        else if (k === 2) { flat(0.10); flat(0.26); flat(0.41); flat(0.72); flat(0.90); }                       // five, with a gap to look out of
+        else if (k === 3) { flat(0.78); P(-w * 0.36, 0.40, Math.min(1.25, h * 0.72), -1.36 + j(3, 0.1)); flat(0.13); }      // one has come loose and hangs from its last nail
+        else if (k === 4) { const m = w > 2 ? 7 : 4; for (let q = 0; q < m; q++) P((q + 0.5) * w / m - w / 2 + j(i, 0.05), 0.5 + j(50 + q, 0.05), h * (0.94 + 0.16 * R(q + 7)), Math.PI / 2 + tilt(0.07), 0.17 + 0.08 * R(q + 3)); }      // upright
+        else if (k === 5) { flat(0.14, lim * 0.5); flat(0.86, lim * 0.5); diag(R(9) < 0.5 ? 1 : -1, 0.16, 0.84); }      // a Z
+        else if (k === 6) { const s = R(9) < 0.5 ? 1 : -1, a = s * Math.min(0.55, h * 0.3 / w); for (const v of [0.24, 0.50, 0.76]) P(j(i, 0.05), v, L / Math.cos(a) * 0.98, a + tilt(0.07)); }      // three, all on the slant
+        else if (k === 7) { for (let q = 0; q < 8; q++) flat(0.06 + q * 0.125 + j(q, 0.015), lim * 0.45); }      // somebody meant it: eight, edge to edge
+        else if (k === 8) { const a = j(1, 0.05); plank(u + j(2, 0.05), y + h * 0.42, o, w * 0.92, Math.min(h * 0.72, 1.25), a, 0.35 + R(4) * 0.3); i = 1.2; flat(0.55, lim * 1.2); }      // a sheet of plywood with a plank across it
+        else { const s = R(9) < 0.5 ? 1 : -1; P(-s * w * 0.27, 0.66, w * 0.56, s * 0.16); P(s * w * 0.34, 0.60, w * 0.40, -s * 0.24); flat(0.28); flat(0.10); }      // the upper one has been smashed through, two stubs are left
+        NAILED.k[k]++; { const [px, pz] = at(u, 0); NAILED.at.push([k, px, y + h / 2, pz, n[0], n[1]]); }
+      };
       const TR = { apt: [0.62, 0.58, 0.52], office: [0.42, 0.43, 0.44], house: [0.72, 0.70, 0.65], dock: [0.30, 0.32, 0.33], station: [0.36, 0.38, 0.38], shop: [0.45, 0.43, 0.40] }[d.style] || [0.6, 0.57, 0.52], DK = [0.012, 0.014, 0.018];
       const opening = (u, w, y0, y1, draw) => {                                                          // planned first; drawn later only if it was let in (two faces of one wall can overlap)
         const o = { ...rect(u, w, y0, y1 - y0), id: d.x0 + '|' + d.z0 + '|' + d.nx + '|' + d.nz + '|' + u.toFixed(2) + '|' + y0.toFixed(2) };
@@ -430,14 +453,14 @@ export function buildMapMesh(map, probe = null) {
         if (lit) { F('glow', u, 0.012, y + h / 2, w, 0.02, h, r < 0.03 ? [2.3, 0.42, 0.18] : [1.5, 0.32, 0.18]); F('plain', u - w * 0.3, 0.03, y + h / 2, w * 0.26, 0.012, h, [0.22, 0.13, 0.08]); } else F('carglass', u, 0.012, y + h / 2, w, 0.02, h, broken ? DK : [0.030, 0.036, 0.044]);
         for (const e of [-1, 1]) F('wood', u + e * (w / 2 + 0.045), 0.05, y + h / 2, 0.09, 0.10, h + 0.18, TR); F('wood', u, 0.05, y + h + 0.045, w + 0.18, 0.10, 0.09, TR); F('concrete', u, 0.09, y - 0.05, w + 0.3, 0.2, 0.1, [0.72, 0.70, 0.66]);
         if (!boards && w < 2) { F('wood', u, 0.035, y + h / 2, w, 0.03, 0.045, TR); if (d.style !== 'house' || w > 1) F('wood', u, 0.032, y + h / 2, 0.04, 0.025, h, TR); } else if (!boards) for (let k = 1; k < Math.round(w / 0.9); k++) F('metal', u - w / 2 + k * w / Math.round(w / 0.9), 0.035, y + h / 2, 0.05, 0.03, h, [0.2, 0.21, 0.22]);
-        if (boards) for (let k = 0; k < 4; k++) { const q = h1(k, u + y); F('wood', u + (q - 0.5) * 0.12, 0.085 + 0.012 * (k % 2), y + h * (0.14 + k * 0.24), w + 0.22 + q * 0.2, 0.03, 0.19, [0.62 + q * 0.2, 0.5 + q * 0.16, 0.36 + q * 0.12]); }
+        if (boards) nail(u, y, w, h, 0.085);
         if (broken) for (let k = 0; k < 5; k++) F('carglass', u - w / 2 + (k + 0.5) * w / 5, 0.03, y + (k % 2 ? h - 0.14 : 0.12), w / 5 * 0.7, 0.012, 0.18 + 0.16 * h1(k, 4), [0.12, 0.15, 0.17]);
         if (d.style === 'apt' && r > 0.36 && r < 0.44) { F('plain', u, 0.22, y + 0.24, 0.62, 0.44, 0.42, [0.40, 0.40, 0.38]); for (let k = 0; k < 5; k++) F('plain', u, 0.445, y + 0.1 + k * 0.07, 0.5, 0.01, 0.03, [0.10, 0.10, 0.10]); }          // air conditioner
         if (d.style === 'house') for (const e of [-1, 1]) F('wood', u + e * (w / 2 + 0.29), 0.04, y + h / 2, 0.36, 0.05, h + 0.06, sd < 0.5 ? [0.16, 0.22, 0.20] : [0.30, 0.14, 0.11]);
         if (d.style === 'apt' && r > 0.5 && r < 0.56) F('plain', u, 0.13, y - 0.55, w * 0.62, 0.02, 1.0, [0.62, 0.60, 0.55]);                          // a bed sheet hung out for the helicopter
       });
-      const door = (u, y, r) => opening(u, 1.36, y, y + 2.4, () => { const c = [[0.20, 0.08, 0.06], [0.07, 0.13, 0.10], [0.10, 0.12, 0.17], [0.16, 0.12, 0.08]][Math.floor(r * 4) % 4]; F('wood', u, 0.03, y + 1.08, 1.02, 0.05, 2.14, c); for (const [a, b] of [[-0.24, 1.55], [0.24, 1.55], [-0.24, 0.6], [0.24, 0.6]]) F('wood', u + a, 0.065, y + b, 0.34, 0.02, 0.7, c.map(v => v * 1.5)); for (const e of [-1, 1]) F('wood', u + e * 0.58, 0.06, y + 1.15, 0.13, 0.12, 2.3, TR); F('wood', u, 0.06, y + 2.3, 1.32, 0.12, 0.16, TR); F('metal', u + 0.4, 0.1, y + 1.05, 0.05, 0.06, 0.14, [0.6, 0.55, 0.4]); F('concrete', u, 0.28, y + 0.07, 1.5, 0.55, 0.14, [0.7, 0.68, 0.64]); if (r > 0.45) for (let k = 0; k < 3; k++) F('wood', u, 0.1 + 0.02 * (k % 2), y + 0.5 + k * 0.6, 1.35, 0.03, 0.18, [0.6, 0.48, 0.34]); });
-      const shop = (u, y, w, r) => opening(u, w + 0.3, y, y + 3.02, () => { const c = [[0.26, 0.06, 0.05], [0.06, 0.14, 0.20], [0.10, 0.18, 0.09], [0.28, 0.20, 0.05]][Math.floor(r * 4) % 4]; if (r > 0.5) { const m = Math.round(2.4 / 0.11); for (let k = 0; k < m; k++) F('metal', u, 0.03 + 0.012 * (k % 2), y + 0.1 + k * 0.11, w, 0.03, 0.10, [0.46, 0.47, 0.48]); } else { F('carglass', u, 0.012, y + 1.45, w, 0.02, 2.0, DK); F('wood', u, 0.05, y + 0.22, w, 0.1, 0.44, c); for (let k = 0; k <= 2; k++) F('wood', u - w / 2 + k * w / 2, 0.05, y + 1.45, 0.08, 0.09, 2.0, c); for (let k = 0; k < 3; k++) F('wood', u + (h1(k, 9) - 0.5) * 0.4, 0.09, y + 0.8 + k * 0.62, w * 0.96, 0.03, 0.2, [0.6, 0.48, 0.34]); }
+      const door = (u, y, r) => opening(u, 1.36, y, y + 2.4, () => { const c = [[0.20, 0.08, 0.06], [0.07, 0.13, 0.10], [0.10, 0.12, 0.17], [0.16, 0.12, 0.08]][Math.floor(r * 4) % 4]; F('wood', u, 0.03, y + 1.08, 1.02, 0.05, 2.14, c); for (const [a, b] of [[-0.24, 1.55], [0.24, 1.55], [-0.24, 0.6], [0.24, 0.6]]) F('wood', u + a, 0.065, y + b, 0.34, 0.02, 0.7, c.map(v => v * 1.5)); for (const e of [-1, 1]) F('wood', u + e * 0.58, 0.06, y + 1.15, 0.13, 0.12, 2.3, TR); F('wood', u, 0.06, y + 2.3, 1.32, 0.12, 0.16, TR); F('metal', u + 0.4, 0.1, y + 1.05, 0.05, 0.06, 0.14, [0.6, 0.55, 0.4]); F('concrete', u, 0.28, y + 0.07, 1.5, 0.55, 0.14, [0.7, 0.68, 0.64]); if (r > 0.45) nail(u, y + 0.22, 1.16, 1.95, 0.135); });
+      const shop = (u, y, w, r) => opening(u, w + 0.3, y, y + 3.02, () => { const c = [[0.26, 0.06, 0.05], [0.06, 0.14, 0.20], [0.10, 0.18, 0.09], [0.28, 0.20, 0.05]][Math.floor(r * 4) % 4]; if (r > 0.5) { const m = Math.round(2.4 / 0.11); for (let k = 0; k < m; k++) F('metal', u, 0.03 + 0.012 * (k % 2), y + 0.1 + k * 0.11, w, 0.03, 0.10, [0.46, 0.47, 0.48]); } else { F('carglass', u, 0.012, y + 1.45, w, 0.02, 2.0, DK); F('wood', u, 0.05, y + 0.22, w, 0.1, 0.44, c); for (let k = 0; k <= 2; k++) F('wood', u - w / 2 + k * w / 2, 0.05, y + 1.45, 0.08, 0.09, 2.0, c); nail(u, y + 0.5, w - 0.16, 1.9, 0.115); }
         F('wood', u, 0.09, y + 2.78, w + 0.3, 0.16, 0.44, c); for (let k = 0; k < 7; k++) F('plain', u - w / 2 + (k + 0.5) * w / 7, 0.55, y + 2.52, w / 7, 1.0, 0.03, k % 2 ? [0.52, 0.50, 0.45] : c); });
       if (d.style === 'house') { const k = Math.max(1, Math.round(len / 3)); for (let f = 0; f < 2; f++) for (let i = 0; i < k; i++) { const u = (i + 0.5) * len / k, r = h1(i, f), y = d.y0 + (f ? 3.75 : 0.95); if (free(u, 1.1, y, 1.35)) window_(u, y, 1.05, 1.35, r, { lit: 0.12 }); } F('wood', len / 2, 0.08, d.y1 - 0.1, len, 0.16, 0.2, TR); for (const e of [0.08, len - 0.08]) if (free(e, 0.1, d.y0 + 3.4, 1.5)) F('wood', e, 0.04, d.y0 + H / 2, 0.16, 0.08, H, TR); return; }
       if (d.style === 'station') {                                                                      // tiled wall, a sign band, enamel strips, lit cabin windows high up
