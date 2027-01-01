@@ -48,6 +48,7 @@ export const M4 = {
   },
 };
 
+const GRAINY = new Set(['asphalt', 'concrete', 'sand', 'dirt', 'grass', 'rust']);                 // no pattern of their own (uLaid)
 export const MATERIALS = {
   floor: [0.30, 0.32, 0.36], wall: [0.46, 0.49, 0.55], metal: [0.38, 0.42, 0.50], crate: [0.62, 0.45, 0.24],
   accent: [0.15, 0.55, 0.75], marble: [0.80, 0.78, 0.74], stone: [0.58, 0.55, 0.50], grass: [0.27, 0.46, 0.22],
@@ -95,7 +96,7 @@ uniform vec4 uLP[NL]; uniform vec3 uLC[NL]; uniform vec4 uLD[NL];   // dynamic l
 uniform float uMicro; uniform sampler2D uDet; uniform float uDetOn;
 uniform float uShadowOn; uniform float uShadowTexel; uniform float uShadowQ; uniform float uRim; uniform float uOutlineOn;
 #ifdef HDR
-uniform float uWorld; uniform float uWet; uniform float uCar;                                                 // uWorld: 1 = the map itself; uWet: how much of this material can stand under water
+uniform float uWorld; uniform float uWet; uniform float uCar; uniform float uLaid;                                                 // uWorld: 1 = the map itself; uWet: how much of this material can stand under water
 /** One light on one surface: Lambert plus GGX highlight (Smith visibility, Schlick fresnel), in the game's light units. */
 vec3 brdf(vec3 n, vec3 v, vec3 l, vec3 alb, vec3 f0, float rough, vec3 bleed){
   float nl = dot(n, l), nv = max(dot(n, v), 0.02); vec3 h = normalize(l + v); float nh = max(dot(n, h), 0.0), vh = max(dot(v, h), 0.0), a = rough * rough, a2 = a * a;
@@ -155,8 +156,9 @@ void main(){
   vec3 gn = n; float wet = 0.0, damp = 0.0;
 #ifndef SKIN
   if (uWorld > 0.5) {                                   // break up the tiling: the same surface again at another scale and angle, large pale and dark patches, dirt that gathers low on walls and runs down them
+    // uLaid: brick, blocks, planks and tiles only get the blurred tone of that second copy, or its joints would cross the wall as giant slanting bricks
     vec4 big = vnoise3(vWorld * 0.31), mid = vnoise3(vWorld * vec3(1.35, 0.55, 1.35) + 4.0); float side = 1.0 - smoothstep(0.3, 0.7, abs(gn.y));
-    vec3 t2 = texture2D(uTex, mat2(0.83, -0.56, 0.56, 0.83) * vUV * 0.37 + 0.31).rgb; float l2 = dot(t2, vec3(0.333)), l1 = dot(texture2D(uTex, vUV, 5.0).rgb, vec3(0.333));
+    vec3 t2 = texture2D(uTex, mat2(0.83, -0.56, 0.56, 0.83) * vUV * 0.37 + 0.31, uLaid).rgb; float l2 = dot(t2, vec3(0.333)), l1 = dot(texture2D(uTex, vUV, 5.0).rgb, vec3(0.333));
     base *= mix(1.0, clamp(l2 / max(l1, 0.02), 0.55, 1.5), 0.45 * smoothstep(0.25, 0.75, mid.x)) * (0.80 + 0.40 * big.x);
     base = mix(base, base * vec3(0.90, 0.97, 1.04), smoothstep(0.55, 0.8, big.x) * 0.6);
     float run = vnoise3(vec3(vWorld.x * 2.6, vWorld.y * 0.16, vWorld.z * 2.6)).x; base *= 1.0 - side * 0.42 * smoothstep(0.58, 0.82, run) * smoothstep(0.35, 0.65, big.x);
@@ -879,7 +881,7 @@ void main(){ vec4 c = texture2D(uM, v), m = vec4(0.0); for (int i = 0; i < 12; i
       if (g.noShadow && state.hideCeil) continue;
       const h = texQ !== 'low' && hi[g.tex || g.mat], det = h && h.d ? 1 : 0;
       if (det) { gl.activeTexture(gl.TEXTURE2); gl.bindTexture(gl.TEXTURE_2D, h.d); gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, h.c); state.curTex = ''; } else setTex(g.tex || g.mat);
-      gl.uniform1f(U.uDetOn, det); if (hdr) gl.uniform1f(U.uCar, g.mat === 'carpaint' ? 1 : g.mat === 'carglass' ? 2 : 0), gl.uniform1f(U.uWet, g.emit ? 0 : (WET[g.mat] ?? 0) * (state.wetK ?? 1)); gl.uniform1f(U.uEmit, g.emit); gl.uniform1f(U.uMicro, g.emit ? 0 : det ? 0.06 : (MICRO[g.mat] ?? 0.2)); gl.uniform1f(U.uSpec, g.emit ? 0 : det ? 0.5 : (SPEC[g.mat] ?? 0));
+      gl.uniform1f(U.uDetOn, det); if (hdr) gl.uniform1f(U.uLaid, GRAINY.has(g.mat) ? 0 : 5), gl.uniform1f(U.uCar, g.mat === 'carpaint' ? 1 : g.mat === 'carglass' ? 2 : 0), gl.uniform1f(U.uWet, g.emit ? 0 : (WET[g.mat] ?? 0) * (state.wetK ?? 1)); gl.uniform1f(U.uEmit, g.emit); gl.uniform1f(U.uMicro, g.emit ? 0 : det ? 0.06 : (MICRO[g.mat] ?? 0.2)); gl.uniform1f(U.uSpec, g.emit ? 0 : det ? 0.5 : (SPEC[g.mat] ?? 0));
       bindMesh(g); drawParts(g, see);
     }
     gl.uniform1f(U.uDetOn, 0); gl.uniform1f(U.uMicro, 0); gl.uniform1f(U.uSpec, 0); gl.uniform1f(U.uEmit, 0); if (hdr) { gl.uniform1f(U.uWorld, 0); gl.uniform1f(U.uWet, 0); gl.uniform1f(U.uCar, 0); } drawNotes(); resetUC();
