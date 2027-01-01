@@ -16,7 +16,7 @@ export function tonguePath(mouth, look, held, end, age, t) {
   };
   const goal = held ? coil(0).p : end, far = held ? goal : end, tipAt = add(mouth, sub(far, mouth), shot), d = Math.hypot(...sub(tipAt, mouth)), slack = held ? 0.05 + 0.03 * Math.sin(t * 2.1) + 0.10 * Math.exp(-age * 3) : 0.02, side = unit(cross(sub(tipAt, mouth), [0, 1, 0]));
   for (let i = 0; i <= AIR; i++) {
-    const q = i / AIR, arch = 4 * q * (1 - q), p = add(mouth, sub(tipAt, mouth), q), lead = Math.min(0.16, d * 0.2) * q * (1 - q) ** 3 * 9;      // it leaves the mouth the way the face looks, then hangs
+    const q = i / AIR, arch = 4 * q * (1 - q), p = add(mouth, sub(tipAt, mouth), q), lead = Math.min(0.16, d * 0.2) * clamp((Math.hypot(tipAt[0] - mouth[0], tipAt[2] - mouth[2]) - 0.35) / 0.8, 0, 1) * q * (1 - q) ** 3 * 9;      // it leaves the mouth the way the face looks, then hangs
     p[1] -= slack * d * arch * 0.55; for (let k = 0; k < 3; k++) { p[k] += look[k] * lead + side[k] * Math.sin(q * 7 - t * 7.5) * 0.022 * arch * Math.min(1, d / 2); } p[1] += Math.sin(q * 11 - t * 9) * 0.016 * arch;
     L.push({ p, r: mix(0.039, 0.030, Math.pow(q, 0.7)) * (1 + 0.16 * Math.max(0, Math.sin(q * 16 - t * 8)) ** 3), out: null });
   }

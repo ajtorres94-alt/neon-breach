@@ -6,7 +6,7 @@ import { P, raycast, rayAABB, hitBox, floorAt, norm3, dirFromAngles } from '../s
 import { nearestNode, findPath } from '../shared/nav.js';
 import { getMap, drawMap, drawSplit, inEnd, roomOf } from '../shared/maps.js';
 import { WEAPONS, WEAPON_IDS, MELEE, isSide, slotOf } from '../shared/weapons.js';
-import { FLING, CARHIT, USABLES, SURV, INF, ITEMS, SPECIALS, DIRECTOR, HELI, DIFFICULTY, ST, KIND_IDS, BODY, isCommon, THROW, HITS, VAULT } from '../shared/outbreak.js';
+import { FLING, CARHIT, USABLES, SURV, INF, ITEMS, SPECIALS, DIRECTOR, HELI, DIFFICULTY, ST, KIND_IDS, BODY, isCommon, THROW, HITS, VAULT, LAID } from '../shared/outbreak.js';
 import { burnPlan, burnMap } from '../shared/fire.js';
 import { Usables } from './usables.js';
 import { Director } from './director.js';
@@ -868,12 +868,12 @@ export class Outbreak {
   chargeTick(a, dt, t) {
     const I = INF.rammer, c = a.charge, b = this.map.boxes;
     if (t < c.at) return;
-    if (a.ent) a.st = 'charge';
+    if (a.ent) a.st = 'charge'; const nose = a.pinV ? 0.66 : 0.40;                          // his head and shoulders are well ahead of his feet, and so is whoever he is carrying
     a.yaw = Math.atan2(-c.ux, -c.uz);
     if (a.pinV && (a.pinV.dead || !a.pinV.alive)) { this.release(a.pinV, 'dead'); return; }
     for (let k = 0; k < 3; k++) {                                              // small steps, so it can't pass through a thin wall
       const nx = a.x + c.ux * I.charge * dt / 3, nz = a.z + c.uz * I.charge * dt / 3, fy = floorAt(b, nx, nz, a.y + 0.6);
-      if (fy < -50 || hitBox(b, nx, a.y + 0.6, nz, I.r, 1.2)) return this.endCharge(a, true);
+      if (fy < -50 || hitBox(b, nx, a.y + 0.6, nz, I.r, 1.2) || hitBox(b, nx + c.ux * nose, a.y + 0.6, nz + c.uz * nose, 0.32, 1.0)) return this.endCharge(a, true);
       a.x = nx; a.z = nz; a.y = fy >= a.y - 0.05 ? fy : Math.max(fy, a.y - 9 * dt / 3);
     }
     for (const s of this.survivorsUp()) {
@@ -891,7 +891,7 @@ export class Outbreak {
   }
   endCharge(a, wall) {
     const v = a.pinV; a.charge = null;
-    if (v) { a.pinMode = 'pummel'; if (a.ent) a.st = 'pin'; if (wall) this.damagePlayer(v, INF.rammer.slam, a, 'rammer', false); }
+    if (v) { a.pinMode = 'pummel'; this.layOut(a, v, 'rammer'); if (a.ent) a.st = 'pin'; if (wall) this.damagePlayer(v, INF.rammer.slam, a, 'rammer', false); }
     else { if (a.ent) a.st = wall ? 'stun' : 'chase'; if (wall) { a.stunUntil = this.now + 1.4; a.vx = a.vz = 0; } }
     if (!a.ent) this.room.send(a, { t: 'tp', x: a.x, y: a.y, z: a.z });
     if (wall) this.room.emit({ e: 'slam', i: a.id, x: r2(a.x), y: r2(a.y + 1), z: r2(a.z) });
@@ -1037,7 +1037,7 @@ export class Outbreak {
   // ---------------------------------------------------------------- pins (Lurker pounce, Tether tongue; AI or players)
   pin(victim, actor, mode) {
     if (victim.pinBy || victim.dead || victim.fling) return false;
-    victim.pinBy = actor; victim.use = null; actor.pinV = victim; actor.pinMode = mode;
+    victim.pinBy = actor; victim.use = null; actor.pinV = victim; actor.pinMode = mode; actor.laid = null; victim.layYaw = null; if (mode === 'pounce') { const y = actor.yaw; actor.x = victim.x; actor.z = victim.z; actor.y = victim.y; actor.yaw = y; this.layOut(actor, victim, 'lurker'); }
     if (actor.ent) actor.st = 'pin';
     this.cancelUsesOn(victim);
     this.director.onPinned(victim);
@@ -1046,27 +1046,48 @@ export class Outbreak {
   }
   release(victim, why) {
     const a = victim.pinBy; if (!a) return;
-    victim.pinBy = null; a.pinV = null; a.charge = null; const cd = (INF[a.ent ? a.k : a.cls] || {}).cd || 1; if (a.k === 'crawler') a.wokeAt = this.now;
+    victim.pinBy = null; victim.layYaw = null; a.pinV = null; a.charge = null; a.laid = null; const cd = (INF[a.ent ? a.k : a.cls] || {}).cd || 1; if (a.k === 'crawler') a.wokeAt = this.now;
     if (a.ent) { a.st = 'stun'; a.stunUntil = this.now + (why === 'shove' ? 1.6 : 0.6); a.vx = 0; a.vz = 0; a.abAt = this.now + cd + (a.k === 'lurker' ? 1 : 0); }
     else { a.abAt = this.now + cd + (a.cls === 'lurker' ? 0.5 : 0); if (why === 'shove') a.stunUntil = this.now + 1.2; this.room.send(a, { t: 'tp', x: a.x, y: a.y, z: a.z }); }
     this.room.emit({ e: 'unpin', v: victim.id, a: a.id, why });
+  }
+  /**
+   * Somebody is about to be held down on their back (LAID in shared/outbreak.js: how much room that takes, ahead of whoever is on top and behind). Against a wall the two of them would be half inside it:
+   * this finds the nearest way for them to lie that is clear, by backing off and turning, and pinTick moves them there in a fifth of a second. Returns whether there was one.
+   */
+  layOut(a, v, kind) {
+    const L = LAID[kind], yaw0 = a.ent || Math.hypot(v.x - a.x, v.z - a.z) < 0.2 ? a.yaw : Math.atan2(-(v.x - a.x), -(v.z - a.z)), x0 = a.x, z0 = a.z, y = a.y; let best = null;
+    const open = (x, z, r, h, up) => !hitBox(this.around(x, z), x, y + up, z, r, h) && Math.abs(floorAt(this.around(x, z), x, z, y + 0.6) - y) < 0.3;
+    for (let d = 0; d < 16; d++) {
+      const way = d * Math.PI / 8; if (d && !open(x0 - Math.sin(way) * 0.3, z0 - Math.cos(way) * 0.3, 0.34, 1.1, 0.5)) continue;
+      for (let back = 0; back <= (d ? 1.8 : 0.9); back += d ? 0.3 : 1) {
+        const x = x0 - Math.sin(way) * back, z = z0 - Math.cos(way) * back; if (back && !open(x, z, 0.34, 1.1, 0.5)) break; if (!open(x, z, L.r, 1.2, 0.5) && back) continue;
+        for (let k = 0; k < 16; k++) {
+          const off = (k & 1 ? 1 : -1) * Math.ceil(k / 2) * Math.PI / 8, cost = back + Math.abs(off) * 0.55; if (best && cost >= best.cost) continue; const yaw = yaw0 + off, fx = -Math.sin(yaw), fz = -Math.cos(yaw); let ok = true;
+          for (let s = L.from; ok; s += 0.2) { const q = Math.min(s, L.to); ok = open(x + fx * q, z + fz * q, 0.30, 0.45, 0.18); if (s >= L.to) break; }
+          if (ok) best = { cost, x, z, yaw };
+        }
+      }
+    }
+    const to = best || { x: x0, z: z0, yaw: yaw0 }, ahead = best ? L.hips : 0; a.laid = { t0: this.now, x0, z0, vx: v.x, vz: v.z, x: to.x, z: to.z, hx: to.x - Math.sin(to.yaw) * ahead, hz: to.z - Math.cos(to.yaw) * ahead, yaw: to.yaw }; a.yaw = to.yaw; v.layYaw = to.yaw; return !!best;
   }
   /** Called per tick for whoever is pinning someone (entity or player). */
   pinTick(a, dt, t) {
     const v = a.pinV; if (!v) { if (a.ent) a.st = 'chase'; return; }
     if (v.dead || !v.alive) { this.release(v, 'dead'); return; }
     const kind = a.ent ? a.k : a.cls, I = INF[kind];
+    if (a.laid) { const q = a.laid, k = Math.min(1, (t - q.t0) / 0.2), e = k * k * (3 - 2 * k); a.x = q.x0 + (q.x - q.x0) * e; a.z = q.z0 + (q.z - q.z0) * e; v.x = q.vx + (q.hx - q.vx) * e; v.z = q.vz + (q.hz - q.vz) * e; a.yaw = q.yaw; }
     if (a.pinMode === 'pounce') {
-      a.x = v.x; a.z = v.z; a.y = v.y + 0.15; if (!a.ent) a.lockPos = true;
+      a.y = v.y + 0.15; if (!a.ent) a.lockPos = true;
       this.damagePlayer(v, I.pinDps * dt, a, kind, false);
     } else if (a.pinMode === 'carry' || a.pinMode === 'pummel') {   // slammed: pounded into the ground until the Rammer is dead
       a.pinMode = 'pummel'; this.damagePlayer(v, I.pinDps * dt, a, kind, false);
     } else if (a.pinMode === 'grab') {       // held by the ankle, on the spot
       this.damagePlayer(v, I.pinDps * dt, a, kind, false);
     } else {   // tongue: drag the victim towards the Tether, then choke
-      const dx = a.x - v.x, dz = a.z - v.z, d = Math.hypot(dx, dz);
+      const dx = a.x - v.x, dz = a.z - v.z, d = Math.hypot(dx, dz); if (a.ent && d > 0.1) a.yaw = Math.atan2(dx, dz);
       if (!this.los(a, 1.6, v, 1.0)) { if (t - a.tongueLos > 0.6) return this.release(v, 'blocked'); } else a.tongueLos = t;
-      if (d > 1.3 && !v.down) {
+      if (d > 0.9 && !v.down) {
         const sp = I.pull, ux = dx / d, uz = dz / d, nx = v.x + ux * sp * dt, nz = v.z + uz * sp * dt, b = this.map.boxes;
         if (!hitBox(b, nx, v.y + 0.56, v.z, P.r, 1.1)) v.x = nx;
         if (!hitBox(b, v.x, v.y + 0.56, nz, P.r, 1.1)) v.z = nz;
@@ -1640,7 +1661,7 @@ export class Outbreak {
   playerExtra(p, t) {
     const st = p.dead ? ST.DEAD : p.closet ? ST.CLOSET : p.ghost ? ST.GHOST : p.pinBy ? ST.PINNED : p.down ? ST.DOWN : ST.OK;
     const o = { st, tp: Math.round(p.tmp || 0), dn: p.downs || 0, bw: p.team === 0 && this.maxDowns > 0 && (p.downs || 0) >= this.maxDowns ? 1 : 0, dh: Math.round(p.downHp || 0), lk: (p.lock || p.down || p.pinBy || p.fling || (p.team === 1 && (p.pinV || p.charge))) ? 1 : 0 };
-    if (p.team === 0) { if (this.split && p.way >= 0) o.wy = p.way; if (!p.bot && p.lampOff) o.nl = 1; o.sm = Math.round((p.stam ?? SURV.stamina) / SURV.stamina * 100); if (p.doorHold) o.dq = Math.round(Math.min(1, (t - p.doorHold.at) / p.doorHold.dur) * 100); const kt = p.kits && p.kits[p.wpn]; if (kt && kt !== '000000') o.kt = kt; o.it = (p.kit ? 'k' : '') + (p.pills ? 'p' : '') + (p.thr ? p.thr[0] : ''); if (p.bileUntil > t) o.bl = 1; if (p.use) { o.u = Math.round(Math.min(1, (t - p.use.start) / p.use.dur) * 100); o.uk = p.use.kind === 'heal' ? 'h' : 'r'; o.ut = p.use.tgt.id; } if (p.pinBy) o.pb = p.pinBy.id; if (p.fling) { o.fl = p.fling.until ? 2 : 1; o.fk = p.fling.kind; } }
+    if (p.team === 0) { if (this.split && p.way >= 0) o.wy = p.way; if (!p.bot && p.lampOff) o.nl = 1; o.sm = Math.round((p.stam ?? SURV.stamina) / SURV.stamina * 100); if (p.doorHold) o.dq = Math.round(Math.min(1, (t - p.doorHold.at) / p.doorHold.dur) * 100); const kt = p.kits && p.kits[p.wpn]; if (kt && kt !== '000000') o.kt = kt; o.it = (p.kit ? 'k' : '') + (p.pills ? 'p' : '') + (p.thr ? p.thr[0] : ''); if (p.bileUntil > t) o.bl = 1; if (p.use) { o.u = Math.round(Math.min(1, (t - p.use.start) / p.use.dur) * 100); o.uk = p.use.kind === 'heal' ? 'h' : 'r'; o.ut = p.use.tgt.id; } if (p.pinBy) { o.pb = p.pinBy.id; if (p.layYaw != null) o.ly = r2(p.layYaw); } if (p.fling) { o.fl = p.fling.until ? 2 : 1; o.fk = p.fling.kind; } }
     else { o.cl = p.cls ? KIND_IDS.indexOf(p.cls) : -1; if (p.pinV) o.pv = p.pinV.id; o.ab = Math.max(0, Math.ceil((p.abAt || 0) - t)); if (p.ghost) o.gw = p.spotWhy || ''; if (p.body) o.bd = 1; if (p.lying) o.li = 1; if (p.charge) o.ch = t < p.charge.at ? 1 : 2; if (p.body || !p.alive && !p.ghost) o.rs = Math.max(0, Math.ceil(p.respawnAt - t)); }
     o.ck = p.ck || 0; o.sk = p.sk || 0;
     return o;

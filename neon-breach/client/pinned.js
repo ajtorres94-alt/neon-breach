@@ -1,11 +1,11 @@
 // What a survivor's body does while something has hold of them. Four pictures, all moving: on your back under the Lurker and under the Rammer's fists, carried off by the Rammer,
 // and on the end of the Tether's tongue (dragged on your heels, then held up by the throat). pinPose() is plain numbers (test/pinned.js checks them); client/avatar.js drawPinned() draws them.
-import { RIP } from './rip.js';
+import { RIP, RAKE } from './rip.js';
 const TAU = Math.PI * 2, clamp = (v, a, b) => Math.max(a, Math.min(b, v)), mix = (a, b, k) => a + (b - a) * k, ease = (u) => { u = clamp(u, 0, 1); return u * u * (3 - 2 * u); };
 /** Where each of them has its teeth in you, last frame: id -> { at(x, y, z): body space (from the hips: right, up, back) -> world, neck, head, w: half the width of the shoulders }. client/tongue.js winds round it. */
 export const HELD = new Map();
 /** Seconds since the last blow landed on you: the Lurker's claws and the Rammer's fists keep time by the clock (client/models.js), so the body can answer each one. */
-export const sinceBlow = (how, t) => how === 'rip' ? ((t * RIP * 2 - 0.9) % 1 + 1) % 1 / (RIP * 2) : how === 'pummel' ? (((t * 7.5 - 1.5 * Math.PI) / TAU) % 1 + 1) % 1 * TAU / 7.5 : 9;
+export const sinceBlow = (how, t) => how === 'rip' ? ((t * RIP * 2 - 0.9) % 1 + 1) % 1 / (RIP * 2) : how === 'choke' ? ((t * RAKE * 2 - 0.9) % 1 + 1) % 1 / (RAKE * 2) : how === 'pummel' ? (((t * 7.5 - 1.5 * Math.PI) / TAU) % 1 + 1) % 1 * TAU / 7.5 : 9;
 /**
  * how: 'rip' (Lurker), 'carry' and 'pummel' (Rammer), 'drag' and 'choke' (Tether). u: seconds since it began, t: the clock, n: a number of your own, so that two victims never move together.
  * hip: height of the hips, off: how far they are pushed along the way you lie; pit: lean (+ on your back); hands and feet in body space from the hips: [right, up the body, behind you]; feet may be given on the floor: [right, height, behind you] with floor: true.
@@ -33,7 +33,7 @@ export function pinPose(how, t, u, n = 0) {
     o.floor = true; o.feet = [0, 1].map(i => { const q = (t * 1.9 + n * 0.3 + i * 0.5) % 1, kick = q < 0.4 ? Math.sin(q / 0.4 * Math.PI) : 0; return [(i ? 1 : -1) * (0.13 + kick * 0.03), 0.09 + kick * 0.26, mix(-0.10, -0.50 - (q > 0.4 ? (0.5 - (q - 0.4) / 0.6) * 0.24 : 0), k)]; }); o.knee = [0, 1, -0.6];
   } else {
     // held up by the throat: on the toes and off them, legs going, both hands trying to get under the tongue
-    const lift = 0.10 + s(2.3) * 0.035, twitch = Math.max(0, s(3.1)) ** 6; o.lie = true; o.pit = 0.16 + s(3.4) * 0.07; o.hip = mix(0.60, 0.93 + lift, ease(u / 0.5)); o.roll = s(2.9) * 0.10; o.twist = s(4.3) * 0.18; o.head = 0.46 + twitch * 0.25 + s(8.5) * 0.06; o.side = s(3.7, 1) * 0.22;
+    const lift = 0.10 + s(2.3) * 0.035, twitch = Math.max(0, s(3.1)) ** 6; o.lie = true; o.pit = 0.16 + s(3.4) * 0.07; o.hip = mix(0.60, 0.93 + lift, ease(u / 0.5)); const hitBy = Math.floor(t * RAKE * 2 - 0.9) & 1 ? 1 : -1; o.pit -= jolt * 0.20; o.roll = s(2.9) * 0.10 + jolt * 0.10 * hitBy; o.twist = s(4.3) * 0.18 + jolt * 0.34 * hitBy; o.head = 0.46 + jolt * 0.22 + twitch * 0.25 + s(8.5) * 0.06; o.side = s(3.7, 1) * 0.22;
     const out = ease((s(1.1) - 0.72) * 5); o.hands = [[-0.235 + twitch * -0.06, 0.05 + s(9) * 0.025, -0.15 - twitch * 0.1], [0.08 + s(13) * 0.02, 0.57 + s(11, 1) * 0.025, -0.16].map((v, i) => mix(v, [0.34, 0.50, -0.55][i], out))];
     o.feet = [0, 1].map(i => { const q = Math.sin(t * 8.2 + i * Math.PI + n); return [(i ? 1 : -1) * 0.10, -0.86 + Math.abs(q) * 0.10, q * 0.24 - 0.04]; }); o.knee = [0, 0.1, -1];
   }

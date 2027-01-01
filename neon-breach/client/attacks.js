@@ -20,10 +20,25 @@ export const ATTACK = {
   // nails, both hands, over and over (shaken on top of this in strike())
   weeper:   { t: 0.75, two: false, rake: 1, q: [P(-.55, .20, .05, .1, .30, [.80, .35, .02], [.70, -.25, .05]), P(-.70, -.25, -.05, 0, .34, [.72, -.25, .02], [.82, .35, .05]), P(-.60, .20, .05, .1, .24, [.80, .30, .05], [.70, -.20, .05]), P(-.40, 0, 0, .1, 0, [.70, .0, .12], [.70, .0, .12])] },
 };
+/** The plain blow every one of them falls back on while its special attack is not ready: claws, swung. Each swings them its own way; every third blow is the one above. The Lurker, the Tether and the Weeper have none here: theirs already are swipes. */
+export const SWIPE = {
+  // a fat open hand, slow, his weight behind it
+  bloater:  { t: 0.72, two: true, q: [P(-.28, -.55, .12, .15, .30, [-.20, -.55, .55], [.90, .10, -.10]), P(-.36, -.95, .18, .10, .32, [-.30, -.40, .60], [.62, -.42, -.55]), P(-.15, -.35, .06, .05, .08, [.05, -.55, .55], [.35, -.65, -.10]), P(-.10, 0, 0, 0, 0, [.20, -.65, .45], [.20, -.65, .45])] },
+  // thin arms, fast, nails first
+  spitter:  { t: 0.48, two: true, q: [P(-.60, -.50, .14, .2, .30, [.10, -.50, .35], [.95, .22, -.05]), P(-.72, -.90, .20, .1, .30, [-.10, -.40, .45], [.60, -.55, -.50]), P(-.55, -.30, .06, .2, .08, [.30, -.50, .25], [.40, -.60, -.05]), P(-.45, 0, 0, .1, 0, [.35, -.55, .20], [.35, -.55, .20])] },
+  // the big arm round the side, like a door coming off
+  rammer:   { t: 0.66, two: false, q: [P(-.55, -.45, .15, .25, .40, [-.15, -.60, .35], [.92, .12, .05]), P(-.62, -1.10, .26, .15, .36, [-.40, -.50, .45], [.55, -.18, -.72]), P(-.50, -.50, .12, .2, .10, [-.15, -.60, .30], [.30, -.50, -.25]), P(-.60, .15, 0, .2, 0, [.05, -.65, .25], [.15, -.70, .30])] },
+  // up on one palm, the other rakes at your shins
+  crawler:  { t: 0.50, two: true, q: [P(-1.10, -.30, .18, .70, .30, [.55, -.45, .30], [.95, .12, .18]), P(-1.18, -.60, .26, .60, .32, [.55, -.45, .32], [.72, -.15, -.50]), P(-1.22, -.20, .08, .65, .12, [.65, -.35, .22], [.60, -.30, -.05]), P(-1.38, 0, 0, .5, 0, [.70, -.30, .20], [.70, -.30, .20])] },
+  // one shield comes round edge first, the other stays up
+  vanguard: { t: 0.78, two: true, q: [P(-.35, -.55, .10, .1, .30, [.50, .15, .10], [.92, .10, .05]), P(-.42, -1.00, .14, .05, .28, [.42, .15, .20], [.62, -.05, -.62]), P(-.30, -.35, .05, .1, .05, [.55, .13, .06], [.50, .05, -.20]), P(-.25, 0, 0, 0, 0, [.60, .12, .02], [.60, .12, .02])] },
+};
+/** Is blow number n its own kind of blow (ATTACK), or a plain swipe? The one thrown by the special attack itself always is. */
+export const own = (k, n) => n % 3 === 0 || ['lurker', 'tether', 'weeper'].includes(k);
 const mix = (a, b, k) => Array.isArray(a) ? a.map((v, i) => v + (b[i] - v) * k) : a + (b - a) * k;
-/** The blow of kind k, `age` seconds after it landed: a picture with w = how much of it there is (1 while it lasts, easing in and out), or null. n: which blow this is, t: the clock. */
-export function strike(k, age, n, t) {
-  const A = ATTACK[k]; if (!A || age < 0 || age > A.t) return null; const x = Math.min(2.9999, age / A.t * 3), i = Math.floor(x), u = x - i, s = u * u * (3 - 2 * u), o = {}; for (const m in A.q[i]) o[m] = mix(A.q[i][m], A.q[i + 1][m], s);
+/** The blow of kind k, `age` seconds after it landed: a picture with w = how much of it there is (1 while it lasts, easing in and out), or null. n: which blow this is, t: the clock, plain: a swipe rather than its own kind of blow. */
+export function strike(k, age, n, t, plain = false) {
+  const A = plain && SWIPE[k] || ATTACK[k]; if (!A || age < 0 || age > A.t) return null; const x = Math.min(2.9999, age / A.t * 3), i = Math.floor(x), u = x - i, s = u * u * (3 - 2 * u), o = {}; for (const m in A.q[i]) o[m] = mix(A.q[i][m], A.q[i + 1][m], s);
   if (A.rake) { const r = Math.sin(t * 34); o.L = [o.L[0], o.L[1] + r * 0.30, o.L[2]]; o.R = [o.R[0], o.R[1] - r * 0.30, o.R[2]]; o.tw += r * 0.16; }
   if (A.two && n & 1) { [o.L, o.R] = [o.R, o.L]; o.tw = -o.tw; o.ro = -o.ro; }
   o.w = Math.min(1, age / 0.05) * Math.min(1, (A.t - age) / 0.14); return o;

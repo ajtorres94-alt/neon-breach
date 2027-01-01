@@ -5,7 +5,7 @@
 // Files per model: .bin (two levels of detail, 20-byte vertices), .c.webp colour, .n.webp object-space normals,
 // .m.webp masks (R = how much the per-zombie tint applies, G = wet/shiny, B = glows).
 
-import { RIP } from './rip.js';
+import { RIP, RAKE } from './rip.js';
 import { LIVE, family } from '../shared/tuning.js';
 import { ragPose } from './ragdoll.js';
 import { jumpPose, landing } from './jumps.js';
@@ -83,7 +83,9 @@ export function poseSpider(J, A, e, t, o = {}) {
     const s = i ? 1 : -1, sd = i ? 'R' : 'L', hip = add(T[PEL], app(R[PEL], sub(J['th' + sd], J.pelvis)), S), sh = add(T[CHE], app(R[CHE], sub(J['ua' + sd], J.chest)), S);
     const a = foot(3, s, hip, 0.42, -0.46); a[1] = Math.max(a[1], floor + 0.06); reachLimb(J, R, T, S, LEG[i], hip, ['th' + sd, 'ca' + sd, 'ft' + sd], a, knee(s, -0.5), [0, 0, -1], ypr(yaw - s * 0.7, lie ? 0.6 : -0.75));
     let h = foot(0, s, sh, 0.34, 0.62); const jab = pin ? Math.max(0, Math.sin(t * 13 + i * Math.PI)) : atk < 0.5 || st === 2 ? 0.45 + Math.max(0, swing) * (i === ((e.atkN || 0) & 1) ? 0.9 : 0.55) : 0, rise = atk < 0.5 || st === 2 ? Math.max(0, -swing) * 1.1 + (atk > 0.26 ? 0.25 : 0) : 0;
-    if (!lie && (jab > 0 || wind)) h = add(add(add(sh, fwd, (0.72 + jab * 0.25) * S), right, s * (0.30 - jab * 0.16) * S), up, (wind ? 0.45 : pin ? -0.42 + jab * 0.5 : 0.40 - jab * 0.45 + rise) * S);
+    const swp = e.plain && atk < 0.5 && !pin && !wind && i === ((e.atkN || 0) & 1) ? atk : -1;
+    if (!lie && swp >= 0) { const k = ease(swp / 0.24), b = ease((swp - 0.30) / 0.20); h = add(add(add(sh, fwd, (1.02 - k * 0.22 - b * 0.15) * S), right, s * (0.34 - k * 0.86 + b * 0.75) * S), up, (0.22 - k * 0.12 - b * 0.30) * S); }        // a swipe: one front leg, flat and right across
+    else if (!lie && (jab > 0 || wind)) h = add(add(add(sh, fwd, (0.72 + jab * 0.25) * S), right, s * (0.30 - jab * 0.16) * S), up, (wind ? 0.45 : pin ? -0.42 + jab * 0.5 : 0.40 - jab * 0.45 + rise) * S);
     reachLimb(J, R, T, S, ARM[i], sh, ['ua' + sd, 'la' + sd, 'ha' + sd], h, knee(s, 0.2), [0, 0, 1]);
   }
   const B = pack(J, R, T, S, o.corpse && o.corpse.hs), arms = [];
@@ -154,7 +156,7 @@ export function pose(J, e, t, o = {}) {
   const run = st === 1 || st === 7 || st === 9, amp = Math.min(1.15, (e.speed || 0) / 5.5), jog = run && !K.prowl && !K.prone && !K.guard && !o.corpse, cyc = (2.75 + zh(idx + 7) * 0.75) * S * (K.wide ? 1.1 : 1),                       // metres covered by two steps at a run
     ph = st === 13 ? t * 10 + idx : jog ? (e.walk || 0) / 1.3 * 6.2832 / cyc + idx : (e.walk || 0) * (2.4 + zh(idx + 7) * 0.7), style = zh(idx + 21), limp = jog && zh(idx + 17) < 0.22 ? 1 : 0, stag = jog ? Math.max(0, Math.sin(t * 1.9 + idx) - 0.8) * 2.2 : 0;
   const atk = e.atk == null ? 9 : e.atk, swing = ATTACK_OF(e.k) ? 0 : st === 2 ? 0.55 + 0.45 * Math.sin(t * 8 + idx) : atk < 0.45 ? Math.sin(atk / 0.45 * Math.PI) : 0;
-  const lurk = K.prowl && st < 3, sit = st === 6, air = st === 4, pin = st === 5, stun = st === 3, wind = st === 8, charge = st === 11, brace = st === 12, clb = st === 13, hop = st === 14, dead = st === 10, prone = K.prone && !dead && !o.corpse && !hop, JP = hop ? jumpPose(e.k, e.hop ?? 0.5) : null, AP = hop || dead || o.corpse || [3, 4, 5, 6, 8, 11, 12, 13].includes(st) ? null : strike(e.k, e.atk == null ? 9 : e.atk, e.atkN || 0, t), body = o.corpse || (dead && { t0: t - 3 }), ankH = J.ftL[1] * S;
+  const lurk = K.prowl && st < 3, sit = st === 6, air = st === 4, pin = st === 5, stun = st === 3, wind = st === 8, charge = st === 11, brace = st === 12, clb = st === 13, hop = st === 14, dead = st === 10, prone = K.prone && !dead && !o.corpse && !hop, JP = hop ? jumpPose(e.k, e.hop ?? 0.5) : null, AP = hop || dead || o.corpse || [3, 4, 5, 6, 8, 11, 12, 13].includes(st) ? null : strike(e.k, e.atk == null ? 9 : e.atk, e.atkN || 0, t, !!e.plain), body = o.corpse || (dead && { t0: t - 3 }), ankH = J.ftL[1] * S;
   const HT = o.corpse ? null : react(e, t, yaw, K.guard || e.k === 'rammer' ? 0.5 : 1), shot = stun && e.hit && t - e.hit.t0 < 1.6;                       // reeling from a blow rather than shoved over
   const legL = L('thL', 'caL') + L('caL', 'ftL'), standH = J.pelvis[1] * S, breath = Math.sin(t * 1.7 + idx) * 0.012;
   let hipH = standH * (0.975 - 0.02 * amp) + Math.abs(Math.sin(ph)) * 0.035 * amp, pit = -(K.hunch + amp * 0.2) + breath, sway = Math.sin(ph) * 0.045 * amp, roll = Math.sin(ph) * 0.05 * amp + (zh(idx + 5) - 0.5) * 0.14, twist = Math.sin(ph) * 0.16 * amp;
@@ -165,6 +167,7 @@ export function pose(J, e, t, o = {}) {
   if (lurk) { hipH = standH * 0.56; pit = -1.0 + breath; }
   if (pin && K.prowl) { const u = Math.sin(t * RIP * 6.2832 + 0.6); hipH = standH * (0.50 + Math.abs(u) * 0.05); pit = -1.05 + Math.abs(u) * 0.16; twist = u * 0.42; roll = -u * 0.16; }
   if (pin && e.k === 'rammer') { const f = Math.sin(t * 7.5); hipH = standH * (0.66 + 0.06 * f); pit = -0.98 + 0.30 * f; twist = Math.sin(t * 3.75) * 0.14; }                   // bent over whoever is under it, the back behind every blow
+  const rake = pin && e.k === 'tether' && e.near; if (rake) { const u = Math.sin(t * RAKE * 6.2832 + 0.6); hipH = standH * (0.93 - Math.abs(u) * 0.02); pit = -0.46 - Math.abs(u) * 0.08; twist = u * 0.42; roll = -u * 0.14; }                    // the tongue has brought them in: it holds them up and claws at them from both sides
   if (sit) { hipH = 0.17 * standH + 0.03; pit = -0.62 + Math.sin(t * 5.2) * 0.02; }
   if (air) { hipH = standH; pit = -1.15; }
   if (stun) pit = shot ? -0.10 + Math.sin(t * 5 + idx) * 0.05 : 0.24; if (wind) pit = 0.14;
@@ -234,6 +237,7 @@ export function pose(J, e, t, o = {}) {
     else if (wind) { hand = want(0.12, 0.82, -0.08); hint = add(fwd, right, s * 1.2); }
     else if (air) hand = want(0.86, 0.12, 0.05);
     else if (pin && K.prowl) { const u = (t * RIP + i * 0.5) % 1, up = u < 0.35 ? ease(u / 0.35) : 1 - ease((u - 0.35) / 0.16), back = ease((u - 0.5) / 0.3) * (1 - ease((u - 0.85) / 0.15)); hand = want(0.50 + up * 0.10 - back * 0.45, -0.72 + up * 1.10 + back * 0.12, 0.02 + up * 0.25 + back * 0.38); hint = [right[0] * s * 1.1 - fwd[0] * 0.4, 0.1, right[2] * s * 1.1 - fwd[2] * 0.4]; }      // one claw up, down into them, and out to the side with what it caught; then the other
+    else if (rake) { const u = (t * RAKE + i * 0.5) % 1, up = u < 0.35 ? ease(u / 0.35) : 1 - ease((u - 0.35) / 0.16), back = ease((u - 0.5) / 0.3) * (1 - ease((u - 0.85) / 0.15)); hand = want(0.97 - up * 0.17 - back * 0.45, -0.20 + up * 0.66 - back * 0.08, -0.12 + up * 0.72 + back * 0.66); hint = [right[0] * s * 1.1 - fwd[0] * 0.3, -0.2, right[2] * s * 1.1 - fwd[2] * 0.3]; }      // an arm goes up and out wide, comes round and rakes across the chest, tears out again
     else if (hop) { const q = i ? JP.R : JP.L, n = Math.max(1, Math.hypot(...q) * 1.03); hand = want(q[0] / n, q[1] / n, q[2] / n); hint = K.guard ? [fwd[0] * 0.5 + right[0] * s, -0.6, fwd[2] * 0.5 + right[2] * s] : add(app(R[CHE], [0, -0.35, 0.6]), right, s * 0.9); }
     else if (stun) { const w = t * 8.5 + i * 2.4 + idx; hand = shot ? want(0.26 + Math.sin(w) * 0.20, -0.46 + Math.cos(w * 0.8) * 0.20, 0.44) : want(0.30 + Math.sin(w) * 0.12, -0.05 + Math.cos(w) * 0.14, 0.52); hint = [right[0] * s * 0.6 - fwd[0] * 0.5, -0.8, right[2] * s * 0.6 - fwd[2] * 0.5]; }      // arms out, feeling for balance
     else if (K.guard) { hand = want(0.60 + swing * 0.3, 0.12 + bob * 0.02 * amp - swing * 0.08, 0.02); hint = [fwd[0] + right[0] * s * 0.12, -1.05, fwd[2] + right[2] * s * 0.12]; }      // forearms up in front of him, edge to edge: two shields

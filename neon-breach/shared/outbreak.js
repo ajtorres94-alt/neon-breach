@@ -128,6 +128,8 @@ export const ST = { OK: 0, DOWN: 1, PINNED: 2, DEAD: 3, GHOST: 4, CLOSET: 5 };
 /** What a team can turn against the horde (server/usables.js). hurt: the most a survivor beside a drum takes; heat: seconds in a fire before one goes up. */
 /** Being thrown: how far (metres), how long in the air, how long flat on the ground afterwards (seconds). Nothing you press counts until you are up. */
 export const FLING = { vanguard: { far: 10, air: 0.72, lie: 0.9 }, brute: { far: 5.5, air: 0.5, lie: 0.75 }, car: { far: 4, air: 0.42, lie: 0.9 } };
+/** The room it takes to hold somebody down on their back, in metres along the way the one on top faces: from (feet) to (the top of the head), where the victim's hips are, and how wide the one on top is. */
+export const LAID = { rammer: { from: -0.3, to: 1.45, hips: 0.6, r: 0.42 }, lurker: { from: -0.75, to: 1.05, hips: 0, r: 0.34 } };
 /** A car the Brute has hit: speed it leaves at, what it does to whoever it runs into, how it slows down; reach and sight are the Brute's. */
 export const CARHIT = { speed: 18, lift: 4.5, dmg: 100, drag: 9, reach: 2.6, seek: 8, sight: 26, every: 5 };
 export const USABLES = {
