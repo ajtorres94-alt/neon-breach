@@ -151,6 +151,8 @@ export class Room {
     if (this.ob) this.ob.tellParts(p);
   }
 
+  /** A character nobody is playing yet, so that no two people in the team look the same while there are enough to go round. */
+  freeOp() { const all = [0, 1, 2, 3, 4, 5], used = new Set([...this.players.values()].map(p => p.op)), free = all.filter(o => !used.has(o)), from = free.length ? free : all; return from[(Math.random() * from.length) | 0]; }
   fillBots(silent) {
     if (this.outbreak) {                                               // Outbreak: four survivors at least (Versus: a full squad); bots fill the empty slots
       const want = this.settings.mode === 'versus' ? VERSUS_SQUAD : 4;
@@ -161,7 +163,7 @@ export class Room {
       while (surv.length < want && this.players.size < roomMax(this.settings.mode)) {
         const used = new Set([...this.players.values()].map(p => p.name));
         const name = SURVIVOR_NAMES.filter(n => !used.has(n))[0] || 'Bot' + this.nextId;
-        const b = this.newPlayer(name, null, true); b.op = (Math.random() * 6) | 0; b.team = 0; b.squad = this.vsSurvSquad;
+        const b = this.newPlayer(name, null, true); b.op = this.freeOp(); b.team = 0; b.squad = this.vsSurvSquad;
         this.players.set(b.id, b); surv.push(b); changed = true;
         if (this.ob && (this.phase === 'play' || this.phase === 'countdown')) this.spawn(b);
       }
@@ -183,7 +185,7 @@ export class Room {
       const used = new Set([...this.players.values()].map(p => p.name));
       const name = (BOT_NAMES.filter(n => !used.has(n))[0] || 'Bot' + this.nextId);
       const b = this.newPlayer(name, null, true);
-      b.op = (Math.random() * 6) | 0; b.team = this.smallerTeam();
+      b.op = this.freeOp(); b.team = this.smallerTeam();
       this.players.set(b.id, b);
       if (this.phase === 'play' || this.phase === 'countdown') this.spawn(b);
       bots = this.bots; changed = true;
