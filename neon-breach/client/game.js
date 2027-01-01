@@ -1243,7 +1243,7 @@ function drawHud(t) {
   const cx = W / 2, cy = H / 2;
 
   // spawn protection / low-health vignette
-  if (S.alive && S.hp < 35 && !OB.isGhost()) { const a = (1 - S.hp / 35) * 0.45 + Math.sin(t * 6) * 0.04; const g = hctx.createRadialGradient(cx, cy, H * 0.3, cx, cy, H * 0.8); g.addColorStop(0, 'rgba(180,0,0,0)'); g.addColorStop(1, `rgba(180,0,0,${a})`); hctx.fillStyle = g; hctx.fillRect(0, 0, W, H); }
+  if (S.alive && S.hp < 35 && !OB.isGhost()) { const a = Math.min(OB.active() && OB.isDown() ? 0.24 : 0.45, (1 - S.hp / 35) * 0.45) + Math.sin(t * 6) * 0.04; const g = hctx.createRadialGradient(cx, cy, H * 0.3, cx, cy, H * 0.8); g.addColorStop(0, 'rgba(180,0,0,0)'); g.addColorStop(1, `rgba(180,0,0,${a})`); hctx.fillStyle = g; hctx.fillRect(0, 0, W, H); }
   if (S.alive && t < S.protectedUntil) { const g = hctx.createRadialGradient(cx, cy, H * 0.35, cx, cy, H * 0.85); g.addColorStop(0, 'rgba(90,200,255,0)'); g.addColorStop(1, 'rgba(90,200,255,0.28)'); hctx.fillStyle = g; hctx.fillRect(0, 0, W, H); }
 
   if (S.alive && !(OB.active() && (OB.third() || OB.floored()))) {
