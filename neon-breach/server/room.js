@@ -102,14 +102,14 @@ export class Room {
     this.players.set(p.id, p);
     if (this.ob && p.team === 0 && (this.phase === 'play' || this.phase === 'countdown')) {
       const bot = this.bots.find(b => b.team === 0);
-      if (bot) { this.takeOver(p, bot); this.idleSince = null; this.send(p, { t: 'welcome', id: p.id, room: this.code }); this.send(p, this.matchMsg()); this.sendTakeover(p); this.fillBots(true); this.pushRoom(); return p; }
+      if (bot) { this.takeOver(p, bot); this.idleSince = null; this.send(p, { t: 'welcome', id: p.id, room: this.code }); this.send(p, this.matchMsg()); if (this.ob) this.ob.tellFires(p); this.sendTakeover(p); this.fillBots(true); this.pushRoom(); return p; }
     }
     if (this.hostId == null) this.hostId = p.id;
     this.idleSince = null;
     this.fillBots(true);
     this.send(p, { t: 'welcome', id: p.id, room: this.code });
     if (this.phase !== 'lobby') {
-      this.send(p, this.matchMsg());
+      this.send(p, this.matchMsg()); if (this.ob) this.ob.tellFires(p);
       if (this.phase === 'play' || this.phase === 'countdown') { if (this.ob && p.team === 0) this.ob.dropIn(p); else this.spawn(p); }
     }
     this.pushRoom();

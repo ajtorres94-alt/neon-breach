@@ -21,6 +21,8 @@ const angDiff = (a, b) => { let d = b - a; while (d > Math.PI) d -= 2 * Math.PI;
 const GRAV = 24;
 const inZone = (z, x, zz) => z && x > z.x0 && x < z.x1 && zz > z.z0 && zz < z.z1;
 
+/** Who pays no heed to fire, and how many of the commons are too far gone to (by seed). */
+const BOLD = new Set(['brute', 'spider', 'vanguard', 'weeper']), RECKLESS = 0.3;
 export class Outbreak {
   /** carry: per-player state kept between chapters (hp, weapons, items). layout: fixed choices to replay (Versus second half). */
   /** One of the numbers in shared/tuning.js, as this room has it. */
@@ -514,7 +516,9 @@ export class Outbreak {
   }
 
   /** Direction toward a goal: straight when close with line of sight, otherwise downhill on the flow field. */
-  steer(e, tgt, field, dt) {
+  /** Which way to go next, fires and all. */
+  steer(e, tgt, field, dt) { const v = this.course(e, tgt, field, dt); return field && field === this.lureField ? v : this.dodge(e, v); }      // a lure makes them forget the flames
+  course(e, tgt, field, dt) {
     const nav = this.map.nav, t = this.now; if (field && field === this.field) field = this.wayFields[e.way] || field;       // everyone after the survivors has a way of their own
     if (tgt) {
       const d = Math.hypot(tgt.x - e.x, tgt.z - e.z);
@@ -1460,7 +1464,7 @@ export class Outbreak {
       let hitInf = false;
       if (['pipe', 'molotov', 'bile'].includes(q.kind) && t - q.born > 0.12) { const h = this.hitEnts(o, d, wh ? wh.t : len); if (h && q.kind !== 'pipe') hitInf = true; }
       if (!wh && !hitSurv && !hitInf) { q.x += q.vx * dt; q.y += q.vy * dt; q.z += q.vz * dt; continue; }
-      const T = wh ? wh.t : len; q.x += d[0] * T; q.y += d[1] * T; q.z += d[2] * T;
+      const T = wh ? wh.t : len; q.x += d[0] * T; q.y += d[1] * T; q.z += d[2] * T; if (wh && Math.abs(wh.n[1]) < 0.5) q.wall = [wh.n[0], wh.n[2]];
       if (q.kind === 'pipe' && wh && wh.n[1] < 0.5 && Math.hypot(q.vx, q.vz) > 2) { const n = wh.n; const dot = q.vx * n[0] + q.vy * n[1] + q.vz * n[2]; q.vx = (q.vx - 2 * dot * n[0]) * 0.4; q.vy = (q.vy - 2 * dot * n[1]) * 0.4; q.vz = (q.vz - 2 * dot * n[2]) * 0.4; q.x -= d[0] * 0.05; q.z -= d[2] * 0.05; continue; }
       this.projs.splice(i, 1);
       this.landProj(q, hitSurv);
@@ -1497,8 +1501,8 @@ export class Outbreak {
       this.areas.push({ id: q.id, kind: 'lure', x: q.x, y, z: q.z, r: 0.5, lure: ITEMS.pipe.lure, born: t, until: t + ITEMS.pipe.fuse, owner: q.owner, boom: { radius: ITEMS.pipe.radius, dmg: ITEMS.pipe.dmg }, beep: 1 });
       this.lureField = null; this.fieldAt = 0;
     } else if (q.kind === 'molotov') {
-      this.ignite({ id: q.id, x: q.x, y, z: q.z, r: ITEMS.molotov.radius, burn: ITEMS.molotov.burn, owner: q.owner, dir: [q.vx, q.vz] });
-      this.room.emit({ e: 'fire', x: r2(q.x), y: r2(y), z: r2(q.z) });
+      this.ignite({ id: q.id, x: q.x, y, z: q.z, r: ITEMS.molotov.radius, burn: ITEMS.molotov.burn, owner: q.owner, dir: [q.vx, q.vz], y1: q.y, n: q.wall });
+      this.room.emit({ e: 'fire', x: r2(q.x), y: r2(y), z: r2(q.z) }); this.glass(q.x, y, q.z, q.owner);
     } else if (q.kind === 'bile') {
       this.areas.push({ id: q.id, kind: 'lure', x: q.x, y, z: q.z, r: 2.5, lure: ITEMS.bile.lure, born: t, until: t + ITEMS.bile.time, owner: q.owner });
       this.room.emit({ e: 'splash', x: r2(q.x), y: r2(y), z: r2(q.z) });
@@ -1507,11 +1511,46 @@ export class Outbreak {
   }
   /** Set a patch of ground alight: a: { x, y, z, r, burn, owner, dir }. The way it spreads is worked out here, once (shared/fire.js). */
   ignite(a) {
-    const id = a.id || this.nextEnt++, plan = burnPlan(this.map.boxes, a.x, a.y, a.z, { r: a.r, burn: a.burn, dir: a.dir, seed: id }), r = Math.max(...plan.map(c => Math.hypot(c[0] - a.x, c[2] - a.z))) + 0.4;
-    const f = { id, kind: 'fire', x: a.x, y: a.y, z: a.z, r: r2(r), born: this.now, until: this.now + a.burn, owner: a.owner, at: burnMap(a.x, a.z, plan) };
-    this.areas.push(f); this.room.emit({ e: 'blaze', i: id, c: plan }); return f;
+    const x = a.x + (a.n ? a.n[0] * 0.25 : 0), z = a.z + (a.n ? a.n[1] * 0.25 : 0), id = a.id || this.nextEnt++, plan = burnPlan(this.map.boxes, x, a.y, z, { r: a.r, burn: a.burn, dir: a.dir, seed: id, y1: a.y1, n: a.n }), r = Math.max(...plan.map(c => Math.hypot(c[0] - x, c[2] - z))) + 0.4;
+    const f = { id, kind: 'fire', x, y: a.y, z, r: r2(r), born: this.now, until: this.now + a.burn, owner: a.owner, at: burnMap(x, z, plan), plan };
+    this.areas.push(f); this.fieldAt = 0; this.room.emit({ e: 'blaze', i: id, c: plan, d: plan.drops, o: [r2(x), r2(Math.max(a.y + 0.22, a.y1 || 0)), r2(z)] }); return f;
   }
-  burning(a, x, y, z, pad = 0) { return Math.hypot(x - a.x, z - a.z) < a.r + pad + 0.6 && (!a.at || a.at(x, y, z, this.now - a.born, pad)); }
+  burning(a, x, y, z, pad = 0, soon = 0) { return Math.hypot(x - a.x, z - a.z) < a.r + pad + 0.6 && (!a.at || a.at(x, y, z, this.now - a.born, pad, soon)); }
+  /** Is anything alight here, or about to be? */
+  hot(x, y, z, pad = 0, soon = 0) { for (const a of this.areas) if (a.kind === 'fire' && this.burning(a, x, y, z, pad, soon)) return true; return false; }
+  /** Somebody who has just joined: what is burning already. */
+  tellFires(p) { for (const a of this.areas) if (a.kind === 'fire') this.room.emit({ e: 'blaze', i: a.id, c: a.plan, age: r2(this.now - a.born) }, p.id); }
+  /** What a step onto each node costs, with the fires counted in: a burning street is a long way round. */
+  fireCost(base = null) {
+    const F = this.areas.filter(a => a.kind === 'fire'); if (!F.length) return base; const N = this.map.nav.nodes, c = base ? Float32Array.from(base) : new Float32Array(N.length).fill(1);
+    for (const a of F) for (const n of N) if (Math.abs(n.x - a.x) < a.r + 1.5 && Math.abs(n.z - a.z) < a.r + 1.5 && this.burning(a, n.x, n.y, n.z, 0.35, 1)) c[n.i] *= 9;
+    return c;
+  }
+  /** A bottle breaks and goes up: everything near hears the glass and turns to it, and those close by shy away from the flames before they think again. */
+  glass(x, y, z, owner) {
+    for (const e of this.ents) {
+      const dx = e.x - x, dz = e.z - z, d = Math.hypot(dx, dz) || 1; if (d > 17 || Math.abs(e.y - y) > 5 || e.trav || e.pinV || BOLD.has(e.k)) continue;
+      if (e.k === 'common' && e.st === 'idle') { e.st = 'chase'; if (owner) e.tgt = owner; }
+      if (d < 6.5 && e.seed > RECKLESS) { e.shy = this.now + 0.35 + e.seed * 0.6; e.shyX = dx / d; e.shyZ = dz / d; }
+    }
+  }
+  /** Fire ahead: round it if there is a way, and if there is none, wait a moment for a gap. The bold and the mindless run straight through. Takes and returns a steering direction. */
+  dodge(e, v) {
+    const [ux, uz, far] = v, t = this.now; if (!ux && !uz && !(e.shy > t) || BOLD.has(e.k) || !this.areas.some(a => a.kind === 'fire' && Math.hypot(a.x - e.x, a.z - e.z) < a.r + 4)) return v;
+    if (this.hot(e.x, e.y, e.z)) { const o = this.wayOut(e, ux, uz); return o ? [o[0], o[1], far] : v; }                                   // already in it: out by the nearest side, whoever you are
+    if (e.seed <= RECKLESS && e.k === 'common') return v;
+    const clear = (x, z) => !this.hot(e.x + x * 0.8, e.y, e.z + z * 0.8, 0.2, 0.3) && !this.hot(e.x + x * 1.7, e.y, e.z + z * 1.7, 0.2, 0.3) && !hitBox(this.map.boxes, e.x + x * 0.9, e.y + 0.6, e.z + z * 0.9, 0.3, 0.8);
+    if (e.shy > t && clear(e.shyX, e.shyZ)) return [e.shyX, e.shyZ, far];
+    if (clear(ux, uz)) { if (!(e.heldT > 0)) return v; e.heldT = Math.max(0, e.heldT - 0.02); return v; }
+    const side = e.roundF ||= e.seed * 7 % 1 < 0.5 ? 1 : -1;
+    for (const s of [side, -side]) for (const a of [0.6, 1.1, 1.6, 2]) { const c = Math.cos(a * s), q = Math.sin(a * s), x = ux * c - uz * q, z = ux * q + uz * c; if (clear(x, z)) { e.roundF = s; return [x, z, far]; } }
+    e.heldT = (e.heldT || 0) + 1 / 30; return e.heldT > (e.k === 'common' ? 1.2 + e.seed * 2 : 5) ? v : [0, 0, far];                                // ringed in: it frets, then comes through anyway
+  }
+  /** The shortest way out of a fire, leaning towards where you were going. */
+  wayOut(e, ux = 0, uz = 0) {
+    let best = null, bs = 1e9; for (let i = 0; i < 12; i++) { const a = i / 12 * 6.283, x = Math.cos(a), z = Math.sin(a); for (let d = 0.6; d < 6; d += 0.6) { if (hitBox(this.map.boxes, e.x + x * d, e.y + 0.6, e.z + z * d, 0.3, 0.8)) break; if (!this.hot(e.x + x * d, e.y, e.z + z * d, 0.15)) { const s = d - 0.7 * (x * ux + z * uz); if (s < bs) { bs = s; best = [x, z]; } break; } } }
+    return best;
+  }
   /** Does this line of sight run through a dead Tether's smoke? */
   smoked(x0, y0, z0, x1, y1, z1) {
     for (const a of this.areas) {
@@ -1559,7 +1598,7 @@ export class Outbreak {
       this.fieldAt = t;
       const nav = this.map.nav, src = [];
       for (const p of this.survivorsUp()) { const n = this.node(p.x, p.y, p.z); if (n) src.push([n.i, 0]); }
-      this.field = buildField(nav, src, this.walls, 200); this.fieldSrc = src; this.groundField = this.ents.some(e => e.k === 'vanguard') ? buildField(nav, src, this.walls, 260, null, false) : null;      // a Vanguard can't climb with those arms
+      this.heat = this.fireCost(); this.field = buildField(nav, src, this.walls, 200, this.heat); this.fieldSrc = src; this.groundField = this.ents.some(e => e.k === 'vanguard') ? buildField(nav, src, this.walls, 260, this.heat, false) : null;      // a Vanguard can't climb with those arms
       const lures = this.areas.filter(a => a.kind === 'lure');
       if (lures.length) { this.lureField = buildField(nav, lures.map(a => { const n = this.node(a.x, a.y, a.z); return [n ? n.i : null, 0]; }), this.walls, 120); } else this.lureField = null;
       // team flow (how far along the route the team is)
@@ -1567,7 +1606,7 @@ export class Outbreak {
       for (const p of this.survivorsUp()) { const f = this.flowOf(p.x, p.y, p.z); if (isFinite(f)) { mn = Math.min(mn, f); mx = Math.max(mx, f); sum += f; k++; p.maxFlow = Math.max(p.maxFlow || 0, f); } }
       this.teamFlow = k ? { min: mn, max: mx, avg: sum / k } : this.teamFlow; this.sortGroups();
     }
-    if (t >= this.wayAt && this.fieldSrc) { this.wayAt = t + 0.06; const W = wayCosts(this.map), k = this.wayN++ % W.length; this.wayFields[k] = buildField(this.map.nav, this.fieldSrc, this.walls, 380, W[k]); }      // one of the seven ways at a time
+    if (t >= this.wayAt && this.fieldSrc) { this.wayAt = t + 0.06; const W = wayCosts(this.map), k = this.wayN++ % W.length; this.wayFields[k] = buildField(this.map.nav, this.fieldSrc, this.walls, 380, this.heat ? this.fireCost(W[k]) : W[k]); }      // one of the seven ways at a time
     this.humanLeft ||= this.survivors().some(p => !p.bot && (p.dead || !this.inStartRoom(p)));
     this.director.tick(dt, t); this.tickHeli(t);
     this.tickStruck(t); this.tickEnts(dt);

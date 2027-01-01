@@ -224,7 +224,7 @@ export function onEvent(ev) {
     }
     case 'spit': { OB.did.set(ev.i, { k: 'spit', t0: t }); const e = ent(ev.i); voice(ev.i, 'spitter', e, 1.2); return true; }
     case 'zi': for (const [id, a, y, sd, f] of ev.l) { const e = OB.ents.get(id); if (!e) continue; const o = e.hit, left = o ? o.f * Math.exp(-(t - o.t0) * 5) * 0.5 : 0; e.hit = { t0: t, a: a / 100, y: y / 100, s: sd / 100, f: Math.min(6, f / 10 + left) }; if (e.pc) e.pc.n = 0; } return true;                    // the body gives where it was hit
-    case 'blaze': addBlaze(ev.i, ev.c, t); return true;
+    case 'blaze': addBlaze(ev.i, ev.c, t - (ev.age || 0), ev.d, ev.o); return true;
     case 'smoke': audio.play('exthiss', sp(ev.x, ev.y + 1, ev.z, 1.3)); return true;
     case 'gobhit': if (!ev.s) C.gore.puddle(ev.x, ev.y, ev.z, t); audio.play('bile', sp(ev.x, ev.y, ev.z, 0.45)); return true;
     case 'throwup': { const p = s.players.get(ev.id); if (ev.id === myId) { if (t - (s.throwAt ?? -9) > THROW.total) s.throwAt = t; s.throwK = ev.k; } else if (p) { p.throwAt = t; p.throwK = ev.k; } return true; }

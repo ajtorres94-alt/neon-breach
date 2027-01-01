@@ -63,7 +63,7 @@ function blackout(k = 0, mask = 0) {
   // rescue closet off the street, with a door the team opens
   L.along(A2, 3.8, 34, 37.6, 3, 'concrete', [[34.5, 37.1]]); L.across(A2, 34, 3, 'concrete', [], 0.5, 3.8, LW); L.across(A2, 37.6, 3, 'concrete', [], 0.5, 3.8, LW);
   L.roof(A2, 3.8, LW, 34, 37.6, 3);
-  L.dynBox('closet1', 'closet', A2, 3.8, 35.8, 0.5, 2.6, 2.6, 'wood');
+  L.dynBox('closet1', 'closet', A2, 3.8, 35.8, 0.5, 2.6, 2.6, 'metal');
   { const [x, z] = L.pt(A2, 5.2, 35.8), [dx, dz] = L.pt(A2, 3.1, 35.8); L.closets.push({ x, z, door: 'closet1', out: { x: dx, z: dz } }); }
   for (let i = 0; i < 3; i++) L.box(A2, 0, 41.2 + i * 0.5, 2 * LW, 0.5, 0, 0.35 * (i + 1), 'concrete');   // steps up to the loading dock
   L.box(A2, 0, 46, 2 * LW, 8.5, 0, 1.05, 'concrete');

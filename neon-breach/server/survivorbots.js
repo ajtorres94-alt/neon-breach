@@ -63,7 +63,7 @@ function goTo(ob, p, b, goal, t) {
   if (!b.path || t >= b.pathAt || b.goalKey !== goal.key) {
     b.pathAt = t + 0.7; b.goalKey = goal.key;
     const a = ob.node(p.x, p.y, p.z), g = ob.node(goal.x, goal.y || 0, goal.z);
-    b.path = a && g ? findPath(nav, a.i, g.i, ob.walls, wayCosts(ob.map)[BOT_WAYS[place(ob, p) % 4]]) : null; b.pi = 1;      // each bot keeps to its own side of the street
+    b.path = a && g ? findPath(nav, a.i, g.i, ob.walls, ob.fireCost(wayCosts(ob.map)[BOT_WAYS[place(ob, p) % 4]])) : null; b.pi = 1;      // each bot keeps to its own side of the street
   }
   if (!b.path) { const dg = Math.hypot(goal.x - p.x, goal.z - p.z); if (dg < 5) { const d = dg || 1; return [(goal.x - p.x) / d, (goal.z - p.z) / d, dg]; } return [0, 0, 0]; }
   while (b.pi < b.path.length) { const n = nav.nodes[b.path[b.pi]]; if (Math.hypot(n.x - p.x, n.z - p.z) < 0.9 && Math.abs(n.y - p.y) < 1.2) b.pi++; else break; }
@@ -213,12 +213,14 @@ export function survivorBotThink(ob, p, dt, t) {
   }
   // get out of acid and fire
   for (const a of ob.areas) {
-    if ((a.kind !== 'acid' && a.kind !== 'fire') || Math.hypot(p.x - a.x, p.z - a.z) > a.r + 0.6) continue;
+    if (a.kind !== 'acid' || Math.hypot(p.x - a.x, p.z - a.z) > a.r + 0.6) continue;
     const dx = p.x - a.x, dz = p.z - a.z, d = Math.hypot(dx, dz) || 1; wx = dx / d; wz = dz / d; moving = true; b.pathAt = 0;
     if (p.use && p.use.kind === 'revive') ob.endUse(p, false);
   }
+  if (ob.hot(p.x, p.y, p.z, 0.45, 0.8)) { const o = ob.wayOut(p, wx, wz); if (o) { [wx, wz] = o; moving = true; b.pathAt = 0; if (p.use && p.use.kind === 'revive') ob.endUse(p, false); } }
   // back off a little from a crowd while shooting
   if (nearCommons >= 3 && tgt && !pinned) { const dx = tgt.a.x - p.x, dz = tgt.a.z - p.z, d = Math.hypot(dx, dz) || 1; wx = wx * 0.4 - dx / d * 0.8; wz = wz * 0.4 - dz / d * 0.8; moving = true; }
+  if (moving && !ob.hot(p.x, p.y, p.z, 0.3)) for (const a of [0, 0.6, -0.6, 1.2, -1.2, 1.8, -1.8, 9]) { if (a === 9) { moving = false; break; } const l = Math.hypot(wx, wz) || 1, c = Math.cos(a), q = Math.sin(a), x = (wx * c - wz * q) / l, z = (wx * q + wz * c) / l; if (ob.hot(p.x + x * 0.9, p.y, p.z + z * 0.9, 0.35, 0.6) || ob.hot(p.x + x * 1.8, p.y, p.z + z * 1.8, 0.3, 0.6)) continue; if (a) { wx = x; wz = z; } break; }      // flames in the way: round them, or wait
   // stuck recovery
   if (t >= b.stuckAt) { b.stuckAt = t + 0.6; if (moving && Math.hypot(p.x - b.lx, p.z - b.lz) < 0.2) { b.stuck++; b.jumpUntil = t + 0.25; b.pathAt = 0; } else b.stuck = 0; b.lx = p.x; b.lz = p.z; }
   if (b.stuck > 4 && b.path && b.pi < b.path.length) { const n = ob.map.nav.nodes[b.path[b.pi]]; if (Math.hypot(n.x - p.x, n.z - p.z) < 3 && Math.abs(n.y - p.y) < 1.6 && !hitBox(ob.map.boxes, n.x, n.y + 0.02, n.z, P.r, P.h)) { p.x = n.x; p.y = n.y; p.z = n.z; p.vx = p.vy = p.vz = 0; } b.stuck = 0; }      // wedged on a corner: squeeze through

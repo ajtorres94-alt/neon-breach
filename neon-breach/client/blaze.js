@@ -1,6 +1,6 @@
 // Burning ground and the smoke a dead Tether leaves. The patches of a fire come from the server (shared/fire.js); this file only makes them look alive:
 // each catches, climbs, wavers, sinks and goes out by itself, and leaves the ground scorched.
-import { burnPlan } from '/shared/fire.js';
+import { burnPlan, WIND } from '/shared/fire.js';
 import { ITEMS } from '/shared/outbreak.js';
 
 const FIRES = new Map(), SCORCH = [], SMOKES = new Map(), ALIGHT = new Map(); let boxes = () => [], gore = null;
@@ -8,7 +8,7 @@ const clamp = (v, a, b) => Math.max(a, Math.min(b, v)), ease = (v) => { v = clam
 export function initBlaze(getBoxes, g) { boxes = getBoxes; gore = g; }
 export function clearBlaze() { FIRES.clear(); SCORCH.length = 0; SMOKES.clear(); ALIGHT.clear(); }
 /** The server's plan for a fire that has just started. */
-export function addBlaze(id, plan, t) { FIRES.set(id, { t0: t, plan: plan.map((c, i) => ({ x: c[0], y: c[1], z: c[2], a: c[3], b: c[4], q: c[5], s: h1(id % 997 + i * 3.7), mark: false })), puff: 0, ember: 0 }); }
+export function addBlaze(id, plan, t, drops = null, from = null) { FIRES.set(id, { t0: t, plan: plan.map((c, i) => ({ x: c[0], y: c[1], z: c[2], a: c[3], b: c[4], q: c[5], wall: c.length > 6 && (c[6] || c[7]) ? [c[6], c[7]] : null, s: h1(id % 997 + i * 3.7), mark: false })), drops: drops && from ? { from, list: drops } : null, puff: 0, ember: 0 }); }
 /** Somebody who joined while it was burning works out the same plan alone. */
 function find(a, t) {
   let f = FIRES.get(a[0]); if (!f) { const left = a[6]; addBlaze(a[0], burnPlan(boxes(), a[2], a[3], a[4], { r: ITEMS.molotov.radius, burn: ITEMS.molotov.burn, seed: a[0] }), t - Math.max(0, ITEMS.molotov.burn - left)); f = FIRES.get(a[0]); } return f;
@@ -23,20 +23,27 @@ export function drawBlaze(R, areas, t, cam) {
   const live = new Set();
   for (const a of areas) {
     if (a[1] !== 'fire') continue; live.add(a[0]); const f = find(a, t), age = t - f.t0; let any = null, n = 0; const d0 = Math.hypot(a[2] - cam.x, a[4] - cam.z); if (d0 > 60) continue;
+    if (f.drops && age < 1.6) f.drops.list.forEach(([vx, vy, vz, T], i) => {                                                    // the burning drops the bottle throws out, each with a tail of fire
+      if (age > T + 0.1) return; const u = Math.min(age, T), at = (w) => [f.drops.from[0] + vx * w, f.drops.from[1] + vy * w - 7 * w * w, f.drops.from[2] + vz * w], p = at(u), q = at(Math.max(0, u - 0.05)), r0 = 0.035 + 0.03 * h1(i * 3.3);
+      R.tube(q[0], q[1], q[2], p[0], p[1], p[2], r0 * 0.3, r0, [1, 0.62, 0.2], 1); for (let j = 0; j < 3; j++) { const b = at(Math.max(0, u - j * 0.035)); R.flame(b[0], b[1] - 0.06, b[2], 0.30 - j * 0.06, 0.36 - j * 0.07, h1(i + j * 7), 0.95 - j * 0.25, -vx * 0.05, -vz * 0.05); } R.haze(p[0], p[1], p[2], 0.5, [1, 0.42, 0.1], 0.16);
+    });
+    const gust = WIND.k * (0.75 + 0.25 * Math.sin(t * 0.9) + 0.18 * Math.sin(t * 2.3 + 1)), wx = WIND.x * gust, wz = WIND.z * gust;
     f.plan.forEach((c, i) => {
-      const k = heat(c, age); if (age >= c.a && !c.mark) { c.mark = true; SCORCH.push({ x: c.x, y: c.y, z: c.z, t: t - (age - c.a), s: c.s, r: 0.52 + c.s * 0.3 }); if (SCORCH.length > 260) SCORCH.shift(); }
+      const k = heat(c, age); if (age >= c.a && !c.mark) { c.mark = true; SCORCH.push({ x: c.x, y: c.y, z: c.z, t: t - (age - c.a), s: c.s, r: (c.wall ? 0.40 : 0.52) + c.s * 0.3, wall: c.wall }); if (SCORCH.length > 260) SCORCH.shift(); }
       if (k < 0.02) return; n++; if (Math.random() < 1 / n) any = c; if (d0 > 26 && i % 2) return;
       // low at the creeping edge, tall where the fuel lies deep; every tongue leaps and drops in its own time
       const leap = 0.72 + 0.28 * Math.sin(t * (3.1 + c.s * 2.6) + c.s * 40) + 0.22 * Math.sin(t * (7.7 + c.s * 3) + i), tall = (0.50 + (1 - c.q) * 1.15 + (c.s > 0.8 ? 0.45 : 0)) * leap, wide = (0.62 + 0.42 * c.s) * (d0 > 26 ? 1.5 : 1), young = clamp((age - c.a) / 0.9, 0, 1);
-      R.flame(c.x + Math.sin(t * 2.3 + i) * 0.03, c.y - 0.03, c.z, wide * (0.45 + 0.55 * k), Math.max(0.16, tall * k * (0.5 + 0.5 * young)), c.s + i * 0.13, Math.min(1, 0.35 + k));
-      if (i % 3 === 0 && d0 < 20) R.haze(c.x, c.y + 0.12, c.z, 0.75, [1.0, 0.36, 0.07], 0.10 * k);
+      if (c.wall) { const h = (0.95 + 0.5 * c.s) * leap * k; R.flame(c.x + c.wall[0] * 0.10, c.y - 0.22, c.z + c.wall[1] * 0.10, (0.5 + 0.3 * c.s) * (0.45 + 0.55 * k), Math.max(0.16, h), c.s + i * 0.13, Math.min(1, 0.3 + k), c.wall[0] * 0.05, c.wall[1] * 0.05); return; }      // it clings to a wall and stretches up it
+      const high = Math.max(0.16, tall * k * (0.5 + 0.5 * young)), flick = 0.8 + 0.4 * Math.sin(t * 5.3 + i * 1.7); R.flame(c.x + Math.sin(t * 2.3 + i) * 0.03, c.y - 0.03, c.z, wide * (0.45 + 0.55 * k), high, c.s + i * 0.13, Math.min(1, 0.35 + k), wx * high * 0.55 * flick, wz * high * 0.55 * flick);
+      if (d0 < 15 && (c.q < 0.8 || i % 2)) { const w = c.s * 6.283 + i, h2 = high * (0.42 + 0.22 * Math.sin(t * 6.1 + i * 2.9)); R.flame(c.x + Math.cos(w) * 0.32, c.y - 0.03, c.z + Math.sin(w) * 0.32, wide * 0.72 * k, Math.max(0.12, h2), c.s * 0.7 + i * 0.31, Math.min(1, 0.25 + k * 0.8), wx * h2 * 0.5, wz * h2 * 0.5); }      // smaller licks between, so that it reads as one burning pool
+      if (i % 2 === 0 && d0 < 24) R.haze(c.x, c.y + 0.10, c.z, 1.0, [1.0, 0.34, 0.06], 0.13 * k);
     });
-    if (any && gore && d0 < 34 && t > f.puff) { f.puff = t + 0.16; const g = 0.035 + Math.random() * 0.03; gore.smoke(any.x, any.y + 0.9 + Math.random() * 0.5, any.z, t, [g, g * 0.93, g * 0.86]); }
+    if (any && gore && d0 < 34 && t > f.puff) { f.puff = t + 0.16; const g = 0.035 + Math.random() * 0.03; gore.smoke(any.x + wx * 0.7, any.y + 0.9 + Math.random() * 0.5, any.z + wz * 0.7, t, [g, g * 0.93, g * 0.86]); }
     if (any && t > f.ember) f.ember = t + 0.05;
-    for (let i = 0; i < 7 && any && d0 < 18; i++) { const u = fr(t * (0.32 + 0.05 * i) + i * 0.31), c = f.plan[Math.floor(h1(i * 7 + Math.floor(t * (0.32 + 0.05 * i) + i * 0.31)) * f.plan.length)]; if (heat(c, age) < 0.4) continue; const r = 0.008 * (1 - u) + 0.003; R.sphere(c.x + Math.sin(u * 9 + i) * 0.16, c.y + 0.3 + u * 2.3, c.z + Math.cos(u * 7 + i * 2) * 0.16, r, r, r, [1, 0.5, 0.12], 1, 1 - u); }
+    for (let i = 0; i < 7 && any && d0 < 18; i++) { const u = fr(t * (0.32 + 0.05 * i) + i * 0.31), c = f.plan[Math.floor(h1(i * 7 + Math.floor(t * (0.32 + 0.05 * i) + i * 0.31)) * f.plan.length)]; if (heat(c, age) < 0.4) continue; const r = 0.008 * (1 - u) + 0.003; R.sphere(c.x + Math.sin(u * 9 + i) * 0.16 + wx * u * u * 2.2, c.y + 0.3 + u * 2.3, c.z + Math.cos(u * 7 + i * 2) * 0.16 + wz * u * u * 2.2, r, r, r, [1, 0.5, 0.12], 1, 1 - u); }
   }
   for (const id of [...FIRES.keys()]) if (!live.has(id) && t - FIRES.get(id).t0 > 0.6) FIRES.delete(id);
-  for (let i = SCORCH.length - 1; i >= 0; i--) { const s = SCORCH[i], age = t - s.t; if (age > 40) { SCORCH.splice(i, 1); continue; } if (Math.hypot(s.x - cam.x, s.z - cam.z) > 30) continue; const g = 0.35 + 0.65 * ease(age / 2.5), r = s.r * g, a = s.s * 6.283, c = Math.cos(a) * r, q = Math.sin(a) * r; R.card(6, [s.x, s.y + 0.010 + s.s * 0.006, s.z], [c, 0, q], [-q, 0, c], [0.012, 0.010, 0.009, 0.72 * g * Math.min(1, (40 - age) / 8)], s.s); }
+  for (let i = SCORCH.length - 1; i >= 0; i--) { const s = SCORCH[i], age = t - s.t; if (age > 40) { SCORCH.splice(i, 1); continue; } if (Math.hypot(s.x - cam.x, s.z - cam.z) > 30) continue; const g = 0.35 + 0.65 * ease(age / 2.5), r = s.r * g, a = s.s * 6.283, c = Math.cos(a) * r, q = Math.sin(a) * r, dark = [0.012, 0.010, 0.009, 0.72 * g * Math.min(1, (40 - age) / 8)]; if (s.wall) { const [nx, nz] = s.wall, o = 0.012 + s.s * 0.006; R.card(6, [s.x + nx * o, s.y, s.z + nz * o], [nz * c, q * 1.25, -nx * c], [-nz * q, c * 1.25, nx * q], dark, s.s); continue; } R.card(6, [s.x, s.y + 0.010 + s.s * 0.006, s.z], [c, 0, q], [-q, 0, c], dark, s.s); }
 }
 /** Flames on somebody who is on fire. b: { id, x, y, z, h: height, w: half width } */
 export function drawAlight(R, b, t, cam) {

@@ -199,7 +199,7 @@ export const PLACES = {
     { const [x, z] = L.pt(l, 4.6 * f, 33.2); L.crescendos.push({ l, x, y: 1.3, z, gate: 'gate' + l, open: 24, panic: 42, label: o.gate }); }
     L.bulb(l, 0, 32.4, 4.6, [1, 0.25, 0.15], 10); o.lamp(L, l, 5.8 * f, 12); o.lamp(L, l, -5.8 * f, 27); L.fire(l, 1.6 * f, 19.5);
     L[o.guns](l, -f, 28.3, [2, 2]); L.oil(l, 1.3 * f, 14.5); L.oil(l, 5.9 * f, 29.5); L.oil(l, -5.9 * f, 24.6); L.ext(l, 3.2 * f, 32, 0, 1); L.item(l, 5.8 * f, 22, ['medkit']); L.item(l, 5.8 * f, 26, ['pipe', 'molotov', 'bile']); L.item(l, -5.8 * f, 18, ['pills', 'medkit']);
-    o.wreck(L, l, 3.6 * f, 41, true); closet(L, 'closet' + l, l, -f, 42, o.wall, 'wood'); o.lamp(L, l, 5.8 * f, 46); L.item(l, 5.6 * f, 49, ['pills', 'molotov']);
+    o.wreck(L, l, 3.6 * f, 41, true); closet(L, 'closet' + l, l, -f, 42, o.wall, 'metal'); o.lamp(L, l, 5.8 * f, 46); L.item(l, 5.6 * f, 49, ['pills', 'molotov']);
     L.perch(l, -4.5, 34, 4.4, [[-4.5, 31.8], [-4.5, 36.2]]); L.perch(l, 4.5, 34, 4.4, [[3.2, 31.8], [4.5, 36.2]]);
   },
   /** Tall blocks close in from alternate sides: a crooked passage about four metres wide. */
@@ -208,7 +208,7 @@ export const PLACES = {
     L.box(l, 0.9 * f, 9.5, 2.2, 1, 0, 1.2, 'wood'); L.oil(l, 5.9 * f, 11.2); L.oil(l, -5.9 * f, 24.4); L.oil(l, 5.9 * f, 34); L.box(l, -0.8 * f, 30, 2, 1, 0, 1.2, 'wood');
     L.fire(l, -5.2 * f, 27); o.lamp(L, l, 5.8 * f, 12); o.lamp(L, l, 5.8 * f, 36); L.bulb(l, 0, 22, 3.6, [1, 0.35, 0.2], 7, 1);
     L.item(l, 5.7 * f, 16, ['pills', 'pipe', 'molotov']); L.item(l, -5.7 * f, 31, ['medkit', 'pills', 'bile']); L.item(l, -3 * f, 47, ['ammo']);
-    closet(L, 'closet' + l, l, f, 44, o.wall, 'wood');
+    closet(L, 'closet' + l, l, f, 44, o.wall, 'metal');
     L.perch(l, -4.3 * f, 8, h, [[-4.3 * f, 5.6]]); L.perch(l, 4.3 * f, 30, h, [[4.3 * f, 32.6]]); L.perch(l, -4.3 * f, 35.6, h, [[-4.3 * f, 33]]); L.perch(l, 2.8 * f, 25, h, [[1.2 * f, 25]]);
   },
   /** A canopy on posts, then a small building to push through. */

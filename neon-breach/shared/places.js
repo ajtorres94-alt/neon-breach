@@ -95,7 +95,7 @@ export const MORE = {
     o.lamp(L, l, U(-5.9), 7); o.lamp(L, l, U(5.9), 27); o.lamp(L, l, U(5.8), 43); o.lamp(L, l, U(-5.9), 41.4); L.fire(l, U(1.4), 40.4); L.bulb(l, 0, 17, 2.2, [1, 0.35, 0.2], 7, 1); L.bulb(l, U(-3.6), 27, 6, o.cold, 10, 1);
     put(L, 'camp', l, U(3), 19.6, 0, -1, H); put(L, 'backpack', l, U(1.8), 14, 0, 1, H); put(L, 'radio', l, U(-5.8), 32, f, 0, H); put(L, 'bodybag', l, U(-3), 25.4, 0.2, 1, H); put(L, 'suitcases', l, U(4.4), 35, -f, 0); put(L, 'spilled', l, U(2), 29, 0, -1); put(L, 'evac', l, U(-0.6), 5.6, 0, -1); put(L, 'news', l, U(6), 47, -f, 0);
     L.item(l, U(-5.6), 16.4, ['medkit', 'pills']); L.item(l, U(5.6), 14.6, ['pipe', 'molotov', 'bile'], false, H); L.item(l, U(-5.6), 34, ['medkit', 'pills'], false, H); L.item(l, U(5.6), 27.4, ['pills', 'bile']); L.item(l, U(5.7), 34, ['molotov', 'pipe']); L.item(l, U(-5.6), 48, ['ammo']); L.item(l, U(-3), 17.6, ['pills', 'pipe']);
-    L.oil(l, U(-5.9), 14); L.oil(l, U(0.2), 27.6); L.oil(l, U(5.9), 39.4); L.oil(l, U(1.6), 33.6); L.closetAt('closet' + l, l, f, 46.4, o.wall, 'wood');
+    L.oil(l, U(-5.9), 14); L.oil(l, U(0.2), 27.6); L.oil(l, U(5.9), 39.4); L.oil(l, U(1.6), 33.6); L.closetAt('closet' + l, l, f, 46.4, o.wall, 'metal');
     L.tale(l, U(-4), 18, -f, 0); L.tale(l, U(4), 16, f, 0, 'paint', H); L.tale(l, U(-4), 30.6, -f, 0, 'note', H); L.tale(l, U(4), 41, f, 0, 'flyer');
     L.perch(l, U(3.6), 23.8, 5.2, [[U(3.6), 26.4]]); L.perch(l, U(-3.6), 21, H, [[U(-3.6), 18.8]]);
   },
@@ -168,7 +168,7 @@ export const MORE = {
     L.item(l, U(4), 25.4, ['medkit', 'pills']); L.item(l, U(-5.8), 34, ['pipe', 'molotov', 'bile']); L.item(l, U(5.8), 34.6, ['medkit']); L.item(l, U(-1.6), 26, ['ammo']); L.item(l, U(5.7), 43.4, ['pills', 'pipe']); L[o.guns](l, -f, 46.4, [1, 2]);
     L.oil(l, U(-0.4), 17.6); L.oil(l, U(5.9), 37); L.oil(l, U(-5.9), 36.6); L.oil(l, U(-2), 9.4); L.ext(l, U(3), 38, 0, 1); o.lamp(L, l, U(5.8), 11); o.lamp(L, l, U(-5.8), 50); o.wreck(L, l, U(3.6), 50, true);
     L.tale(l, U(4.8), 7, f, 0); L.tale(l, U(-3), 21.6, -f, 0); L.tale(l, U(-3.6), 38, 0, 1, 'paint'); L.tale(l, U(5), 33, f, 0, 'flyer'); L.tale(l, U(3.4), 42, 0, -1);
-    L.closetAt('closet' + l, l, f, 44.4, o.wall, 'wood'); L.perch(l, -4.5, 40, 4.4, [[-4.5, 37.8], [-4.5, 42.2]]); L.perch(l, 4.5, 40, 4.4, [[4.5, 37.8]]);
+    L.closetAt('closet' + l, l, f, 44.4, o.wall, 'metal'); L.perch(l, -4.5, 40, 4.4, [[-4.5, 37.8], [-4.5, 42.2]]); L.perch(l, 4.5, 40, 4.4, [[4.5, 37.8]]);
   },
   /** A clinic that ran out of beds: reception, the ward, the side rooms. */
   ward(L, l, f, o) {
@@ -191,7 +191,7 @@ export const MORE = {
     L.box(l, U(-3.4), 26, 3.6, 0.8, 0, 1.1, 'sand'); L.box(l, U(-1.2), 27.6, 0.8, 2.6, 0, 1.1, 'sand'); L.police(l, f, 38.4, [1, 1]); L.box(l, U(-4.6), 44, 3.4, 0.8, 0, 1.1, 'concrete'); L.box(l, U(3.8), 47.6, 3.4, 0.8, 0, 1.1, 'concrete');
     put(L, 'memorial', l, U(-5.8), 21.6, f, 0); put(L, 'news', l, U(6), 13, -f, 0); put(L, 'news', l, U(-6), 40, f, 0); put(L, 'spilled', l, U(3), 11.6, 0, -1); put(L, 'suitcases', l, U(5.4), 18.4, -f, 0); put(L, 'bodybag', l, U(-4.4), 28.6, 1, 0.1); put(L, 'bodybag', l, U(-3.4), 30, 1, -0.1); put(L, 'evac', l, U(1), 42.4, 0, -1); put(L, 'stroller', l, U(0.4), 21, 0.3, 1); put(L, 'camp', l, U(-5), 36.4, f, 0);
     L.fire(l, U(-5.4), 24.4); L.fire(l, U(1.2), 34); o.lamp(L, l, U(5.8), 9); o.lamp(L, l, U(-5.8), 30); o.lamp(L, l, U(5.8), 44); L.oil(l, U(5.9), 21); L.oil(l, U(-5.9), 42.4); L.oil(l, U(0.6), 24.6); L.oil(l, U(5.9), 33);
-    L.item(l, U(-5.8), 13, ['pills', 'medkit']); L.item(l, U(-2.6), 24.6, ['ammo']); L.item(l, U(5.8), 29, ['pipe', 'molotov', 'bile']); L.item(l, U(-5.8), 51.4, ['medkit', 'pills']); L.item(l, U(5.8), 51, ['molotov', 'pipe']); L.closetAt('closet' + l, l, -f, 46, o.wall, 'wood');
+    L.item(l, U(-5.8), 13, ['pills', 'medkit']); L.item(l, U(-2.6), 24.6, ['ammo']); L.item(l, U(5.8), 29, ['pipe', 'molotov', 'bile']); L.item(l, U(-5.8), 51.4, ['medkit', 'pills']); L.item(l, U(5.8), 51, ['molotov', 'pipe']); L.closetAt('closet' + l, l, -f, 46, o.wall, 'metal');
     L.tale(l, U(4.6), 14.4, f, 0); L.tale(l, U(-4.4), 23, -f, 0, 'flyer'); L.tale(l, U(-4.6), 37.6, -f, 0); L.tale(l, U(4.6), 30.6, f, 0, 'paint'); L.perch(l, U(-2), 16.6, 3, [[U(-2), 19.2], [U(-2), 14]]);
   },
 };

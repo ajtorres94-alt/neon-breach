@@ -908,7 +908,8 @@ void main(){ vec4 c = texture2D(uM, v), m = vec4(0.0); for (int i = 0; i < 12; i
 
   /** Queue one flame card standing at x,y,z; the whole batch is drawn at the end of the blended pass. */
   const flameQ = []; let flameP = null, flameB = null;
-  function flame(x, y, z, w, h, seed = 0, k = 1) { if (flameQ.length < 340) flameQ.push([x, y, z, w, h, seed, k]); }
+  /** lx, lz: how far the tip leans, in metres (the wind, or a wall it licks up) */
+  function flame(x, y, z, w, h, seed = 0, k = 1, lx = 0, lz = 0) { if (flameQ.length < 340) flameQ.push([x, y, z, w, h, seed, k, lx, lz]); }
   // Cards: each entry is kind, centre, half-right, half-up, colour + alpha, seed. Holes go first (they lie on walls), then everything else from far to near.
   const cardQ = []; let cardP = null, cardB = null;
   function card(kind, p, r, u, c, seed = 0) { if (cardQ.length < 1200) cardQ.push([kind, p, r, u, c, seed, 0]); }
@@ -937,8 +938,8 @@ void main(){ vec4 c = texture2D(uM, v), m = vec4(0.0); for (int i = 0; i < 12; i
     flameP ||= program(gl, FLAME_VS, tn(FLAME_FS), ['aPos', 'aUV']); flameB ||= gl.createBuffer();
     const cam = state.cam, d = new Float32Array(flameQ.length * 42); let o = 0;
     flameQ.sort((a, b) => Math.hypot(b[0] - cam[0], b[2] - cam[2]) - Math.hypot(a[0] - cam[0], a[2] - cam[2]));
-    for (const [x, y, z, w, h, s, k0] of flameQ) { let k = k0; for (const q of state.veils || []) { const dx = x - cam[0], dz = z - cam[2], u = Math.max(0, Math.min(1, ((q.x - cam[0]) * dx + (q.z - cam[2]) * dz) / (dx * dx + dz * dz || 1))), m = Math.hypot(cam[0] + dx * u - q.x, cam[2] + dz * u - q.z) / q.r, v = (cam[1] + (y + h / 2 - cam[1]) * u - q.y) / 3.6; if (v < 1.05) k *= 1 - q.k * Math.max(0, Math.min(1, (1 - m) * 2.6)); } if (k < 0.02) continue;      // thick smoke hides the flames behind it
-      const l = Math.hypot(x - cam[0], z - cam[2]) || 1, rx = (z - cam[2]) / l * w / 2, rz = -(x - cam[0]) / l * w / 2; for (const [u, v] of [[-1, 0], [1, 0], [1, 1], [-1, 0], [1, 1], [-1, 1]]) { d.set([x + rx * u, y + h * v, z + rz * u, u, v, s, k], o); o += 7; } }
+    for (const [x, y, z, w, h, s, k0, lx = 0, lz = 0] of flameQ) { let k = k0; for (const q of state.veils || []) { const dx = x - cam[0], dz = z - cam[2], u = Math.max(0, Math.min(1, ((q.x - cam[0]) * dx + (q.z - cam[2]) * dz) / (dx * dx + dz * dz || 1))), m = Math.hypot(cam[0] + dx * u - q.x, cam[2] + dz * u - q.z) / q.r, v = (cam[1] + (y + h / 2 - cam[1]) * u - q.y) / 3.6; if (v < 1.05) k *= 1 - q.k * Math.max(0, Math.min(1, (1 - m) * 2.6)); } if (k < 0.02) continue;      // thick smoke hides the flames behind it
+      const l = Math.hypot(x - cam[0], z - cam[2]) || 1, rx = (z - cam[2]) / l * w / 2, rz = -(x - cam[0]) / l * w / 2; for (const [u, v] of [[-1, 0], [1, 0], [1, 1], [-1, 0], [1, 1], [-1, 1]]) { d.set([x + rx * u + lx * v, y + h * v, z + rz * u + lz * v, u, v, s, k], o); o += 7; } }
     flameQ.length = 0;
     gl.useProgram(flameP.p); gl.uniformMatrix4fv(flameP.u.uVP, false, state.vp); gl.uniform1f(flameP.u.uT, performance.now() / 1000 % 600); gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
     gl.bindBuffer(gl.ARRAY_BUFFER, flameB); gl.bufferData(gl.ARRAY_BUFFER, d, gl.DYNAMIC_DRAW);
