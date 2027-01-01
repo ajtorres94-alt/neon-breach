@@ -172,18 +172,18 @@ export function drawObItem(R, kind, x, y, z, spin, t) {
 
 /** Dynamic map pieces while they are closed. */
 export function drawDyn(R, d, t) {
-  const b = d.box, w = b.x1 - b.x0, dd = b.z1 - b.z0, h = b.y1 - b.y0, cx = (b.x0 + b.x1) / 2, cz = (b.z0 + b.z1) / 2, alongX = w > dd;
+  const b = d.box, w = b.x1 - b.x0, dd = b.z1 - b.z0, h = b.y1 - b.y0, cx = (b.x0 + b.x1) / 2, cz = (b.z0 + b.z1) / 2, alongX = w > dd, thin = Math.min(w, dd), size = (l, h2, th) => alongX ? [l, h2, th] : [th, h2, l];      // size: length, height, thickness, whichever way the piece faces
   if (d.kind === 'barricade') {
     const n = Math.max(3, Math.round(h / 0.38));
     for (let i = 0; i < n; i++) {
       const y = b.y0 + (i + 0.5) * h / n, tilt = (hash(i * 7 + w * 13) - 0.5) * 0.25;
-      R.rbox(cx, y, cz, alongX ? w * 1.04 : dd * 0.7, h / n * 0.78, alongX ? dd * 0.7 : dd * 1.04, 0, 0, [0.42 - i % 2 * 0.06, 0.3 - i % 2 * 0.04, 0.18], 0.02, 0, 1, 0, tilt);
+      R.rbox(cx, y, cz, alongX ? w * 1.04 : thin * 0.7, h / n * 0.78, alongX ? thin * 0.7 : dd * 1.04, 0, 0, [0.42 - i % 2 * 0.06, 0.3 - i % 2 * 0.04, 0.18], 0.02, 0, 1, 0, tilt);
     }
-    for (const s of [-0.4, 0.4]) R.rbox(cx + (alongX ? s * w : 0), b.y0 + h / 2, cz + (alongX ? 0 : s * dd), alongX ? 0.16 : dd * 0.9, h, alongX ? dd * 0.9 : 0.16, 0, 0, [0.3, 0.2, 0.12], 0.02);
+    for (const s of [-0.4, 0.4]) R.rbox(cx + (alongX ? s * w : 0), b.y0 + h / 2, cz + (alongX ? 0 : s * dd), alongX ? 0.16 : thin * 0.9, h, alongX ? thin * 0.9 : 0.16, 0, 0, [0.3, 0.2, 0.12], 0.02);
     R.rbox(cx, b.y0 + 0.35, cz, alongX ? w * 0.5 : 1.2, 0.7, alongX ? 1.2 : dd * 0.5, 0.3, 0, [0.2, 0.2, 0.22], 0.15);                       // rubble / a wrecked car door at the foot
   } else if (d.kind === 'gate') {
     const n = Math.round(h / 0.16);
-    for (let i = 0; i < n; i++) R.rbox(cx, b.y0 + (i + 0.5) * h / n, cz, alongX ? w : dd * 0.6, h / n * 0.86, alongX ? dd * 0.6 : dd, 0, 0, i % 2 ? [0.4, 0.42, 0.45] : [0.32, 0.34, 0.37], 0.01, 0, 1, 0.5);
+    for (let i = 0; i < n; i++) R.rbox(cx, b.y0 + (i + 0.5) * h / n, cz, alongX ? w : thin * 0.6, h / n * 0.86, alongX ? thin * 0.6 : dd, 0, 0, i % 2 ? [0.4, 0.42, 0.45] : [0.32, 0.34, 0.37], 0.01, 0, 1, 0.5);
     for (let i = 0; i < 6; i++) { const f = i / 5 - 0.5; R.rbox(cx + (alongX ? f * w * 0.9 : 0), b.y0 + 0.25, cz + (alongX ? 0 : f * dd * 0.9), 0.3, 0.08, 0.3, 0, 0, i % 2 ? [0.95, 0.75, 0.1] : [0.08, 0.08, 0.08], 0.01); }
   } else if (d.kind === 'safedoor') {
     // two steel leaves; `open` 0..1 swings them into the safe room (`into` = +1 / -1 along the thin axis), `locked` lights the lock red and drops the bar
@@ -199,9 +199,17 @@ export function drawDyn(R, d, t) {
     }
     if (d.locked && k < 0.05) R.rbox(cx + (alongX ? 0 : into * 0.13), b.y0 + h * 0.5, cz + (alongX ? into * 0.13 : 0), alongX ? w * 0.72 : 0.06, 0.1, alongX ? 0.06 : dd * 0.72, 0, 0, [0.62, 0.5, 0.12], 0.02, 0, 1, 0.6);
   } else if (d.kind === 'closet') {
-    R.rbox(cx, b.y0 + h / 2, cz, alongX ? w : dd, h, alongX ? dd : dd, 0, 0, [0.38, 0.27, 0.17], 0.02, 0, 1, 0.1);
-    const kx = cx + (alongX ? w * 0.35 : 0), kz = cz + (alongX ? 0 : dd * 0.35);
-    R.sphere(kx, b.y0 + 1.05, kz, 0.04, 0.04, 0.04, [0.75, 0.65, 0.35], 0, 1, 0.8);
+    // a rescue closet: two worn green steel leaves in a frame, boarded across, with a white cross
+    const L = alongX ? w : dd, green = [0.13, 0.19, 0.15], steel = [0.20, 0.21, 0.22], at = (u, y, v) => alongX ? [cx + u, b.y0 + y, cz + v] : [cx + v, b.y0 + y, cz + u];
+    const bx = (u, y, v, l, h2, th, col, rad = 0.01, sp = 0.2, tilt = 0) => { const q = at(u, y, v), z = size(l, h2, th); R.rbox(q[0], q[1], q[2], z[0], z[1], z[2], 0, 0, col, rad, 0, 1, sp, tilt); };
+    R.texture('metal', 1);
+    for (const e of [-1, 1]) { bx(e * (L / 2 - 0.05), h / 2, 0, 0.1, h, 0.2, steel); bx(e * (L / 4 - 0.03), h / 2 - 0.04, 0, L / 2 - 0.08, h - 0.1, 0.07, green); for (const v of [-1, 1]) { bx(e * (L / 4 - 0.03), h * 0.71, v * 0.045, L / 2 - 0.42, h * 0.34, 0.03, green.map(q => q * 0.72)); bx(e * (L / 4 - 0.03), 0.17, v * 0.045, L / 2 - 0.14, 0.26, 0.03, steel); } }
+    bx(0, h - 0.05, 0, L, 0.1, 0.2, steel); bx(0, h * 0.5, 0, 0.03, h - 0.12, 0.09, steel); R.texture('plain');
+    for (const v of [-1, 1]) {
+      bx(0, h * 0.44, v * 0.1, L * 0.62, 0.11, 0.05, [0.19, 0.14, 0.09], 0.01, 0.1);                                       // barred from both sides
+      for (const e of [-1, 1]) bx(e * 0.13, h * 0.36, v * 0.08, 0.03, 0.24, 0.04, [0.5, 0.5, 0.48], 0.012, 0.9);
+      bx(-L / 4, h * 0.71, v * 0.066, 0.42, 0.12, 0.012, [0.62, 0.62, 0.57], 0.004); bx(-L / 4, h * 0.71, v * 0.066, 0.12, 0.42, 0.012, [0.62, 0.62, 0.57], 0.004);
+    }
   }
 }
 
