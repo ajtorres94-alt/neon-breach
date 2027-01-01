@@ -15,6 +15,7 @@ import { P, stepBody, newBody, raycast, dirFromAngles } from '/shared/physics.js
 import { WEAPONS, WEAPON_ORDER, CATEGORIES, GADGETS, MODES, PICKUP_COLORS, STREAK_INFO, STREAK_TIERS, MELEE, MELEE_IDS, slotOf } from '/shared/weapons.js';
 import { MELEE_GUNS, viewPose, swingU, cock } from './melee.js';
 import { reloadPose, drawProps } from './reload.js';
+import { LIVE, DEFAULT, cleanTune } from '/shared/tuning.js';
 import { drawProp } from './mapmesh.js';
 import { drawCameras, drawCameraCones, miniCamera } from './cameras.js';
 import { drawDog, drawSentry, drawRats, drawBarrier, hpBar } from './units.js';
@@ -173,6 +174,12 @@ function resetSession() {
   $('h-feed').innerHTML = ''; audio.setRain(false); releaseLock();
 }
 
+/** The room's numbers (shared/tuning.js) become this browser's. Barrels are part of the baked map, so a change to them bakes it again, once the slider rests. */
+let rebake = 0;
+function applyTune(v) {
+  const was = LIVE.drumLight + '|' + LIVE.drumColour; Object.assign(LIVE, DEFAULT, cleanTune(v)); document.documentElement.style.setProperty('--hud-k', LIVE.hud);
+  if (was !== LIVE.drumLight + '|' + LIVE.drumColour && game.map) { clearTimeout(rebake); rebake = setTimeout(() => { if (game.map) R.setMap(game.map, true); }, 350); } game.emit('tune');
+}
 function onMessage(m) {
   if (OB.onMessage(m)) return;
   switch (m.t) {
@@ -183,7 +190,8 @@ function onMessage(m) {
     case 'err':
       if (joinWaiter) { joinWaiter.reject(new Error(m.msg)); joinWaiter = null; } else game.emit('err', m.msg);
       break;
-    case 'room': onRoom(m); break;
+    case 'room': applyTune(m.tune); onRoom(m); break;
+    case 'tune': applyTune(m.v); break;
     case 'match': onMatch(m); break;
     case 'spawn': onSpawn(m); break;
     case 'tp': S.body.x = m.x; S.body.y = m.y; S.body.z = m.z; S.body.vx = S.body.vy = S.body.vz = 0; break;
@@ -816,7 +824,7 @@ function computeCamera(dt, t) {
   const e = eyePos();
   let bobY = 0, bobX = 0;
   if (!settings.access.reduceShake && b.grounded) { const sp = Math.min(1, Math.hypot(b.vx, b.vz) / 8); bobY = Math.sin(S.bob * 2) * 0.025 * sp; bobX = Math.cos(S.bob) * 0.012 * sp; }
-  const sh = settings.access.reduceShake ? 0 : S.shake;
+  const sh = settings.access.reduceShake ? 0 : S.shake * LIVE.shake;
   const jx = (Math.random() - 0.5) * 0.02 * sh, jy = (Math.random() - 0.5) * 0.02 * sh;
   return { x: e[0] + Math.cos(S.yaw) * bobX, y: e[1] + bobY - S.landDip, z: e[2] - Math.sin(S.yaw) * bobX, yaw: S.yaw + jx, pitch: S.pitch + jy, roll: -S.leanVis * 0.13, fov };
 }
@@ -1155,7 +1163,7 @@ function render(t, dt) {
   S.cam = cam;
   if (window.__cam) Object.assign(cam, window.__cam);                                                                                     // test hook: free camera
   if (window.__tp) { cam.x += Math.sin(cam.yaw) * window.__tp; cam.z += Math.cos(cam.yaw) * window.__tp; cam.y += 0.7; }     // test hook: pull the camera back
-  R.begin(cam, { brightness: settings.gfx.brightness, weather: S.weather, fogScale: settings.gfx.fogScale, time: t, shadowQuality: settings.gfx.quality === 'low' ? 0 : 1, mist: settings.gfx.mist && settings.gfx.quality !== 'low' && OB.active() ? (game.map.theme.mist ?? 0.75) : 0, fx: postFx(), keyLights: game.view === 'match' && S.lights ? S.lights.list : null });
+  R.begin(cam, { brightness: settings.gfx.brightness * LIVE.light, weather: S.weather, fogScale: settings.gfx.fogScale * LIVE.fog, time: t, shadowQuality: settings.gfx.quality === 'low' ? 0 : 1, mist: settings.gfx.mist && settings.gfx.quality !== 'low' && OB.active() ? (game.map.theme.mist ?? 0.75) : 0, fx: postFx(), keyLights: game.view === 'match' && S.lights ? S.lights.list : null });
   if (game.view === 'match' && S.lights) {
     const ex = [];
     if (t < S.flash) { const f = dirFromAngles(S.yaw, S.pitch); ex.push({ x: cam.x + f[0] * 0.9, y: cam.y + f[1] * 0.9 - 0.1, z: cam.z + f[2] * 0.9, r: 8, c: OB.active() ? [0.62, 0.43, 0.2] : [1.5, 1.1, 0.6] }); }

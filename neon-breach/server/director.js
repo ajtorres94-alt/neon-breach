@@ -237,7 +237,7 @@ export class Director {
   /** A horde: at least 100 alive at once, up to 200 (by difficulty and by how long the team has been left alone). It pours in from several places over a few seconds, and part of it
    *  arrives later to replace the fallen. During a crescendo or the finale (hold = seconds) the numbers are kept up until the time runs out. */
   startHorde(run, pref, hold = 0, panic = false, mob = 1, way = null) {
-    const [lo, hi] = DIRECTOR.horde[this.ob.versus ? 'normal' : this.ob.room.settings.difficulty] || DIRECTOR.horde.normal, target = Math.min(DIRECTOR.maxCommons, Math.round((lo + (hi - lo) * run) * mob * this.scale(way)));
+    const [lo, hi] = DIRECTOR.horde[this.ob.versus ? 'normal' : this.ob.room.settings.difficulty] || DIRECTOR.horde.normal, target = Math.min(DIRECTOR.maxCommons, Math.round((lo + (hi - lo) * run) * mob * this.scale(way) * this.ob.tn('hordeSize')));
     const h = { way, target, pref, pool: Math.round(target * (1 + DIRECTOR.hordeRefill) * (panic ? 1.1 : 1)), until: this.ob.now + Math.max(20, hold), next: 0, first: true, panic, n: 0 }; this.hordes = [...this.hordes.filter(q => q.way !== way), h];
     this.ob.cullCommons(Math.max(0, this.ob.countCommons() + target - DIRECTOR.maxCommons)); this.tickHorde(this.ob.now); return h;
   }

@@ -309,3 +309,5 @@ body.outbreak #h-banner { color: #f0e0c0; text-shadow: 0 2px 10px #000; }
 .board td.who small { color: var(--dim); font-size: 10px; letter-spacing: 0.06em; margin-left: 6px; } .board td.bad { color: #ff7a6a; font-weight: 800; } .board .bi { margin-left: 8px; } .board .bi svg { width: 13px; height: 13px; vertical-align: -2px; margin-right: 3px; } .teamhead span em { font-style: normal; font-size: 10px; letter-spacing: 0.12em; opacity: 0.75; margin-left: 6px; }
 #scoreboard .teams.one { grid-template-columns: 1fr; } .board td.at { color: #ffcf8a; font-size: 11px; letter-spacing: 0.04em; } .board td.who { white-space: nowrap; }
 body.board-open #ob-hud, body.board-open #minimap, body.board-open #h-toast, body.board-open #h-banner { visibility: hidden; } #scoreboard { z-index: 6; background: rgba(8, 11, 16, 0.92); }
+/* the tuning panel's HUD size (shared/tuning.js) */
+body.outbreak #h-vitals, #ob-team { zoom: var(--hud-k, 1); }

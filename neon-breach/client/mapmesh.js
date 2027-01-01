@@ -2,6 +2,7 @@
 // baked vertex AO, rounded boxes for soft materials, and the visual-only decor (trees, cars, barrels, pipes...).
 // Pure JS (no GL), so it can be timed and tested in node. Output: { matName: number[] } in geom.js vertex format.
 
+import { LIVE as TUNED } from '../shared/tuning.js';
 import { TEX_SCALE } from './textures.js';
 import * as G from './geom.js';
 import { scatterClutter } from './clutter.js';
@@ -76,16 +77,16 @@ export function setProps(buf, index) {
   unit().tcache.forEach((v, k, m) => { if (k.startsWith('prop')) m.delete(k); });
 }
 /** Steel drums have stood outside for years: the paint has gone dark and chalky, with only a little sheen left. [how much light it keeps, how much colour, sheen when drawn live] */
-const DRUM = { barrel: [0.46, 0.55], oil: [0.44, 0.62, 0.85] };
+const DRUM = { get barrel() { return [TUNED.drumLight * 1.05, TUNED.drumColour * 0.9]; }, get oil() { return [TUNED.drumLight, TUNED.drumColour, TUNED.drumShine]; } }, tag = (name) => DRUM[name] ? '~' + TUNED.drumLight + ',' + TUNED.drumColour : '';      // shared/tuning.js
 const worn = (name, c) => { const D = DRUM[name]; if (!D) return c; const l = c[0] * 0.3 + c[1] * 0.59 + c[2] * 0.11; return c.map(v => (l + (v - l) * D[1]) * D[0]); };
 const SHINY = new Set(['barrel', 'lamp', 'trashbag', 'toolbox', 'bucket']);
-const propMesh = (name, c, tint) => cached('prop' + name + c + (c ? '' : tint.map(v => v.toFixed(2))), () => { const v = PROPS[name][c], n = v.length / 10, out = new Float32Array(n * G.STRIDE); for (let i = 0; i < n; i++) { const a = i * 10, k = i * G.STRIDE; for (let j = 0; j < 6; j++) out[k + j] = v[a + j]; for (let j = 0; j < 3; j++) out[k + 6 + j] = c ? v[a + 6 + j] : v[a + 6 + j] * (1 - v[a + 9] + v[a + 9] * tint[j]); if (DRUM[name] && c !== 3) worn(name, [out[k + 6], out[k + 7], out[k + 8]]).forEach((q, j) => { out[k + 6 + j] = q; }); } return out; });
+const propMesh = (name, c, tint) => cached('prop' + name + tag(name) + c + (c ? '' : tint.map(v => v.toFixed(2))), () => { const v = PROPS[name][c], n = v.length / 10, out = new Float32Array(n * G.STRIDE); for (let i = 0; i < n; i++) { const a = i * 10, k = i * G.STRIDE; for (let j = 0; j < 6; j++) out[k + j] = v[a + j]; for (let j = 0; j < 3; j++) out[k + 6 + j] = c ? v[a + 6 + j] : v[a + 6 + j] * (1 - v[a + 9] + v[a + 9] * tint[j]); if (DRUM[name] && c !== 3) worn(name, [out[k + 6], out[k + 7], out[k + 8]]).forEach((q, j) => { out[k + 6 + j] = q; }); } return out; });
 
 /** Draw one of the props as a moving object. mats: [renderer texture, shine] per class. */
 const LIVE = [['plain', 0.6], ['plain', 0.25], ['plain', 0.8], ['plain', 0]];
 export function drawProp(R, name, pos, yaw, pitch = 0, shine = 0) {
   if (!PROPS || !PROPS[name]) return false; const M = Float32Array.from(R.rotate(yaw, pitch, 0));
-  LIVE.forEach(([tex, spec], c) => { if (!PROPS[name][c].length) return; const m = R.loftMesh('live:' + name + c, () => propMesh(name, c, [1, 1, 1])); if (m && m.count) { R.texture(tex, 1); R.drawBaked(m, pos[0], pos[1], pos[2], M, shine ? 0.08 : c !== 3 && DRUM[name] ? DRUM[name][2] : spec, c === 3 ? 1 : 0); } });
+  LIVE.forEach(([tex, spec], c) => { if (!PROPS[name][c].length) return; const m = R.loftMesh('live:' + name + tag(name) + c, () => propMesh(name, c, [1, 1, 1])); if (m && m.count) { R.texture(tex, 1); R.drawBaked(m, pos[0], pos[1], pos[2], M, shine ? 0.08 : c !== 3 && DRUM[name] ? DRUM[name][2] : spec, c === 3 ? 1 : 0); } });
   R.texture('plain'); return true;
 }
 

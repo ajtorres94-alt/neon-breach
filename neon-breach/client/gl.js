@@ -561,8 +561,8 @@ export function createRenderer(canvas, opts = {}) {
     return m;
   }
 
-  function setMap(map) {
-    if (state.mapRef === map && state.groups.length) return;                    // same arena as last match: the baked mesh and shadow map are still valid
+  function setMap(map, again = false) {
+    if (state.mapRef === map && state.groups.length && !again) return;                    // same arena as last match: the baked mesh and shadow map are still valid
     state.mapRef = map;
     for (const g of state.groups) gl.deleteBuffer(g.buf);
     state.groups = [];

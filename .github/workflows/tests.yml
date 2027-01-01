@@ -1,0 +1,31 @@
+# The full set of tests, on six machines at once, after every push. Nothing is deployed from here: Railway does that from main.
+name: Tests
+on:
+  push:
+    branches: [main, outbreak]
+  workflow_dispatch:
+concurrency:
+  group: tests-${{ github.ref }}
+  cancel-in-progress: true
+permissions:
+  contents: read
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [1, 2, 3, 4, 5, 6]
+    defaults:
+      run:
+        working-directory: neon-breach
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: neon-breach/package-lock.json
+      - run: npm ci
+      - run: node tools/tests.js --shard ${{ matrix.part }}/6

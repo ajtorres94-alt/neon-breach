@@ -1,5 +1,6 @@
 // Outbreak rules for a room: survivors (downs, revives, items, safe rooms), the infected (horde + specials + bosses,
 // AI or player-controlled), the Director, chapter flow for Campaign and the two halves of Versus.
+import { DEFAULT, family } from '../shared/tuning.js';
 import { P, raycast, rayAABB, hitBox, floorAt, norm3, dirFromAngles } from '../shared/physics.js';
 import { nearestNode, findPath } from '../shared/nav.js';
 import { getMap, drawMap, drawSplit, inEnd, roomOf } from '../shared/maps.js';
@@ -21,6 +22,8 @@ const inZone = (z, x, zz) => z && x > z.x0 && x < z.x1 && zz > z.z0 && zz < z.z1
 
 export class Outbreak {
   /** carry: per-player state kept between chapters (hp, weapons, items). layout: fixed choices to replay (Versus second half). */
+  /** One of the numbers in shared/tuning.js, as this room has it. */
+  tn(id) { const t = this.room.tune; return t && t[id] != null ? t[id] : DEFAULT[id]; }
   constructor(room, carry = new Map(), layout = null) {
     this.room = room;
     const base = getMap((layout && layout.key) || (room.settings.mode === 'campaign' ? drawSplit(room.settings.map, [...room.players.values()].filter(p => p.team === 0).length) : drawMap(room.settings.map, room.arrive)));
@@ -257,7 +260,7 @@ export class Outbreak {
     if (v.team === 0) {
       if (!v.alive || v.dead || v.closet) return;
       if (attSurv && att !== v) { amt *= this.diff.ff; if (amt <= 0) return; }
-      if (attInf && !this.versus) amt *= this.diff.dmg;
+      if (attInf) amt *= this.tn('zombieDamage'); if (attInf && !this.versus) amt *= this.diff.dmg;
       const wasDown = v.down;
       if (v.down) {
         v.downHp -= amt;
@@ -349,9 +352,9 @@ export class Outbreak {
     let best = null, bt = maxT;
     for (const e of this.ents) {
       if (e.dead || e.delay > this.now || (skip && skip.has(e))) continue;
-      const I = INF[e.k].hit || INF[e.k], down = e.k === 'brute' && !['attack', 'throw', 'stun', 'climb'].includes(e.st), h = down ? INF.brute.low : e.st === 'sit' ? I.h * 0.6 : (e.st === 'stalk' ? I.h * 0.7 : I.h), r = I.r + (down ? 0.16 : 0.06);
+      const z = this.tn(family(e.k) + 'Size'), I = INF[e.k].hit || INF[e.k], down = e.k === 'brute' && !['attack', 'throw', 'stun', 'climb'].includes(e.st), h = down ? INF.brute.low * z : e.st === 'sit' ? I.h * 0.6 * z : (e.st === 'stalk' ? I.h * 0.7 : I.h) * z, r = (I.r + (down ? 0.16 : 0.06)) * z;
       const tt = rayAABB(o[0], o[1], o[2], d[0], d[1], d[2], e.x - r, e.y, e.z - r, e.x + r, e.y + h, e.z + r);
-      if (tt >= 0 && tt < bt) { bt = tt; const front = (o[0] + d[0] * tt - e.x) * -Math.sin(e.yaw) + (o[2] + d[2] * tt - e.z) * -Math.cos(e.yaw); best = { t: tt, e, head: (o[1] + d[1] * tt) > e.y + h - (down ? 0.85 : e.k === 'brute' ? 0.6 : 0.3) && (!down || front > 0.5 && o[1] + d[1] * tt < e.y + 1.95 && Math.abs((o[0] + d[0] * tt - e.x) * Math.cos(e.yaw) - (o[2] + d[2] * tt - e.z) * Math.sin(e.yaw)) < 0.34) }; }                // on its knuckles the head hangs in front, and its back is only a back
+      if (tt >= 0 && tt < bt) { bt = tt; const front = (o[0] + d[0] * tt - e.x) * -Math.sin(e.yaw) + (o[2] + d[2] * tt - e.z) * -Math.cos(e.yaw); best = { t: tt, e, head: (o[1] + d[1] * tt) > e.y + h - (down ? 0.85 : e.k === 'brute' ? 0.6 : 0.3) * z && (!down || front > 0.5 * z && o[1] + d[1] * tt < e.y + 1.95 * z && Math.abs((o[0] + d[0] * tt - e.x) * Math.cos(e.yaw) - (o[2] + d[2] * tt - e.z) * Math.sin(e.yaw)) < 0.34 * z) }; }                // on its knuckles the head hangs in front, and its back is only a back
     }
     return best;
   }
@@ -371,7 +374,7 @@ export class Outbreak {
   /** One bullet or pellet of a survivor's gun: it goes on through w.pen commons (losing a quarter of its damage each time) and stops in anything bigger, or in a wall. */
   shotThrough(p, w, wid, o, d, maxT, ends) {
     const sh = this.hitShield(o, d, maxT), past = maxT; if (sh) maxT = sh.t;
-    const at = (t) => [r2(o[0] + d[0] * t), r2(o[1] + d[1] * t), r2(o[2] + d[2] * t)], skip = new Set(); let k = 1;
+    const at = (t) => [r2(o[0] + d[0] * t), r2(o[1] + d[1] * t), r2(o[2] + d[2] * t)], skip = new Set(); let k = this.tn('gunDamage');
     for (let i = 0; i <= w.pen; i++) {
       const eh = this.hitEnts(o, d, maxT, skip); let T = eh ? eh.t : maxT, v = null, head = eh && eh.head;
       for (const q of this.infectedPlayers()) { if (!q.alive || q.ghost || skip.has(q)) continue; const [R, h] = this.hitDims(q) || [0.45, 1.8], t = rayAABB(o[0], o[1], o[2], d[0], d[1], d[2], q.x - R, q.y, q.z - R, q.x + R, q.y + h, q.z + R); if (t >= 0 && t < T) { T = t; v = q; head = o[1] + d[1] * t > q.y + h - 0.3; } }
@@ -389,7 +392,7 @@ export class Outbreak {
     const u = this.use.hit(o, d, past); if (u) { ends.push(at(u.t)); this.use.damage(u.p, w.dmg * k, p); return; }                 // an oil drum or a fire extinguisher
     ends.push(at(past));
   }
-  hitDims(p) { if (p.team === 1 && p.cls && INF[p.cls]) { const I = INF[p.cls].hit || INF[p.cls]; return [I.r + 0.08, p.cls === 'brute' ? INF.brute.low : I.h]; } return null; }
+  hitDims(p) { if (p.team === 1 && p.cls && INF[p.cls]) { const I = INF[p.cls].hit || INF[p.cls], z = this.tn(family(p.cls) + 'Size'); return [(I.r + 0.08) * z, (p.cls === 'brute' ? INF.brute.low : I.h) * z]; } return null; }
 
   /** Gunfire wakes wandering infected nearby (and startles a Weeper who is very close). */
   noise(p, loud = 1) {
@@ -408,7 +411,7 @@ export class Outbreak {
     if (node.perch || hitBox(this.map.boxes, x, node.y + 0.3, z, I.r, 1.2) || Math.abs(floorAt(this.map.boxes, x, z, node.y + 0.5) - node.y) > 0.6) { x = node.x + (Math.random() - 0.5) * 0.3; z = node.z + (Math.random() - 0.5) * 0.3; }
     const e = {
       id: this.nextEnt++, ent: true, k, x, y: node.y, z, vx: 0, vy: 0, vz: 0, yaw: Math.random() * 6.28,
-      v: o.v || null, dm: 1, sm: 1, hp: (o.v ? INF[o.v].hp : I.hp) * (k === 'common' ? 1 : this.diff.hp) * (k === 'brute' && this.versus ? 1.5 : 1), bites: 0, st: o.lie ? 'lie' : o.sit ? 'sit' : o.idle ? 'idle' : 'chase', tgt: null,
+      v: o.v || null, dm: 1, sm: 1, hp: (o.v ? INF[o.v].hp : I.hp) * (k === 'common' ? 1 : this.diff.hp) * this.tn(family(k) + 'Health') * (k === 'brute' && this.versus ? 1.5 : 1), bites: 0, st: o.lie ? 'lie' : o.sit ? 'sit' : o.idle ? 'idle' : 'chase', tgt: null,
       node: node.i, next: -1, losAt: 0, los: false, atkAt: 0, stunUntil: 0, abAt: this.now + rnd(1, 4), delay: this.now + (o.delay || 0),
       jx: (Math.random() - 0.5) * 1.2, jz: (Math.random() - 0.5) * 1.2, born: this.now, rush: !!o.rush, rage: 0, seed: Math.random(), way: (Math.random() * 7) | 0, flank: (Math.random() - 0.5) * 2,
     };
@@ -491,6 +494,7 @@ export class Outbreak {
   }
 
   moveEnt(e, dx, dz, dt, r) {
+    if (e.st !== 'stun') { const q = this.tn(family(e.k) + 'Speed'); dx *= q; dz *= q; }
     if (e.mistUntil > this.now) { dx *= USABLES.ext.slow; dz *= USABLES.ext.slow; } if (e.slowUntil > this.now && e.st !== 'stun') { dx *= HITS.slow; dz *= HITS.slow; }
     const b = this.around(e.x, e.z), y0 = e.y + 0.56, hh = Math.max(0.4, INF[e.k].h - 0.6);
     let nx = e.x + dx * dt;
@@ -1310,7 +1314,7 @@ export class Outbreak {
     if (!p.ghost || this.room.phase !== 'play') return;
     const why = this.whyNot(p); if (why) { this.room.send(p, { t: 'nospawn', why }); return; }
     p.x = p.spot.x; p.y = p.spot.y; p.z = p.spot.z;
-    p.ghost = false; p.alive = true; p.hp = INF[p.cls].hp * 1.0; p.abAt = this.now + 1.5; p.stunUntil = 0;
+    p.ghost = false; p.alive = true; p.hp = INF[p.cls].hp * this.tn(family(p.cls) + 'Health'); p.abAt = this.now + 1.5; p.stunUntil = 0;
     this.room.send(p, { t: 'materialized', cls: p.cls, hp: p.hp, x: p.x, y: p.y, z: p.z });
     this.room.emit({ e: 'spawnz', k: KIND_IDS.indexOf(p.cls), x: r2(p.x), z: r2(p.z), pl: p.id });
   }

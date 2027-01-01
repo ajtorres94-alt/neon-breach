@@ -421,5 +421,5 @@ export function boot() {
   setView('menu');
   const room = new URLSearchParams(location.search).get('room');
   if (room) { codeIn.value = room.toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 4); doJoin({ room: codeIn.value }); }
-  window.__nb = game;
+  window.__nb = game; if (new URLSearchParams(location.search).has('tune')) import('./tunepanel.js').then(m => m.open(game, send));
 }

@@ -1,6 +1,7 @@
 // One game room: lobby, match lifecycle, authoritative combat, pickups, mines, modes, bots.
 // Movement is client-authoritative (validated for speed/bounds); combat is server-authoritative.
 
+import { cleanTune } from '../shared/tuning.js';
 import { P, raycast, rayAABB, norm3, newBody } from '../shared/physics.js';
 import { getMap, MAP_IDS } from '../shared/maps.js';
 import { buildCameras, camsSee, CAM } from '../shared/cameras.js';
@@ -83,7 +84,7 @@ export class Room {
     return {
       t: 'room', code: this.code, host: this.hostId, phase: this.phase, settings: this.settings, public: this.isPublic,
       players: [...this.players.values()].map(p => ({ id: p.id, name: p.name, team: p.team, bot: !!p.bot, op: p.op, sq: p.squad })),
-      max: roomMax(this.settings.mode),
+      max: roomMax(this.settings.mode), ...(this.tune ? { tune: this.tune } : {}),
     };
   }
   pushRoom() { this.broadcast(this.roomInfo()); }
@@ -190,6 +191,8 @@ export class Room {
     if (changed && !silent) this.pushRoom();
   }
 
+  /** The sliders (shared/tuning.js): the host of a private game, nobody else. */
+  handleTune(p, msg) { if (this.isPublic || p.id !== this.hostId) return; const t = cleanTune(msg.v); this.tune = Object.keys(t).length ? t : null; this.broadcast({ t: 'tune', v: this.tune || {} }); }
   handleCfg(p, msg) {
     if (p.id !== this.hostId || this.phase !== 'lobby') return;
     const s = this.settings;
@@ -380,6 +383,7 @@ export class Room {
       case 'spawnme': if (this.ob && p.team === 1) this.ob.materialize(p); return;
       case 'ks': return this.streaks.pick(p, msg.k);
       case 'cfg': return this.handleCfg(p, msg);
+      case 'tune': return this.handleTune(p, msg);
       case 'team': return this.handleTeam(p, msg.team | 0);
       case 'op': p.op = msg.op | 0; return this.pushRoom();
       case 'name': { const n = cleanName(msg.name); if (n) { p.name = n; this.pushRoom(); } return; }

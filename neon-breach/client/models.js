@@ -5,6 +5,7 @@
 // Files per model: .bin (two levels of detail, 20-byte vertices), .c.webp colour, .n.webp object-space normals,
 // .m.webp masks (R = how much the per-zombie tint applies, G = wet/shiny, B = glows).
 
+import { LIVE, family } from '../shared/tuning.js';
 import { ragPose } from './ragdoll.js';
 import { jumpPose, landing } from './jumps.js';
 const BONES = 17, PEL = 0, SPI = 1, CHE = 2, NEC = 3, HEA = 4, ARM = [[5, 6, 7], [8, 9, 10]], LEG = [[11, 12, 13], [14, 15, 16]];
@@ -60,7 +61,7 @@ function reachLimb(J, R, T, S, ids, root, [ja, jb, jc], target, hint, restHint, 
 
 /** The Spider: a body slung low between eight limbs. J = her joints, A = joints of the extra pair of arms (drawn twice, sunk into her sides); returns their matrices as `arms`. */
 export function poseSpider(J, A, e, t, o = {}) {
-  const idx = Math.floor((e.seed || 0.5) * 9973), S = 1.22 + zh(idx) * 0.05, st = e.st, yaw = e.ra, R = new Array(BONES), T = new Array(BONES), fwd = [-Math.sin(yaw), 0, -Math.cos(yaw)], right = [Math.cos(yaw), 0, -Math.sin(yaw)], up = [0, 1, 0];
+  const idx = Math.floor((e.seed || 0.5) * 9973), S = (1.22 + zh(idx) * 0.05) * LIVE.specialSize, st = e.st, yaw = e.ra, R = new Array(BONES), T = new Array(BONES), fwd = [-Math.sin(yaw), 0, -Math.cos(yaw)], right = [Math.cos(yaw), 0, -Math.sin(yaw)], up = [0, 1, 0];
   const amp = Math.min(1, (e.speed || 0) / 5), ph = (e.walk || 0) * 3.6 + idx, atk = e.atk == null ? 9 : e.atk, swing = st === 2 ? 0.5 + 0.5 * Math.sin(t * 11 + idx) : atk < 0.4 ? Math.sin(atk / 0.4 * Math.PI) : 0, pin = st === 5, stun = st === 3, wind = st === 8, clb = st === 13;
   const age = o.corpse ? t - o.corpse.t0 : 0, lie = o.corpse ? ease(age / 0.55) : 0, sink = age > 9 ? (age - 9) * 0.22 : 0, floor = e.ry - sink, breath = Math.sin(t * 2.3 + idx) * 0.015;
   let hipH = (0.66 + Math.abs(Math.sin(ph * 2)) * 0.035 * amp + breath) * S, pit = -1.42 + swing * 0.30 + (wind ? 0.55 : 0) + (stun ? 0.12 : 0) + (pin ? -0.12 + Math.sin(t * 9) * 0.07 : 0), roll = Math.sin(ph) * 0.05 * amp, tw = Math.sin(ph) * 0.08 * amp, back = 0.42 * S;
@@ -96,7 +97,7 @@ export function poseSpider(J, A, e, t, o = {}) {
 
 // ---- the Brute goes like a gorilla: on the soles of its feet and the knuckles of both fists
 const APE = { cyc: 3.3, arm: 1.0, hands: [0, 0.11], feet: [0.5, 0.6], sf: 0.34 };
-const apeS = (idx) => 0.96 + zh(idx) * 0.08;
+const apeS = (idx) => (0.96 + zh(idx) * 0.08) * LIVE.bruteSize;
 /** How many bounds this one has made, as a number that grows: it comes down on its fists at every whole one and on its feet half way between. */
 export const apeTurns = (e) => (e.walk || 0) / 1.3 / (APE.cyc * apeS(Math.floor((e.seed || 0.5) * 9973)));
 /**
@@ -143,7 +144,7 @@ function react(e, t, yaw, stiff = 1) {
 }
 /** Works out every bone for one infected. J = rest joints of the model. Returns { B: Float32Array(17*12), head, wound }. */
 export function pose(J, e, t, o = {}) {
-  const K = GAIT[e.k] || GAIT.common, idx = Math.floor((e.seed || 0.5) * 9973), S = 0.96 + zh(idx) * 0.08, st = e.st, yaw = e.ra;
+  const K = GAIT[e.k] || GAIT.common, idx = Math.floor((e.seed || 0.5) * 9973), S = (0.96 + zh(idx) * 0.08) * LIVE[family(e.k) + 'Size'], st = e.st, yaw = e.ra;
   const fwd = [-Math.sin(yaw), 0, -Math.cos(yaw)], right = [Math.cos(yaw), 0, -Math.sin(yaw)], up = [0, 1, 0], L = (n, m) => len(sub(J[n], J[m])) * S;
   const run = st === 1 || st === 7 || st === 9, amp = Math.min(1.15, (e.speed || 0) / 5.5), jog = run && !K.prowl && !K.prone && !K.guard && !o.corpse, cyc = (2.75 + zh(idx + 7) * 0.75) * S * (K.wide ? 1.1 : 1),                       // metres covered by two steps at a run
     ph = st === 13 ? t * 10 + idx : jog ? (e.walk || 0) / 1.3 * 6.2832 / cyc + idx : (e.walk || 0) * (2.4 + zh(idx + 7) * 0.7), style = zh(idx + 21), limp = jog && zh(idx + 17) < 0.22 ? 1 : 0, stag = jog ? Math.max(0, Math.sin(t * 1.9 + idx) - 0.8) * 2.2 : 0;
@@ -320,7 +321,7 @@ export function skinFS(fs) {
   fs = fs.split('col += vec3(uFlash);').join('col += vec3(uFlash) + vec3(1.0, 0.62, 0.04) * smoothstep(0.42, 0.7, mk.b) * step(1.9, uBurn.y) * (uBurn.y - 2.0) * EYEK;'); fs = fs.replace(/uniform vec3 uBurn;/, 'uniform vec3 uBurn;\n#ifdef HDR\n#define EYEK 2.4\n#else\n#define EYEK 0.6\n#endif\n');                    // the eyes of the infected glow yellow (their glow is passed as 2 + g)
   // the skin of the infected is marked by 4 added to its red (deadSkin): grey most of the colour out of it, darken it, take the wet shine off. Wounds (mask) stay as they are
   fs = swap(fs, 'texture2D(uTex, vUV).rgb * mix(vCol, uTint, uUseTint);', 'texture2D(uTex, vUV).rgb; { float dead = step(3.0, vCol.r) * mk.r; vec3 tc = vCol - vec3(4.0 * step(3.0, vCol.r), 0.0, 0.0); base *= mix(vec3(1.0), tc, mk.r) * uBurn.x; base = mix(base, mix(vec3(dot(base, vec3(0.30, 0.59, 0.11))), base, DEADC) * DEADL, dead); uSpecM *= 1.0 - 0.45 * dead; }');
-  fs = '#define DEADC 0.62\n#define DEADL 0.45\n' + fs;
+  fs = fs.replace('uniform vec3 uBurn;', 'uniform vec3 uBurn; uniform vec2 uDead;\n#define DEADL uDead.x\n#define DEADC uDead.y\n');
   const i = fs.indexOf('void main(){\n  if (uOutlineOn'); if (i < 0) throw new Error('models.js: shader main moved');
   return '#define SKIN\n' + fs.slice(0, i) + fs.slice(i).replace(/uSpec\b/g, 'uSpecM').replace(/uEmit\)/g, 'uEmitM)').replace('max(uEmitM,', 'max(uEmit,');
 }
@@ -394,7 +395,7 @@ export function createModels(r) {
   /** Draw everything queued with `batch`: one call per mesh and level of detail. */
   function flush() {
     last = null; if (!rows) return 0; const n = rows; rows = 0; const { p, t, ib } = crowd, U = p.u; let calls = 0;
-    gl.useProgram(p.p); r.common(U); gl.uniform1i(U.uNrm, 2); gl.uniform1i(U.uMsk, 3); gl.uniform1i(U.uCrowd, 5); gl.uniform1f(U.uAlpha, 1);
+    gl.useProgram(p.p); r.common(U); gl.uniform2f(U.uDead, LIVE.skinLight, LIVE.skinColour); gl.uniform1i(U.uNrm, 2); gl.uniform1i(U.uMsk, 3); gl.uniform1i(U.uCrowd, 5); gl.uniform1f(U.uAlpha, 1);
     gl.activeTexture(gl.TEXTURE5); gl.bindTexture(gl.TEXTURE_2D, t); gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, ROW, n, gl.RGBA, gl.FLOAT, data);
     const ids = new Float32Array(n); let at = 0; for (const q of queue.values()) { q.at = at; for (const i of q.rows) ids[at++] = i; } gl.bindBuffer(gl.ARRAY_BUFFER, ib); gl.bufferSubData(gl.ARRAY_BUFFER, 0, ids);
     gl.enableVertexAttribArray(4); gl.vertexAttribDivisor(4, 1);
@@ -442,7 +443,7 @@ export function createModels(r) {
     }
     if (alpha === 1) { const s = { m, B: Float32Array.from(B) }; if (gl.texStorage2D) { solo.push(s); if (solo.length > 24) solo.shift(); } if (tag != null) tagged.set(tag, s); }
     T.forEach((c, i) => tint.set(c, i * 3));
-    gl.useProgram(prog.p); r.common(U);                                                       // camera, sun, fog and dynamic lights, same as the world
+    gl.useProgram(prog.p); r.common(U); gl.uniform2f(U.uDead, LIVE.skinLight, LIVE.skinColour);                                                       // camera, sun, fog and dynamic lights, same as the world
     gl.uniform4fv(U['uB[0]'], B); gl.uniform4fv(U.uQ, m.q); gl.uniform3fv(U['uTints[0]'], tint); gl.uniform1i(U.uNrm, 2); gl.uniform1i(U.uMsk, 3); gl.uniform3f(U.uBurn, burn, glow, heat); gl.uniform1f(U.uAlpha, alpha);
     gl.activeTexture(gl.TEXTURE2); gl.bindTexture(gl.TEXTURE_2D, m.n); gl.activeTexture(gl.TEXTURE3); gl.bindTexture(gl.TEXTURE_2D, m.k); gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, m.c);
     attribs(l); gl.drawElements(gl.TRIANGLES, l.n, gl.UNSIGNED_SHORT, 0); r.state.tris += l.n / 3; r.dirty();
