@@ -191,7 +191,7 @@ void main(){
     }
   }
 #ifdef GUNFX
-  float metal = 0.0, gunRough = 0.0;
+  float metal = 0.0, gunRough = 0.0, lumG = dot(base, vec3(0.333));
   if (uFinish > 0.5) {                                  // the gun in your hands: 1 = steel, 2 = moulded polymer, 3 = oiled wood, 6 = brass, 7 = coated glass. Grain, wear and scratches sit in the gun's own space; vUV.x is how sharply the surface bends there (client/gunmodels.js)
     vec4 a1 = vnoise3(vObj * 55.0), a2 = vnoise3(vObj * vec3(420.0, 420.0, 60.0)), a3 = vnoise3(vObj * 1300.0), a5 = vnoise3(vObj * 17.0 + 2.7); float lumC = dot(base, vec3(0.333)), bend = vUV.x;
     float edge = smoothstep(1.5, 3.4, bend), patchy = a5.x * 0.55 + a1.x * 0.45;
@@ -200,7 +200,7 @@ void main(){
       float line = smoothstep(0.84, 0.90, hair) * smoothstep(0.52, 0.72, a1.x) + smoothstep(0.87, 0.92, hair2) * smoothstep(0.60, 0.75, a5.x) * 0.7;                                  // scratches: along the barrel, and a few across
       float wear = clamp(edge * smoothstep(0.30, 0.52, patchy + (a3.x - 0.5) * 0.24), 0.0, 1.0) * mix(1.0, 0.25, white), halo = smoothstep(0.6, 2.4, bend) * 0.30 + wear;
       float grime = smoothstep(0.54, 0.74, a5.x * 0.6 + a1.x * 0.4) * dark;
-      vec3 blued = vec3(lumC) * mix(vec3(1.0, 1.0, 1.0), vec3(1.10, 1.0, 0.88), a5.x) * 0.26, nickel = base * vec3(0.66, 0.655, 0.64);
+      vec3 blued = vec3(lumC) * mix(vec3(1.0, 1.0, 1.0), vec3(1.10, 1.0, 0.88), a5.x) * 0.19, nickel = base * vec3(0.66, 0.655, 0.64);
       base = mix(blued, nickel, white) * (0.80 + 0.36 * a1.x) * (0.90 + 0.20 * mix(a3.x, a2.x, white)); base *= 1.0 - 0.38 * grime;
       base = mix(base, vec3(0.50, 0.485, 0.46), clamp(wear * 0.86 + line * 0.30 * dark, 0.0, 1.0)); base = mix(base, vec3(0.13, 0.060, 0.026), smoothstep(0.66, 0.78, a1.x) * edge * dark * 0.45);      // bright where it has rubbed through, a little rust beside it
       n = normalize(n + (a3.yzw * 0.050 * (1.0 - wear) + a1.yzw * 0.016 + vec3(0.0, 1.0, 0.0) * line * 0.10)); metal = mix(0.95, 1.45, max(wear, white)) - grime * 0.4;
@@ -251,7 +251,7 @@ void main(){
       vec3 rr = Rv; float sf = mix(0.10, 0.75, rough), strip = smoothstep(sf, 0.0, abs(rr.y - 0.62 - rr.x * 0.25)) * smoothstep(-0.9, 0.3, rr.x * 0.4 - rr.z), warm = smoothstep(sf + 0.35, 0.0, length(rr - normalize(vec3(-0.80, 0.10, 0.45)))), cool = smoothstep(sf + 0.35, 0.0, length(rr - normalize(vec3(0.85, 0.25, 0.25))));
       vec3 studio = vec3(0.045, 0.046, 0.050) + vec3(1.25, 1.22, 1.16) * strip + vec3(1.20, 0.72, 0.34) * warm * 0.60 + vec3(0.20, 0.27, 0.40) * cool * 0.5; studio *= smoothstep(-0.65, 0.10, rr.y) * 0.85 + 0.15;
       col += alb * amb * 0.9 + studio * uLight * envBrdf(f0, rough, nv) * 1.25 * (uFinish > 3.5 && uFinish < 5.5 ? 0.35 : 1.0);
-      if (uFinish < 3.5 || uFinish > 5.5) { float lc = dot(col, vec3(0.3, 0.59, 0.11)); col = mix(vec3(lc) * vec3(1.05, 1.0, 0.92), col, uFinish < 1.5 ? 0.45 : 0.85) * 1.75; }                                             // steel takes its colour from the light, and this one is yours
+      if (uFinish < 3.5 || uFinish > 5.5) { float lc = dot(col, vec3(0.3, 0.59, 0.11)); col = mix(vec3(lc) * vec3(1.05, 1.0, 0.92), col, uFinish < 1.5 ? 0.45 : 0.85) * mix(1.15, 1.45, smoothstep(0.10, 0.45, lumG)); }                                             // steel takes its colour from the light, and this one is yours
     }
 #endif
     col *= uBright * uDark / 0.8;

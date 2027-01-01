@@ -1,7 +1,7 @@
 {
-  "name": "neon-breach",
+  "name": "dead2rights",
   "version": "0.1.0",
-  "description": "Neon Breach: Outbreak - a co-op zombie shooter in the browser with an AI Director, and a Versus mode as the special infected",
+  "description": "Dead2Rights - a co-op zombie shooter in the browser with an AI Director, and a Versus mode as the special infected",
   "type": "module",
   "main": "server/index.js",
   "scripts": {

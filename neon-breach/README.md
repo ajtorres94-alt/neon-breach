@@ -1,4 +1,4 @@
-# Neon Breach: Outbreak
+# Dead2Rights
 
 A co-op zombie shooter in the browser, built as a spiritual successor to Left 4 Dead. Up to six survivors fight from one safe room to the next through linear, choke-pointed chapters while an **AI Director** reads how the team is doing and decides what comes at them, and when. In **Versus**, one squad plays the survivors while the other plays the special infected, then they swap.
 

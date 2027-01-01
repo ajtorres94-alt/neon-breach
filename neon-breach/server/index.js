@@ -1,4 +1,4 @@
-// HTTP static server + WebSocket game server for Neon Breach.
+// HTTP static server + WebSocket game server for Dead2Rights.
 import http from 'node:http';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -121,4 +121,4 @@ setInterval(() => {
   for (const ws of wss.clients) { if (!ws.isAlive) { ws.terminate(); continue; } ws.isAlive = false; ws.ping(); }
 }, 25000);
 
-server.listen(PORT, '0.0.0.0', () => console.log(`Neon Breach: Outbreak server listening on :${PORT}`));
+server.listen(PORT, '0.0.0.0', () => console.log(`Dead2Rights server listening on :${PORT}`));

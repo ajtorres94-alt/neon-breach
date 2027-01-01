@@ -27,7 +27,7 @@ export const DEFAULTS = {
   },
 };
 
-const KEY = 'neonbreach.settings.v1';
+const KEY = 'neonbreach.settings.v1';                                     // the game's old name: changing it would lose everybody's settings
 function merge(base, over) {
   const out = Array.isArray(base) ? [...base] : { ...base };
   if (!over || typeof over !== 'object') return out;

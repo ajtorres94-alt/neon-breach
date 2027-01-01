@@ -1,4 +1,4 @@
-# Neon Breach
+# Dead2Rights (the folder, the repository and the web address still say neon-breach)
 
 Browser co-op zombie shooter: Node server (`server/`, authoritative), rules and maps (`shared/`), dependency-free WebGL client (`client/`), Blender build scripts (`art/`). No build step.
 

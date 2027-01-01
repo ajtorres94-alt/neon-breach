@@ -238,7 +238,7 @@ game.on('votes', (c) => { for (const el of $('vote-cards').children) el.querySel
 $('btn-rematch').addEventListener('click', () => { backToLobby(); startMatch(); });
 $('btn-end-leave').addEventListener('click', () => doLeave());
 $('btn-shot').addEventListener('click', () => { takeScreenshot(); });
-game.on('shot', () => { const a = document.createElement('a'); a.href = game.shotURL; a.download = `neon-breach-${Date.now()}.png`; a.click(); });
+game.on('shot', () => { const a = document.createElement('a'); a.href = game.shotURL; a.download = `dead2rights-${Date.now()}.png`; a.click(); });
 
 game.on('view', (v) => { if (v !== 'match') stopVote(); });
 game.on('disconnect', () => { show('disc', true); show('deploy', false); show('pause', false); releaseLock(); });
