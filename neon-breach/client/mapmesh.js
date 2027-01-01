@@ -44,6 +44,8 @@ const which = (d) => CARS[Math.floor(hash(d.x * 1.7 + 3, d.z * 2.3) * CARS.lengt
 /** What a parked car was painted at the factory, long ago. The map says roughly which colour; half of them are the greys and blacks real streets are full of. */
 const FACTORY = { rust: [0.135, 0.030, 0.026], olive: [0.062, 0.078, 0.058], blue: [0.028, 0.050, 0.110], red: [0.205, 0.016, 0.016], white: [0.44, 0.44, 0.42], yellow: [0.27, 0.235, 0.165], gray: [0.115, 0.122, 0.130] }, GREYS = [[0.30, 0.31, 0.32], [0.018, 0.019, 0.022], [0.115, 0.122, 0.130], [0.44, 0.44, 0.42]];
 /** How often each of the ten ways of boarding something up was used on the map built last. */
+/** The canopies over the shops: 30 degrees down, this deep along the slope; at: where they ended up, off: how many had no room (test/windows.js). */
+export const AWNING = { angle: Math.PI / 6, deep: 1.15, at: [], off: 0, moved: 0 };
 export const NAILED = { n: 0, k: new Array(10).fill(0), at: [] };      // at: [way, x, y, z, nx, nz] of each
 export function setCar(bufs) {
   CARS = [].concat(bufs).map(readCar); unit().tcache.forEach((v, k, m) => { if (k.startsWith('car')) m.delete(k); });
@@ -99,7 +101,7 @@ export function drawLooseCar(R, d, pos, turn, tip = 0) {
 }
 
 export function buildMapMesh(map, probe = null) {
-  NAILED.n = (map.id || '').length; NAILED.k.fill(0); NAILED.at.length = 0;
+  NAILED.n = (map.id || '').length; NAILED.k.fill(0); NAILED.at.length = 0; AWNING.at.length = AWNING.off = AWNING.moved = 0;
   const groups = {};
   const out = (mat) => (groups[mat] ||= new FBuf());
   const boxes = map.boxes;
@@ -235,6 +237,22 @@ export function buildMapMesh(map, probe = null) {
   const solids = [...(map.decor || []).flatMap(d => d.k === 'lamp' ? [{ x0: d.x + Math.min(0, d.dx ?? 1) * 1.05 - 0.15, x1: d.x + Math.max(0, d.dx ?? 1) * 1.05 + 0.15, z0: d.z + Math.min(0, d.dz || 0) * 1.05 - 0.15, z1: d.z + Math.max(0, d.dz || 0) * 1.05 + 0.15, y0: d.y || 0, y1: (d.y || 0) + (d.h || 5) + 0.1 }] : d.k === 'gable' ? [{ x0: d.x0 - 0.5, x1: d.x1 + 0.5, z0: d.z0 - 0.5, z1: d.z1 + 0.5, y0: d.y - 0.1, y1: d.y + 3.1 }] : d.k === 'rbox' && d.y1 - d.y0 > 1 && !d.yaw ? [d] : [])];
   const blocks = (b, o) => { const [n0, n1, a0, a1] = o.ax ? [b.x0, b.x1, b.z0, b.z1] : [b.z0, b.z1, b.x0, b.x1], f = o.s > 0 ? [n0 - o.p, n1 - o.p] : [o.p - n1, o.p - n0]; return f[1] > 0.02 && f[0] < 0.35 && a0 < o.a1 - 0.1 && a1 > o.a0 + 0.1 && b.y0 < o.y1 - 0.1 && b.y1 > o.y0 + 0.15; };
   const shutOff = (o) => { if (solids.some(b => blocks(b, o))) return true; const at = (a) => o.ax ? near(o.p, a) : near(a, o.p); for (let a = o.a0; a < o.a1 + 1; a += 1) for (const bi of at(Math.min(a, o.a1))) { const b = boxes[bi]; if (b.vis !== false && !b.dyn && blocks(b, o)) return true; } return false; };
+  // what a canopy must not run into: lamp posts, and whatever else stands or hangs there
+  const lampPosts = (map.decor || []).filter(d => d.k === 'lamp'), obstacles = () => [...lampPosts.map(d => ({ x0: d.x - 0.12, x1: d.x + 0.12, z0: d.z - 0.12, z1: d.z + 0.12, y0: d.y || 0, y1: (d.y || 0) + (d.h || 5) })), ...(map.decor || []).filter(d => d.k === 'rbox' && !d.yaw), ...boxes.filter(b => b.vis !== false && !b.dyn)];
+  let inTheWay = [];
+  /** A street lamp never stands in front of a shop: it is moved along the wall, with its light, to the nearest clear bit of pavement. */
+  const clearShops = () => {
+    const shops = openings.filter(o => Math.abs(o.y1 - o.y0 - 3.02) < 0.01), stuff = [...(map.decor || []).filter(d => d.x !== undefined && d.k !== 'lamp' && d.k !== 'front'), ...(map.pickups || []), ...(map.props || [])];
+    const before = (x, z, y, all, m) => all.find(o => { const f = ((o.ax ? x : z) - o.p) * o.s, a = o.ax ? z : x; return f > -0.1 && f < 1.5 && a > o.a0 - m && a < o.a1 + m && o.y0 < y + 3.2 && o.y1 > y + 0.2; });
+    for (const d of lampPosts) {
+      const y = d.y || 0, o = before(d.x, d.z, y, shops, 0.05); if (!o) continue; const wall = boxes.filter(b => !b.dyn && Math.abs((o.ax ? (o.s > 0 ? b.x1 : b.x0) : (o.s > 0 ? b.z1 : b.z0)) - o.p) < 0.3 && b.y1 > 3);
+      for (let k = 1; k < 24; k++) { let done = false; for (const e of [1, -1]) {
+        const x = d.x + (o.ax ? 0 : e * k * 0.25), z = d.z + (o.ax ? e * k * 0.25 : 0), hx = x + (d.dx ?? 1) * 0.9, hz = z + (d.dz || 0) * 0.9, a = o.ax ? z : x;
+        if (before(x, z, y, openings, 0.25) || !wall.some(b => a > (o.ax ? b.z0 : b.x0) + 0.3 && a < (o.ax ? b.z1 : b.x1) - 0.3) || boxes.some(b => x > b.x0 - 0.3 && x < b.x1 + 0.3 && z > b.z0 - 0.3 && z < b.z1 + 0.3 && b.y1 > y + 0.1 && b.y0 < y + 5.2) || boxes.some(b => hx > b.x0 - 0.2 && hx < b.x1 + 0.2 && hz > b.z0 - 0.2 && hz < b.z1 + 0.2 && b.y1 > y + 4 && b.y0 < y + 5.4) || stuff.some(q => Math.hypot(q.x - x, q.z - z) < (q.k === 'car' ? 1.6 : 0.6)) || lampPosts.some(q => q !== d && Math.hypot(q.x - x, q.z - z) < 4)) continue;
+        for (const l of map.lights || []) if (l.on === 'post' && Math.hypot(l.x - d.x, l.z - d.z) < 1.2) { l.x += x - d.x; l.z += z - d.z; } d.x = x; d.z = z; done = true; AWNING.moved++; break; } if (done) break; }
+    }
+    inTheWay = obstacles();
+  };
   /** Is there a window, door or shop front on this bit of wall? */
   const openAt = (x, z, nx, nz, half, y0, y1) => openings.some(o => o.ax === (nx !== 0) && o.s === (nx || nz) && Math.abs(o.p - (nx ? x : z)) < 0.6 && o.a0 < (nx ? z : x) + half && o.a1 > (nx ? z : x) - half && o.y0 < y1 && o.y1 > y0);
   /** The pieces of a box (centre, size) that are left once every opening it would cover is cut out of it. */
@@ -460,8 +478,21 @@ export function buildMapMesh(map, probe = null) {
         if (d.style === 'apt' && r > 0.5 && r < 0.56) F('plain', u, 0.13, y - 0.55, w * 0.62, 0.02, 1.0, [0.62, 0.60, 0.55]);                          // a bed sheet hung out for the helicopter
       });
       const door = (u, y, r) => opening(u, 1.36, y, y + 2.4, () => { const c = [[0.20, 0.08, 0.06], [0.07, 0.13, 0.10], [0.10, 0.12, 0.17], [0.16, 0.12, 0.08]][Math.floor(r * 4) % 4]; F('wood', u, 0.03, y + 1.08, 1.02, 0.05, 2.14, c); for (const [a, b] of [[-0.24, 1.55], [0.24, 1.55], [-0.24, 0.6], [0.24, 0.6]]) F('wood', u + a, 0.065, y + b, 0.34, 0.02, 0.7, c.map(v => v * 1.5)); for (const e of [-1, 1]) F('wood', u + e * 0.58, 0.06, y + 1.15, 0.13, 0.12, 2.3, TR); F('wood', u, 0.06, y + 2.3, 1.32, 0.12, 0.16, TR); F('metal', u + 0.4, 0.1, y + 1.05, 0.05, 0.06, 0.14, [0.6, 0.55, 0.4]); F('concrete', u, 0.28, y + 0.07, 1.5, 0.55, 0.14, [0.7, 0.68, 0.64]); if (r > 0.45) nail(u, y + 0.22, 1.16, 1.95, 0.135); });
+      /** A striped canopy over a shop front: fixed to the wall at yt, falling 30 degrees to the street. Where a lamp post, a pillar or the like stands in its way it is made narrower, and left off if too little remains. */
+      const awning = (u, yt, w, c) => {
+        const D = AWNING.deep, A = AWNING.angle, out = D * Math.cos(A), dy = D * Math.sin(A), M = ax ? rotZ(-n[0] * A) : G.rotYXZ(new Float32Array(9), 0, n[1] * A, 0), gap = 0.18; let parts = [[u - w / 2, u + w / 2]];
+        for (const q of inTheWay) {
+          const o = ax ? [(q.x0 - d.x0) * n[0], (q.x1 - d.x0) * n[0]] : [(q.z0 - d.z0) * n[1], (q.z1 - d.z0) * n[1]], k = ax ? [(q.z0 - d.z0) * sg, (q.z1 - d.z0) * sg] : [(q.x0 - d.x0) * sg, (q.x1 - d.x0) * sg]; o.sort((a, b) => a - b); k.sort((a, b) => a - b);
+          if (o[1] < 0.06 || o[0] > out + 0.25 || q.y1 < yt - dy - 0.25 || q.y0 > yt + 0.1) continue; parts = parts.flatMap(([a, b]) => k[1] + gap <= a || k[0] - gap >= b ? [[a, b]] : [[a, k[0] - gap], [k[1] + gap, b]].filter(([e, f]) => f > e));
+        }
+        const [a, b] = parts.sort((p, q) => q[1] - q[0] - p[1] + p[0])[0] || [0, 0]; if (b - a < Math.min(w, 1.5) - 0.01) { AWNING.off++; return; }
+        const W = b - a, m = Math.max(3, Math.round(W / 0.36) | 1), P = (mat, k, o, y, su, so, sy, tint, R) => { const [x, z] = at(k, o); strip(mat, x, y, z, ax ? so : su, sy, ax ? su : so, tint, R); }, oc = 0.03 + out / 2, yc = yt - dy / 2, pale = [0.20, 0.185, 0.155], old = c.map(v => v * 0.55 + 0.012);
+        for (let k = 0; k < m; k++) { const g = 0.82 + 0.3 * hash(k * 1.7 + u, sd * 13), t = (k % 2 ? pale : old).map(v => v * g), x = a + (k + 0.5) * W / m; P('plain', x, oc, yc, W / m, D, 0.025, t, M); P('plain', x, 0.03 + out, yt - dy - 0.085 - 0.02 * (k % 2), W / m, 0.02, 0.17, t); }      // the cloth, and its hem hanging straight down
+        for (const e of [a + 0.03, b - 0.03]) { P('metal', e, oc, yc - 0.03, 0.03, D, 0.03, [0.2, 0.2, 0.21], M); P('metal', e, 0.03 + out / 2, yt - dy - 0.01, 0.025, out, 0.025, [0.2, 0.2, 0.21]); } P('metal', (a + b) / 2, 0.03 + out, yt - dy - 0.01, W, 0.03, 0.03, [0.2, 0.2, 0.21]);      // its frame
+        const [x0, z0] = at(a, 0), [x1, z1] = at(b, 0.03 + out); AWNING.at.push({ x0: Math.min(x0, x1), x1: Math.max(x0, x1), z0: Math.min(z0, z1), z1: Math.max(z0, z1), y0: yt - dy - 0.19, y1: yt + 0.03, ax, s: ax ? n[0] : n[1], p: ax ? d.x0 : d.z0, yt, cut: W < w - 0.05 }); inTheWay.push(AWNING.at[AWNING.at.length - 1]);          // the next one round the corner keeps clear of this one
+      };
       const shop = (u, y, w, r) => opening(u, w + 0.3, y, y + 3.02, () => { const c = [[0.26, 0.06, 0.05], [0.06, 0.14, 0.20], [0.10, 0.18, 0.09], [0.28, 0.20, 0.05]][Math.floor(r * 4) % 4]; if (r > 0.5) { const m = Math.round(2.4 / 0.11); for (let k = 0; k < m; k++) F('metal', u, 0.03 + 0.012 * (k % 2), y + 0.1 + k * 0.11, w, 0.03, 0.10, [0.46, 0.47, 0.48]); } else { F('carglass', u, 0.012, y + 1.45, w, 0.02, 2.0, DK); F('wood', u, 0.05, y + 0.22, w, 0.1, 0.44, c); for (let k = 0; k <= 2; k++) F('wood', u - w / 2 + k * w / 2, 0.05, y + 1.45, 0.08, 0.09, 2.0, c); nail(u, y + 0.5, w - 0.16, 1.9, 0.115); }
-        F('wood', u, 0.09, y + 2.78, w + 0.3, 0.16, 0.44, c); for (let k = 0; k < 7; k++) F('plain', u - w / 2 + (k + 0.5) * w / 7, 0.55, y + 2.52, w / 7, 1.0, 0.03, k % 2 ? [0.52, 0.50, 0.45] : c); });
+        F('wood', u, 0.09, y + 2.78, w + 0.3, 0.16, 0.44, c); awning(u, y + 2.98, w, c); });
       if (d.style === 'house') { const k = Math.max(1, Math.round(len / 3)); for (let f = 0; f < 2; f++) for (let i = 0; i < k; i++) { const u = (i + 0.5) * len / k, r = h1(i, f), y = d.y0 + (f ? 3.75 : 0.95); if (free(u, 1.1, y, 1.35)) window_(u, y, 1.05, 1.35, r, { lit: 0.12 }); } F('wood', len / 2, 0.08, d.y1 - 0.1, len, 0.16, 0.2, TR); for (const e of [0.08, len - 0.08]) if (free(e, 0.1, d.y0 + 3.4, 1.5)) F('wood', e, 0.04, d.y0 + H / 2, 0.16, 0.08, H, TR); return; }
       if (d.style === 'station') {                                                                      // tiled wall, a sign band, enamel strips, lit cabin windows high up
         const k = Math.max(1, Math.round(len / 2.6)); for (const y of [1.15, 2.95]) for (let i = 0; i < k; i++) { const u = (i + 0.5) * len / k; if (free(u, 1.2, y - 0.1, 0.2)) F('plain', u, 0.02, y, len / k, 0.03, 0.12, sd < 0.5 ? [0.10, 0.17, 0.14] : [0.22, 0.09, 0.06]); }
@@ -621,7 +652,7 @@ export function buildMapMesh(map, probe = null) {
   };
   // a fire escape has its strip of wall to itself, from its lowest landing to the roof
   const escapes = (map.decor || []).filter(d => d.k === 'balcony').map(d => { const ax = Math.abs(d.hx - d.cx) > Math.abs(d.hz - d.cz), c = ax ? d.cz : d.cx, s = Math.sign(ax ? d.cx - d.hx : d.cz - d.hz); return { ax, p: ax ? d.hx : d.hz, s, a0: c - d.len / 2 - 0.1, a1: c + d.len / 2 + 0.1, y0: d.y - 0.7, y1: d.up ? d.top : d.y + d.h + 0.3 }; });
-  plan = true; for (const d of map.decor || []) if (d.k === 'front') DECOR.front(d); plan = false;
+  plan = true; for (const d of map.decor || []) if (d.k === 'front') DECOR.front(d); plan = false; clearShops();
   for (const q of map.notes || []) if (q.kind === 'paint') { const ax = Math.abs(q.nx) > 0.5, c = ax ? q.z : q.x, o = { ax, p: ax ? q.x : q.z, s: Math.sign(ax ? q.nx : q.nz), a0: c - 1.35, a1: c + 1.35, y0: q.y - 0.25, y1: q.y + 0.95 }, k = wallKey(o.ax, o.p); (byWall.get(k) || byWall.set(k, []).get(k)).push(o); }      // trim keeps clear of what survivors painted on the walls, too
   trimBoxes();
   for (const d of map.decor || []) { own = d.k === 'balcony'; kind = d.k; DECOR[d.k]?.(d); own = false; } kind = 'clutter';
