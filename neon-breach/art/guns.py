@@ -143,6 +143,41 @@ def mark(z, y, w, hw, n=7):
     """Rolled markings on the left side: a row of little stamped strokes."""
     q = np.random.default_rng(int(abs(z) * 1e4)); return [box((.0007 * 2, .0030 * q.uniform(.5, 1), w / n * .55), (-hw, y + q.uniform(-.0006, .0006), z - w / 2 + w * (i + .5) / n)) for i in range(n)]
 
+def word(txt, z, y, x, size=.0052, cls=ST, col=(.33, .33, .32), up=.00022):
+    """Markings on the left side, read from muzzle to butt: letters standing a fifth of a millimetre proud, the paint left in them."""
+    cu = bpy.data.curves.new('t', 'FONT'); cu.body = txt; cu.size = size; cu.extrude = up; cu.resolution_u = 1; cu.align_x = 'CENTER'; cu.align_y = 'CENTER'; cu.space_character = 1.12; t = bpy.data.objects.new('t', cu); bpy.context.collection.objects.link(t); bpy.context.view_layer.update()
+    m = bpy.data.meshes.new_from_object(t.evaluated_get(bpy.context.evaluated_depsgraph_get())); bpy.data.objects.remove(t); bm = bmesh.new(); bm.from_mesh(m); bmesh.ops.remove_doubles(bm, verts=bm.verts, dist=1e-6); bm.transform(Matrix(((0, 0, -1, x), (0, 1, 0, y), (1, 0, 0, z), (0, 0, 0, 1)))); o = add(bm, cls, col); o['keep'] = 1; return o
+def groove(o, w, z0, z1, y, d=.0007, h=.0011): K(o, [box((d * 2, h, abs(z1 - z0)), (s * w / 2, y, (z0 + z1) / 2)) for s in (-1, 1)])
+def across(o, w, z, y0, y1, d=.0007, h=.0011): K(o, [box((d * 2, abs(y1 - y0), h), (s * w / 2, (y0 + y1) / 2, z)) for s in (-1, 1)])
+def panel(o, w, z0, z1, y0, y1, d=.0011): K(o, [box((d * 2, abs(y1 - y0), abs(z1 - z0)), (s * w / 2, (y0 + y1) / 2, (z0 + z1) / 2)) for s in (-1, 1)])
+def capscrew(z, y, x=0, r=.0026, cls=ST):
+    """A small screw in the top, a hex in its head."""
+    o = add(cyl(r, .0016, (x, y, z), 'Y', 18), cls); mod(o, 'BEVEL', width=.0003, segments=1, limit_method='ANGLE'); K(o, [cyl(r * .5, .002, (x, y + .0009, z), 'Y', 6)])
+def detail(name):
+    """What a machinist and a stamping press leave on a receiver. parts[0] is the receiver (or the slide)."""
+    r = parts[0] if parts else None
+    if name in ('mossberg', 'shotgun', 'spas'):
+        z0, z1, w, top, port = dict(mossberg=(.092, -.152, .0365, .050, -.055), shotgun=(.066, -.180, .0390, .052, -.085), spas=(.106, -.190, .0410, .058, -.075))[name]
+        K(r, [box((.0009, .0016, z0 - z1 - .050), (x, top, (z0 + z1) / 2 - .010)) for x in np.linspace(-.0062, .0062, 7)]); panel(r, w, z0 - .030, z1 + .016, .006, .0300); groove(r, w, z0 - .012, z1 + .006, .0355); across(r, w, z1 + .010, -.012, .034)
+        if name != 'shotgun': [capscrew(z, top + .0002, 0) for z in np.linspace(z0 - .040, z1 + .030, 4)]
+        word(dict(mossberg='RANGER 500', shotgun='BREACHER AUTO', spas='S-12 COMBAT')[name], port + .030, .0215, -w / 2 + .0009, .0074); word('12 GA  2 3/4 & 3 IN', port + .030, .0120, -w / 2 + .0009, .0040); add(cyl(.0036, w + .0016, (0, -.004, port + .085), 'X', 22), BR)
+    elif name == 'mp5':
+        for s in (-1, 1): P(ST, [(.030, .0395), (-.085, .0395), (-.085, .0445, .002), (.030, .0445, .002)], .0022, .0009, s * .0196); P(ST, [(-.155, .0200), (-.215, .0200), (-.215, .0245, .002), (-.155, .0245, .002)], .0022, .0009, s * .0200)
+        K(r, [box((.0012, .0014, .26), (0, .0522, -.09))]); across(r, .0400, .040, .008, .046); across(r, .0400, -.222, .006, .046); [R(ST, z, z + .011, .0505, .0540, .013, .0010) for z in (-.010, -.125)]; word('MK-5  CAL. 9 MM', -.045, .0300, -.0200, .0058); word('KAL. 9x19  084417', -.045, .0225, -.0200, .0036)
+    elif name == 'smg':
+        [across(r, .0420, z, .024, .046, .0009, .0022) for z in (-.165, -.180, -.195, -.210, -.225)]; K(r, [box((.030, .0010, .0016), (0, .0520, z)) for z in (.008, -.250)]); groove(r, .0420, .016, -.268, .0480); word('VX  9 MM', -.055, .0380, -.0210, .0078); word('SAFE   SEMI   AUTO', -.040, .0250, -.0210, .0036); [X(BR, z, y, .0026, .0430) for z, y in ((.008, .006), (-.150, .004))]
+    elif name == 'rifle':
+        K(r, [box((.0016 * 2, .0110, .046), (s * .01725, .0125, -.168)) for s in (-1, 1)]); groove(r, .0345, .070, -.205, .0235); word('K-47   7.62x39', -.030, .0165, -.01725, .0056); word('1974   3 06 21', -.095, .0165, -.01725, .0046); add(cyl(.0052, .0060, (0, .0420, .0800), 'Z', 20), BR); K(parts[-1], [box((.02, .0012, .0012), (0, .042, .0832))])
+    elif name == 'm4':
+        across(r, .0330, -.020, .014, .056); across(r, .0330, -.176, .014, .056); groove(r, .0330, .046, -.190, .0150, .0005, .0008); word('CR-4', -.085, .0330, -.0165, .0080); word('CAL. 5.56 MM', -.085, .0240, -.0165, .0044); word('SAFE  SEMI  AUTO', -.022, -.0095, -.0145, .0026); [capscrew(z, .0600, .0118, .0015) for z in (.030, -.150)]
+    elif name == 'aug':
+        word('A3  5.56x45', .070, .0330, -.0230, .0066, OL, (.10, .12, .07)); word('SERIES 2', .070, .0240, -.0230, .0040, OL, (.10, .12, .07)); groove(r, .0460, .235, .125, .0420, .0009, .0016); [X(ST, z, y, .0032, .0468) for z, y in ((.045, .010), (.205, .036))]
+    elif name == 'sniper':
+        word('LR-308', .190, -.0300, -.0220, .0090, OL, (.09, .11, .06)); [X(ST, z, y, .0036, .0446) for z, y in ((.040, -.004), (-.150, -.006), (.300, -.060))]; word('.308 WIN', -.250, .0320, -.0139, .0040)
+    elif name in ('pistol', 'golden'):
+        w = .0262; groove(r, w, -.060, -.150, .0215, .0005, .0008); K(r, [box((.0150, .0008, .0016), (0, .0395, .0300)), box((.0150, .0008, .0016), (0, .0195, .0300)), box((.0008, .0200, .0016), (.0075, .0295, .0300)), box((.0008, .0200, .0016), (-.0075, .0295, .0300)), cyl(.0024, .004, (0, .0295, .0300), 'Z', 20)]); GRP[0] = 'mov'; word('PP9', -.100, .0350, -w / 2, .0072, BR if name == 'golden' else ST); word('9x19  TYPE C', -.100, .0270, -w / 2, .0036, BR if name == 'golden' else ST); GRP[0] = ''
+    elif name == 'deagle': GRP[0] = 'mov' if r['grp'] == 'mov' else ''; x = co(r)[:, 0].min(); word('DE-7  .50', -.110, .0330, x, .0076, BR, (.16, .16, .16)); GRP[0] = ''
+    elif name == 'p90': x = co(r)[:, 0].min(); word('PD-90', .040, .0200, x + .0002, .0070, PO, (.30, .30, .30))
 # ================================================================== the guns
 def pistol(d=0, gold=False):
     s, f = (BR, BR) if gold else (ST, PO); GRP[0] = 'mov'; o = P(s, [(.030, .0145), (-.212, .0145), (-.214, .018, .004), (-.214, .038, .005), (-.206, .0445, .003), (.030, .0445, .002)], .0262, .0026, seg=3); serr(o, .020, 7, .0056, .016, .043, .0131, .0010, .22); serr(o, -.172, 5, .0056, .018, .041, .0131, .0010, .22)
@@ -248,7 +283,7 @@ def launcher():
 ALL = dict(pistol=pistol, revolver=revolver, deagle=deagle, smg=smg, mp5=mp5, p90=p90, rifle=rifle, m4=m4, aug=aug, shotgun=shotgun, mossberg=mossberg, spas=spas, sniper=sniper, launcher=launcher, golden=golden)
 
 # ================================================================== shading and export
-BUDGET = 24000
+BUDGET = 34000
 REC = np.dtype([('p', '<f4', 3), ('n', 'i1', 3), ('c', 'u1'), ('s', 'u1', 4)])
 def bake(name):
     """One mesh per part group: vertex shadow, worn edges and grime, then three levels of detail."""
@@ -286,7 +321,7 @@ def bake(name):
         have = sum(len(q.data.polygons) for q, *_ in R_); acc = []
         for q, o, p, c in R_:
             want = budget / have
-            if want < 1: mod(q, 'DECIMATE', ratio=max(want, 10 / max(len(q.data.polygons), 10)))
+            if want < 1 and not (o.get('keep') and not lod): mod(q, 'DECIMATE', ratio=max(want, 10 / max(len(q.data.polygons), 10)))
             if not len(q.data.polygons): continue
             active(q); bpy.ops.object.shade_smooth_by_angle(angle=math.radians(34 if lod == 0 else 40)); pp = co(q); F = np.array([f.vertices[:] for f in q.data.polygons]); ln = np.empty(len(F) * 9, np.float32); q.data.corner_normals.foreach_get('vector', ln); _, j = cKDTree(p).query(pp); r = np.zeros(len(F) * 3, REC); i = F.ravel(); r['p'] = pp[i]; r['n'] = np.round(np.clip(ln.reshape(-1, 3), -1, 1) * 127); r['c'] = o['cls']; r['s'][:, :3] = np.round(np.clip(c[j][i], 0, 1) * 255); r['s'][:, 3] = 255; acc.append(r)
         res[f'lod{lod}' if lod else grps[0] or 'body'] = np.concatenate(acc)
@@ -294,7 +329,7 @@ def bake(name):
 if __name__ == '__main__':
     os.makedirs(f'{OUT}/guns', exist_ok=True); fj = f'{OUT}/guns.json'; J = json.load(open(fj)) if os.path.exists(fj) else {}; total = 0
     for name in (sys.argv[1:] or ALL):
-        clear(); parts.clear(); GRP[0] = ''; keep = dict(COL); COL.update(PAL.get(name, {})); meta = ALL[name](); COL.update(keep); res, tot = bake(name); mg = res.get('mag'); V_, I_, pt, nv, ni = [], [], {}, 0, 0
+        clear(); parts.clear(); GRP[0] = ''; keep = dict(COL); COL.update(PAL.get(name, {})); meta = ALL[name](); detail(name); COL.update(keep); res, tot = bake(name); mg = res.get('mag'); V_, I_, pt, nv, ni = [], [], {}, 0, 0
         if mg is not None: meta['mag'] = [round(float(v), 4) for v in (mg['p'].min(0) + mg['p'].max(0)) / 2]
         for g, r in res.items():                                                                          # shared vertices + 16-bit indices, per part
             u, ix = np.unique(r, return_inverse=True); ix = ix.ravel()

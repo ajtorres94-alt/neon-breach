@@ -5,7 +5,7 @@
 export const TEX_SCALE = {          // metres per texture tile
   floor: 3, wall: 2.4, metal: 2.4, crate: 1.2, accent: 2.4, marble: 3, stone: 2.2, rock: 1.6, grass: 3, hedge: 1.4, dark: 3,
   glow: 2, asphalt: 4, sand: 1.2, brick: 2.0, wood: 2.2, rust: 2.4, concrete: 3.2, olive: 2.4, blue: 2.4, red: 2.4,
-  dirt: 3.2, hay: 1.5, leaf: 1.6, plain: 1, fabric: 0.5, camoWood: 1, camoDesert: 1, camoUrban: 1, camoMulti: 1, skin: 1, gunmetal: 1, polymer: 1, gunwood: 1, gunmetalS: 1, polymerS: 1, gunwoodS: 1,
+  dirt: 3.2, hay: 1.5, leaf: 1.6, plain: 1, fabric: 0.5, camoWood: 1, camoDesert: 1, camoUrban: 1, camoMulti: 1, skin: 1, gunmetal: 1, polymer: 1, gunwood: 1, gunmetalS: 1, brassS: 1, lensS: 1, polymerS: 1, gunwoodS: 1,
 };
 
 // ---------------------------------------------------------------- noise helpers (all tileable)
@@ -286,6 +286,7 @@ GEN.gunwood = (u, v) => {                                                  // wa
 };
 
 // Smooth variants used on the gun in your hands: the same colours, but a soft satin finish with no stipple, grain bump or noise speckle.
+GEN.brassS = GEN.lensS = () => [1, 1, 1, 0];
 GEN.gunmetalS = (u, v) => { const n = fbm(u, v, 2, 2, 353), k = 0.84 + (n - 0.5) * 0.04; return [k, k * 1.01, k * 1.04, 0]; };
 GEN.polymerS = (u, v) => { const n = fbm(u, v, 2, 2, 361), k = 0.94 + (n - 0.5) * 0.03; return [k, k, k * 1.015, 0]; };
 GEN.gunwoodS = (u, v) => {

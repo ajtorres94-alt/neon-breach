@@ -191,17 +191,30 @@ void main(){
     }
   }
 #ifdef GUNFX
-  float metal = 0.0;
-  if (uFinish > 0.5) {                                  // the gun in your hands: 1 = phosphated steel, 2 = moulded polymer, 3 = oiled wood. Grain, wear and scratches sit in the gun's own space
-    vec4 a1 = vnoise3(vObj * 55.0), a2 = vnoise3(vObj * vec3(420.0, 420.0, 60.0)), a3 = vnoise3(vObj * 1300.0);
-    float lumC = dot(base, vec3(0.333));
+  float metal = 0.0, gunRough = 0.0;
+  if (uFinish > 0.5) {                                  // the gun in your hands: 1 = steel, 2 = moulded polymer, 3 = oiled wood, 6 = brass, 7 = coated glass. Grain, wear and scratches sit in the gun's own space; vUV.x is how sharply the surface bends there (client/gunmodels.js)
+    vec4 a1 = vnoise3(vObj * 55.0), a2 = vnoise3(vObj * vec3(420.0, 420.0, 60.0)), a3 = vnoise3(vObj * 1300.0), a5 = vnoise3(vObj * 17.0 + 2.7); float lumC = dot(base, vec3(0.333)), bend = vUV.x;
+    float edge = smoothstep(1.5, 3.4, bend), patchy = a5.x * 0.55 + a1.x * 0.45;
     if (uFinish < 1.5) {
-      float wear = smoothstep(0.30, 0.62, lumC) * smoothstep(0.30, 0.62, a1.x * 0.6 + a2.x * 0.4), line = smoothstep(0.86, 0.93, a2.x) * smoothstep(0.45, 0.7, a1.x);
-      float white = smoothstep(0.42, 0.66, lumC); wear *= 1.0 - white * 0.85;                                  // stainless and nickel: bright, brushed, hardly worn
-      base = mix(base * mix(vec3(0.36, 0.375, 0.41), vec3(0.47, 0.475, 0.49), white) * (0.78 + 0.44 * a1.x) * (0.88 + 0.24 * mix(a3.x, a2.x, white)), vec3(0.42, 0.41, 0.40), clamp(wear * 0.75 + line * 0.35 * (1.0 - white), 0.0, 1.0));
-      n = normalize(n + (a3.yzw * 0.045 + a1.yzw * 0.02) * (1.0 - wear)); metal = 0.55 + 0.35 * a1.x + wear * 0.6 + white * 0.9; glossy *= 0.9 + wear;
-    } else if (uFinish < 2.5) { base *= 0.5 * (0.85 + 0.3 * a3.x) * (0.88 + 0.24 * a1.x); n = normalize(n + a3.yzw * 0.13); glossy *= 0.9; }
-    else if (uFinish < 3.5) { base *= 0.8 + 0.35 * a2.x; glossy *= 1.3; }
+      float white = smoothstep(0.42, 0.66, lumC), dark = 1.0 - white, hair = vnoise3(vObj * vec3(950.0, 950.0, 38.0) + a5.x * 3.0).x, hair2 = vnoise3(vObj * vec3(60.0, 820.0, 820.0) + 5.0).x;
+      float line = smoothstep(0.84, 0.90, hair) * smoothstep(0.52, 0.72, a1.x) + smoothstep(0.87, 0.92, hair2) * smoothstep(0.60, 0.75, a5.x) * 0.7;                                  // scratches: along the barrel, and a few across
+      float wear = clamp(edge * smoothstep(0.30, 0.52, patchy + (a3.x - 0.5) * 0.24), 0.0, 1.0) * mix(1.0, 0.25, white), halo = smoothstep(0.6, 2.4, bend) * 0.30 + wear;
+      float grime = smoothstep(0.54, 0.74, a5.x * 0.6 + a1.x * 0.4) * dark;
+      vec3 blued = vec3(lumC) * mix(vec3(1.0, 1.0, 1.0), vec3(1.10, 1.0, 0.88), a5.x) * 0.26, nickel = base * vec3(0.66, 0.655, 0.64);
+      base = mix(blued, nickel, white) * (0.80 + 0.36 * a1.x) * (0.90 + 0.20 * mix(a3.x, a2.x, white)); base *= 1.0 - 0.38 * grime;
+      base = mix(base, vec3(0.50, 0.485, 0.46), clamp(wear * 0.86 + line * 0.30 * dark, 0.0, 1.0)); base = mix(base, vec3(0.13, 0.060, 0.026), smoothstep(0.66, 0.78, a1.x) * edge * dark * 0.45);      // bright where it has rubbed through, a little rust beside it
+      n = normalize(n + (a3.yzw * 0.050 * (1.0 - wear) + a1.yzw * 0.016 + vec3(0.0, 1.0, 0.0) * line * 0.10)); metal = mix(0.95, 1.45, max(wear, white)) - grime * 0.4;
+      gunRough = clamp(mix(0.44, 0.30, white) + (a5.x - 0.5) * 0.34 + grime * 0.22 - halo * 0.13 - line * 0.10, 0.17, 0.80);                                                                          // fingers and oil: some of it shines, some does not
+    } else if (uFinish < 2.5) {
+      float wear = edge * smoothstep(0.40, 0.66, patchy); base *= 0.50 * (0.82 + 0.36 * a3.x) * (0.84 + 0.32 * a1.x); base = mix(base, base * 1.9 + 0.020, wear * 0.75); base *= 1.0 - 0.25 * smoothstep(0.55, 0.75, a5.x);
+      n = normalize(n + a3.yzw * 0.17 * (1.0 - wear)); gunRough = clamp(0.62 + (a5.x - 0.5) * 0.30 - wear * 0.22, 0.34, 0.85);
+    } else if (uFinish < 3.5) {
+      float warp = (a5.x - 0.5) * 5.0 + a1.x * 1.2, ring = 0.5 + 0.5 * sin((vObj.y * 1.0 + vObj.x * 0.55) * 760.0 + warp * 3.2 + sin(vObj.z * 30.0) * 1.4), pore = smoothstep(0.62, 0.80, vnoise3(vObj * vec3(1500.0, 1500.0, 70.0)).x), wear = edge * smoothstep(0.42, 0.64, patchy);
+      base *= (0.66 + 0.50 * ring) * (0.84 + 0.30 * a1.x); base *= 1.0 - 0.50 * pore; base = mix(base, base * vec3(1.7, 1.55, 1.35) + 0.015, wear * 0.8); base = mix(base, base * vec3(0.42, 0.36, 0.32), smoothstep(0.60, 0.76, a5.x) * 0.55);
+      n = normalize(n + a2.yzw * 0.035 - vec3(0.0, 1.0, 0.0) * pore * 0.10); gunRough = clamp(0.36 + pore * 0.30 + wear * 0.25 + (a5.x - 0.5) * 0.25, 0.24, 0.80);                          // rings, pores, worn varnish
+    }
+    else if (uFinish > 6.5) { float f = pow(1.0 - clamp(dot(n, normalize(uCam - vWorld)), 0.0, 1.0), 1.4); base = mix(vec3(0.010, 0.016, 0.030), vec3(0.10, 0.035, 0.13), f); metal = 1.5; gunRough = 0.10; }
+    else if (uFinish > 5.5) { base = base * vec3(1.15, 0.98, 0.72) * (0.72 + 0.5 * a1.x); metal = 1.5; gunRough = 0.28 + 0.3 * a5.x; n = normalize(n + a2.yzw * 0.03); }
     else if (uFinish < 4.5) { vec3 wv = sin(vObj * 3600.0); base *= (0.86 + 0.28 * a3.x) * (0.90 + 0.20 * a1.x) * (0.94 + 0.06 * wv.x * wv.y * wv.z); n = normalize(n + a3.yzw * 0.11); }      // glove cloth
     else { vec4 a4 = vnoise3(vObj * 2400.0); base *= mix(vec3(0.90, 0.84, 0.82), vec3(1.06, 1.05, 1.04), a1.x) * (0.94 + 0.12 * a4.x); n = normalize(n + a4.yzw * 0.05 + a3.yzw * 0.03); }                       // skin: pores and uneven flush
   }
@@ -212,7 +225,7 @@ void main(){
     base *= 1.0 - 0.45 * max(damp * 0.7, wet); n = normalize(mix(n, gn, wet * 0.94)); float rough = clamp(0.93 - 0.52 * glossy, 0.24, 0.95), metalK = 0.0, dist = length(uCam - vWorld);
     rough = mix(mix(rough, min(rough, 0.42), damp), 0.10 + min(dist * 0.004, 0.12), wet); if (flesh > 0.0) rough = flesh; vec3 bleed = vec3(0.0);
 #ifdef GUNFX
-    metalK = clamp(metal * 0.62, 0.0, 0.9); if (uFinish > 0.5 && uFinish < 1.5) rough *= 0.72;
+    metalK = clamp(metal * 0.62, 0.0, 0.92); if (gunRough > 0.0) rough = gunRough;
 #endif
 #ifdef SKIN
     { float warm = clamp((base.r - base.b) * 2.6, 0.0, 1.0); bleed = vec3(0.42, 0.13, 0.08) * (0.35 + 0.65 * warm); }
@@ -234,7 +247,12 @@ void main(){
     }
     if (uRim > 0.0) col += (uSky * 0.5 + uSunCol * 0.25) * pow(1.0 - nv, 4.0) * uRim * uLight;
 #ifdef GUNFX
-    if (uFinish > 0.5) col += alb * amb * 0.9 + vec3(0.050, 0.054, 0.062) * uLight * envBrdf(f0, rough * 0.8, nv) * smoothstep(-0.1, 0.9, n.y + n.x * 0.35) * 9.0;       // the gun in your hands keeps a little light of its own, so its edges read against the dark
+    if (uFinish > 0.5) {                                 // what the gun in your hands reflects: a pale strip of sky overhead, something warm low on the left, the dark street, all of it softer on a rougher spot
+      vec3 rr = Rv; float sf = mix(0.10, 0.75, rough), strip = smoothstep(sf, 0.0, abs(rr.y - 0.62 - rr.x * 0.25)) * smoothstep(-0.9, 0.3, rr.x * 0.4 - rr.z), warm = smoothstep(sf + 0.35, 0.0, length(rr - normalize(vec3(-0.80, 0.10, 0.45)))), cool = smoothstep(sf + 0.35, 0.0, length(rr - normalize(vec3(0.85, 0.25, 0.25))));
+      vec3 studio = vec3(0.045, 0.046, 0.050) + vec3(1.25, 1.22, 1.16) * strip + vec3(1.20, 0.72, 0.34) * warm * 0.60 + vec3(0.20, 0.27, 0.40) * cool * 0.5; studio *= smoothstep(-0.65, 0.10, rr.y) * 0.85 + 0.15;
+      col += alb * amb * 0.9 + studio * uLight * envBrdf(f0, rough, nv) * 1.25 * (uFinish > 3.5 && uFinish < 5.5 ? 0.35 : 1.0);
+      if (uFinish < 3.5 || uFinish > 5.5) { float lc = dot(col, vec3(0.3, 0.59, 0.11)); col = mix(vec3(lc) * vec3(1.05, 1.0, 0.92), col, uFinish < 1.5 ? 0.45 : 0.85) * 1.75; }                                             // steel takes its colour from the light, and this one is yours
+    }
 #endif
     col *= uBright * uDark / 0.8;
     float lum = dot(col, vec3(0.299, 0.587, 0.114)); col = max(mix(vec3(lum), col, 1.06), 0.0);
@@ -545,7 +563,7 @@ export function createRenderer(canvas, opts = {}) {
     gl.enableVertexAttribArray(2); gl.vertexAttribPointer(2, 3, gl.FLOAT, false, STRIDE_B, 24);
     gl.enableVertexAttribArray(3); gl.vertexAttribPointer(3, 2, gl.FLOAT, false, STRIDE_B, 36);
   }
-  const FINISH = { gunmetalS: 1, polymerS: 2, gunwoodS: 3, gloveS: 4, skinS: 5 };
+  const FINISH = { gunmetalS: 1, polymerS: 2, gunwoodS: 3, gloveS: 4, skinS: 5, brassS: 6, lensS: 7 };
   function setTex(name) {
     if (state.curTex === name) return;
     if (state.curTex in FINISH || name in FINISH) gl.uniform1f(U.uFinish, FINISH[name] || 0);

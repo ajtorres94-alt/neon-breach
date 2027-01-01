@@ -607,7 +607,7 @@ function cycleWeapon(dir) {
 function startReload() {
   const w = wdef(S.cur), inv = S.inv[S.cur];
   if (!inv || S.reloadEnd || inv.mag >= w.mag || inv.reserve <= 0) return;
-  S.reloadEnd = now() + w.reload; S.rlCues = new Set(); if (audio.hasSample('reload')) audio.play('reload');
+  if (OB.active()) send({ t: 'rl' }); S.reloadEnd = now() + w.reload; S.rlCues = new Set(); if (audio.hasSample('reload')) audio.play('reload');
 }
 function finishReload() {
   const w = wdef(S.cur), inv = S.inv[S.cur];
@@ -848,7 +848,7 @@ function drawViewmodel(t, cam) { if (window.__noVm) return;                 // t
   const line = kit && scopeLine(id, kit, scopeHeights()), ad = line || gun.ads || { y: 0.105, z: -0.03 };
   const pst = gun.meta && gun.grip - gun.fore < 0.1;                  // pistols are held further out, so both hands show
   let x = lerp(pst ? 0.15 : 0.18, 0, a), y = lerp(pst ? -0.165 : gun.meta ? -0.185 : -0.2, -ad.y, a), z = lerp(pst ? -0.52 : gun.meta ? -0.42 : -0.38, clamp(-0.3 - ad.z, -0.5, -0.22), a);
-  x += Math.cos(S.bob) * 0.012 * sp * bob; y += Math.abs(Math.sin(S.bob)) * 0.014 * sp * bob;
+  const still = 1 - 0.85 * a; x += Math.cos(S.bob) * 0.015 * sp * bob * still; y += (Math.abs(Math.sin(S.bob)) * 0.017 - 0.006) * sp * bob * still;                       // a lying figure of eight, the gun rolling a little with every step
   z += S.vmKick * 0.07; y += S.vmKick * 0.012;
   let tilt = S.vmKick * 0.12;
   if (bob) {                                                        // breathing (slower and smaller when aiming or crouched) and the drag of a quick turn
@@ -856,19 +856,25 @@ function drawViewmodel(t, cam) { if (window.__noVm) return;                 // t
     x += (Math.sin(br * 0.7) * 0.0022 * amp) + (S.swX || 0) * 0.0045 * lag; y += Math.sin(br) * 0.0034 * amp - (S.swY || 0) * 0.0035 * lag; tilt += Math.sin(br + 0.6) * 0.004 * amp;
   }
   const tt = now();
-  let rl = null, yawG = 0, rollG = 0;
+  let rl = null, yawG = Math.sin(S.bob) * 0.012 * sp * bob * still, rollG = Math.cos(S.bob) * 0.022 * sp * bob * still, rack = 0;
+  const e3 = (v) => { v = clamp(v, 0, 1); return v * v * (3 - 2 * v); };
+  if (bob && !gun.melee) {                                          // brought up from the hip with the muzzle low and the far side showing, past the line and back onto it, and the action worked
+    const d = window.__drawP ?? (tt - (S.switchEnd - 0.3 * (w.swap || 1))) / 0.72; if (d >= 0 && d < 1) { const k = 1 - e3(d / 0.50), over = Math.sin(clamp((d - 0.42) / 0.5, 0, 1) * Math.PI) * 0.055; y -= k * 0.20 - over * 0.16; x += k * 0.05; z += k * 0.05; tilt += over * 0.9 - k * 0.55; rollG += k * 0.75 - over * 0.8; yawG += k * 0.30; rack = d > 0.5 && d < 0.84 ? Math.sin((d - 0.5) / 0.34 * Math.PI) : 0; }
+    // left alone for a while you look it over: turned to one side, then the other
+    if (sp > 0.05 || a > 0.05 || S.vmKick > 0.02 || S.reloadEnd || tt - S.meleeAt < 1) S.idleAt = tt; const u = window.__idleP ?? ((tt - (S.idleAt || tt) - 7) % 16) / 3.2; if (u > 0 && u < 1 && (window.__idleP != null || tt - (S.idleAt || tt) > 7)) { const q = e3(u / 0.2) * (1 - e3((u - 0.82) / 0.18)), side = 1 - 2 * e3((u - 0.44) / 0.14); rollG += q * side * 0.42; yawG += q * (0.20 + side * 0.16); tilt += q * 0.13; x -= q * 0.045; y += q * 0.02; }
+  }
   if (S.reloadEnd || window.__reloadP != null) {                    // per-gun reload animation (client/reload.js)
     const prog = clamp(window.__reloadP != null ? window.__reloadP : 1 - (S.reloadEnd - tt) / w.reload, 0, 1);
     rl = reloadPose(id, gun, w, prog);
     if (rl) {
-      x += rl.g[0]; y += rl.g[1]; z += rl.g[2]; if (gun.meta) { const up = Math.min(1, 2.5 * Math.sin(prog * Math.PI)); y += 0.075 * up; x -= 0.05 * up; } tilt += rl.g[3]; yawG = rl.g[4]; rollG = rl.g[5];
+      x += rl.g[0]; y += rl.g[1]; z += rl.g[2]; if (gun.meta) { const up = Math.min(1, 2.5 * Math.sin(prog * Math.PI)); y += 0.075 * up; x -= 0.05 * up; } tilt += rl.g[3]; yawG += rl.g[4]; rollG += rl.g[5];
       if (window.__reloadP == null && S.reloadEnd) { S.rlCues = S.rlCues || new Set(); for (const [ct, cn] of rl.cue) { const key = cn + ct; if (prog >= ct && !S.rlCues.has(key)) { S.rlCues.add(key); if (!audio.hasSample('reload')) audio.play(cn); } } }
     } else { const dip = Math.sin(prog * Math.PI); y -= dip * 0.14; tilt -= dip * 0.5; x += dip * 0.04; }
   }
   if (gun.melee) {                                                  // held up and to the side, and swung by hand-made key poses (client/melee.js)
     const q = viewPose(id, window.__swingP != null ? window.__swingP : swingU(id, S.swingAt, tt), window.__swingN ?? (S.swingN || 0)); const bx = x - 0.18, by = y + 0.2 - (gun.meta ? 0 : 0); x = q[0] + bx * 0.6; y = q[1] + (by - ad.y * 0) * 0.6; z = q[2]; yawG = q[3]; tilt = q[4]; rollG = q[5];
   }
-  if (tt < S.switchEnd) { const p = (S.switchEnd - tt) / 0.3; y -= p * 0.18; tilt -= p * 0.4; }
+  if (tt < S.switchEnd && (gun.melee || !bob)) { const p = (S.switchEnd - tt) / 0.3; y -= p * 0.18; tilt -= p * 0.4; }
   { const sr = S.sprintT || 0; x += sr * 0.1; y -= sr * 0.06; z += sr * 0.03; tilt -= sr * 0.5; }                // gun lowered and angled while sprinting
   if (OB.active()) {                                                // the shove: the whole gun, both hands and both arms go together: drawn back, turned side-on and driven forward (or straight in with a bayonet)
     const sp3 = window.__shoveP != null ? window.__shoveP : (tt - S.meleeAt) / 0.46;
@@ -887,7 +893,7 @@ function drawViewmodel(t, cam) { if (window.__noVm) return;                 // t
   const gold = id === 'golden';
   // local (weapon-space) point -> view space, rotated about X by `tilt`
   const P = (lx, ly, lz) => [x + lx * gm[0] + ly * gm[3] + lz * gm[6], y + lx * gm[1] + ly * gm[4] + lz * gm[7], z + lx * gm[2] + ly * gm[5] + lz * gm[8]];
-  drawGun(R, gun, { origin: P(0, 0, 0), yaw: yawG, pitch: tilt, roll: rollG, accent, gold, smooth: true, kick: Math.min(1, S.vmKick * 1.3), pump: rl ? rl.pump || 0 : 0, noMag: !!(rl && rl.noMag), kit });
+  drawGun(R, gun, { origin: P(0, 0, 0), yaw: yawG, pitch: tilt, roll: rollG, accent, gold, smooth: true, kick: Math.min(1, Math.max(S.vmKick * 1.3, rack)), pump: rl ? rl.pump || 0 : 0, noMag: !!(rl && rl.noMag), kit });
   if (kit && a > 0.5 && line && !w.scoped) { const q = P(0, ad.y, ad.z - 0.06); R.sphere(q[0], q[1], q[2], 0.0011, 0.0011, 0.0011, t - (S.killAt || -9) < 0.35 ? [1, 0.1, 0.05] : [1, 0.25, 0.15], 1); }
   const mzAdd = kit ? muzzleAdd(kit) : 0;
   { const mv = P(0, 0.02, gun.muzzle - 0.03 - mzAdd), vf = Math.max(0.6, cam.fov * 0.62 + 0.1), asp = R.gl.canvas.width / R.gl.canvas.height, th = Math.tan(vf / 2);

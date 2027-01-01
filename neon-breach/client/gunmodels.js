@@ -10,7 +10,7 @@ let index = null, handIndex = null, hands = null, started = null;
 const files = new Map();                                             // gun id -> { buf } once loaded, null while loading or failed
 
 /** Unpack one part. `keep(cls)` picks classes, `col(rgb, cls)` maps the baked colour. `cut`: boxes [z0, z1, y0, y1]; triangles whose middle falls in one are left out (a stock or a sight that a fitted part replaces). */
-function unpack(buf, nv, [v0, , i0, ni], keepCls, col, cut) {
+function unpack(buf, nv, [v0, , i0, ni], keepCls, col, cut, soft = false) {
   const d = new DataView(buf), at = nv * 20 + i0 * 2, vtx = (i) => (v0 + d.getUint16(at + i * 2, true)) * 20; let n = 0, T = 0;
   const gone = cut ? (t) => { let y = 0, z = 0; for (let q = 0; q < 3; q++) { const o = vtx(t + q); y += d.getFloat32(o + 4, true) / 3; z += d.getFloat32(o + 8, true) / 3; } return cut.some(b => z > b[0] && z < b[1] && y > b[2] && y < b[3]); } : () => false;
   const keep = (c) => keepCls(c) && !gone(T);
@@ -18,10 +18,12 @@ function unpack(buf, nv, [v0, , i0, ni], keepCls, col, cut) {
   const out = new Float32Array(n * G.STRIDE); let k = 0;
   for (let t = 0; t < ni; t += 3) {
     T = t; if (!keep(d.getUint8((v0 + d.getUint16(at + t * 2, true)) * 20 + 15))) continue;
+    // how sharply this triangle bends (radians per centimetre): where the finish has rubbed off. Flat plates 0, barrels about 1, the edge of a milled part 5 and up
+    let bend = 0; if (!soft) for (let q = 0; q < 3; q++) { const a = vtx(t + q), b = vtx(t + (q + 1) % 3); let dn = 0, dp = 0; for (let k = 0; k < 3; k++) { dn += ((d.getInt8(a + 12 + k) - d.getInt8(b + 12 + k)) / 127) ** 2; dp += (d.getFloat32(a + k * 4, true) - d.getFloat32(b + k * 4, true)) ** 2; } bend = Math.max(bend, Math.sqrt(dn) / Math.max(Math.sqrt(dp), 2e-4) / 100); }
     for (let q = 0; q < 3; q++, k += G.STRIDE) {
       const o = (v0 + d.getUint16(at + (t + q) * 2, true)) * 20, c = col([d.getUint8(o + 16) / 255, d.getUint8(o + 17) / 255, d.getUint8(o + 18) / 255], d.getUint8(o + 15));
       for (let a = 0; a < 3; a++) { out[k + a] = d.getFloat32(o + a * 4, true); out[k + 3 + a] = d.getInt8(o + 12 + a) / 127; out[k + 6 + a] = c[a]; }
-      out[k + 9] = out[k + 2] * 6; out[k + 10] = out[k + 1] * 6;
+      out[k + 9] = soft ? out[k + 2] * 6 : bend; out[k + 10] = soft ? out[k + 1] * 6 : 0;
     }
   }
   return out;
@@ -84,7 +86,7 @@ export function drawThrowModel(R, id, at, rot, { low = false } = {}) {
 export const gunReady = (id) => { const f = files.get(id); if (!f && index && !files.has(id)) loadGun(id); return !!f; };
 
 // ---- guns. Class: 0 blued steel, 1 polymer, 2 wood, 3 olive polymer, 4 bare steel, 5 brass, 6 lens, 7 lit dot, 8 accent
-const GROUPS = [['gunmetalS', [0, 4], 0.5, 0], ['polymerS', [1, 3, 8], 0.22, 0], ['gunwoodS', [2], 0.3, 0], ['plain', [5, 6], 0.7, 0], ['plain', [7], 0, 1]];
+const GROUPS = [['gunmetalS', [0, 4], 0.5, 0], ['polymerS', [1, 3, 8], 0.22, 0], ['gunwoodS', [2], 0.3, 0], ['brassS', [5], 0.7, 0], ['lensS', [6], 1.2, 0], ['plain', [7], 0, 1]];
 /** Draw one part of a gun (body | mov | mag | pump | lod1 | lod2) with its origin at `at` and orientation `rot`. `about` re-centres the part (loose magazines turn about their middle). */
 export function drawGunPart(R, id, part, at, rot, { gold = false, scale = 1, about = null, cut = null } = {}) {
   const f = files.get(id), p = f && index[id].parts[part]; if (!p) return false;
@@ -126,7 +128,7 @@ export function drawHandModel(R, pose, mirror, skin, glove, M, pos, lod = 0) {
   const q = (c) => c.map(v => Math.round(v * 30)).join('.');
   for (const [tex, cls, tint, spec] of [['gloveS', [0, 2], glove, 0.1], ['skinS', [1], skin, 0.3]]) {
     const mesh = R.loftMesh(`handB:${pose}${lod}${mirror ? 'm' : ''}:${tex}:${q(tint)}`, () => {
-      const m = unpack(hands, handIndex.nv, handIndex.parts[pose + (lod ? 1 : 0)], c => cls.includes(c), (c, k) => c.map((v, a) => v * 1.6 * tint[a] * (k === 2 ? 0.55 : 1)));
+      const m = unpack(hands, handIndex.nv, handIndex.parts[pose + (lod ? 1 : 0)], c => cls.includes(c), (c, k) => c.map((v, a) => v * 1.6 * tint[a] * (k === 2 ? 0.55 : 1)), null, true);
       if (mirror) for (let i = 0; i < m.length; i += G.STRIDE * 3) { for (let v = 0; v < 3; v++) { m[i + v * G.STRIDE] *= -1; m[i + v * G.STRIDE + 3] *= -1; } for (let a = 0; a < G.STRIDE; a++) { const x = m[i + G.STRIDE + a]; m[i + G.STRIDE + a] = m[i + 2 * G.STRIDE + a]; m[i + 2 * G.STRIDE + a] = x; } }
       return m;
     });

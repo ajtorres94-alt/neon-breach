@@ -1,6 +1,6 @@
 // What a survivor's body does while something has hold of them. Four pictures, all moving: on your back under the Lurker and under the Rammer's fists, carried off by the Rammer,
 // and on the end of the Tether's tongue (dragged on your heels, then held up by the throat). pinPose() is plain numbers (test/pinned.js checks them); client/avatar.js drawPinned() draws them.
-import { RIP, RAKE } from './rip.js';
+import { RIP, RAKE, fists } from './rip.js';
 const TAU = Math.PI * 2, clamp = (v, a, b) => Math.max(a, Math.min(b, v)), mix = (a, b, k) => a + (b - a) * k, ease = (u) => { u = clamp(u, 0, 1); return u * u * (3 - 2 * u); };
 /** Where each of them has its teeth in you, last frame: id -> { at(x, y, z): body space (from the hips: right, up, back) -> world, neck, head, w: half the width of the shoulders }. client/tongue.js winds round it. */
 export const HELD = new Map();
@@ -18,6 +18,10 @@ export function pinPose(how, t, u, n = 0, since = null) {
     o.lie = true; o.pit = mix(0.15, Math.PI / 2 - 0.10 - buck * 0.8, k) - jolt * 0.16; o.hip = mix(0.86, 0.155 + buck, ease(u / 0.34)); o.off = mix(0, guard ? -0.05 : 0.16, k); o.roll = s(4.1) * 0.13 + jolt * 0.10 * (Math.floor(t * RIP * 2 - 0.9) & 1 ? 1 : -1); o.twist = s(6.7, 1) * 0.20;
     o.head = o.pit - 0.42 - jolt * 0.35 + s(7.9) * 0.10; o.side = s(5.9, 2) * 0.42;
     const face = (x) => [x * 0.05 + s(11, x) * 0.02, 0.63 + s(9, x) * 0.03, -0.24 - jolt * 0.03], push = (x) => [x * (0.17 + s(6.1, x) * 0.07), 0.44 + s(7.3, x) * 0.08, -0.60 + jolt * 0.20 + s(10, x) * 0.05];
+    if (guard) {                                                                                                                                                       // it has you by the chest: up at arm's length, legs kicking, and down again with everything it has
+      const q = (fists(blow) + 1) / 2, up = ease(q), lash = (x, f) => s(f, x) * 0.16 * up; o.hip = mix(o.hip, 0.94, up * k); o.pit = mix(o.pit, 0.86, up * k); o.off = mix(o.off, 0.04, up); o.roll *= 1 - 0.5 * up; o.head = mix(o.pit - 0.35, o.pit + 0.30, up) - jolt * 0.5;
+      o.hands = [[mix(-0.20, -0.46, up) + lash(1, 9), mix(0.60, 0.56, up) + lash(2, 11), mix(-0.30, -0.12, up) + jolt * 0.1], [0.07, 0.42, -0.30]]; o.feet = [0, 1].map(i => { const w = Math.sin(t * 9 + i * 2.7 + n); return [(i ? 1 : -1) * 0.14, mix(i ? -0.62 : -0.80, -0.80 + Math.max(0, w) * 0.16, up), mix(-0.04, w * 0.20 - 0.05, up)]; }); o.knee = [0, 1, -0.4]; return o;
+    }
     if (guard) o.hands = [-1, 1].map(x => [x * (0.06 + 0.10 * (1 - jolt)) + s(8, x) * 0.02, 0.62 + jolt * 0.05, -0.34 + jolt * 0.10]);                                                          // both arms up in front of the face, driven down by every fist
     else { const a = face(-1), b = push(-1), c = push(1), d = face(1); o.hands = [a.map((v, i) => mix(v, b[i], swap)), c.map((v, i) => mix(v, d[i], swap))]; }
     o.feet = [0, 1].map(i => { const q = (t * (1.55 + i * 0.22) + n * 0.37 + i * 0.5) % 1, out = q < 0.35 ? ease(q / 0.35) : 1 - ease((q - 0.35) / 0.65); return [(i ? 1 : -1) * (0.15 + 0.05 * (1 - out)), -0.46 - out * 0.38, -0.02 - Math.sin(q * Math.PI) * 0.10]; }); o.knee = [0, 1, -0.4];

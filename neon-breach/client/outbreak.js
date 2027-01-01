@@ -21,6 +21,7 @@ import { RIP, RAKE } from './rip.js';
 import { own } from './attacks.js';
 import { MOUTHS, drawTongue, drawSlime } from './tongue.js';
 import { screamTick, pinAlerts } from './distress.js';
+import { track } from './survive.js';
 import { syncCars, drawCars, resetCars } from './cars.js';
 import { obWeapon, cleanKit, EMPTY, partOf, describe, slotOk, SLOT_COLORS, slotCss } from '/shared/gunsmith.js';
 import { loadKits, drawKitPart, loadMelee, drawMeleeModel, loadThrow } from './gunmodels.js';
@@ -40,7 +41,7 @@ export const OB = {
   heli: null, falls: new Map(), light: true, beam: true,
   ents: new Map(), corpses: [], oj: new Map(), ar: [], st: null, dynKey: '',
   splats: [], me: null, msgUntil: 0, chapterMsg: null, groanAt: 0, cueAt: {}, tension: 0, hordeAt: -99, bruteOn: false, weeperNear: 0,
-  ghost: false, cls: null, nospawn: '', leap: null, useHeld: false, healHeld: false, lastAtk: new Map(), blows: new Map(), plain: new Set(), swat: new Map(), ripAt: new Map(), tongues: new Map(), licks: new Map(), pounds: new Map(), pinned: new Map(), cries: new Map(), vomits: [], bileT: 0, stam: SURV.stamina, stamAt: 0, winded: false, sprinting: false, doorK: new Map(), dealt: [],
+  ghost: false, cls: null, nospawn: '', leap: null, useHeld: false, healHeld: false, lastAtk: new Map(), blows: new Map(), plain: new Set(), swat: new Map(), ripAt: new Map(), tongues: new Map(), licks: new Map(), pounds: new Map(), did: new Map(), winds: new Map(), threw: new Map(), upAt: new Map(), uses: new Map(), pinned: new Map(), cries: new Map(), vomits: [], bileT: 0, stam: SURV.stamina, stamAt: 0, winded: false, sprinting: false, doorK: new Map(), dealt: [],
 };
 
 export function init(ctx) { C = ctx; buildDom(); window.__ob = OB; }
@@ -81,7 +82,7 @@ function syncDyn(key) {
 }
 
 export function onMatch(m) {
-  OB.ents.clear(); OB.corpses = []; OB.oj.clear(); OB.heli = null; OB.falls.clear(); resetUsables(); resetCars(); OB.blows.clear(); OB.plain.clear(); OB.swat.clear(); OB.ripAt.clear(); OB.tongues.clear(); OB.licks.clear(); OB.pinned.clear(); OB.pounds.clear(); OB.cries.clear(); OB.ar = []; clearBlaze(); initBlaze(() => C.game.map.boxes, C.gore); OB.dynKey = '__'; OB.chapterMsg = null; OB.ghost = false; OB.cls = null; OB.tension = 0; OB.bruteOn = false;
+  OB.ents.clear(); OB.corpses = []; OB.oj.clear(); OB.heli = null; OB.falls.clear(); resetUsables(); resetCars(); OB.blows.clear(); OB.plain.clear(); OB.swat.clear(); OB.ripAt.clear(); OB.tongues.clear(); OB.licks.clear(); OB.pinned.clear(); OB.pounds.clear(); OB.did.clear(); OB.winds.clear(); OB.threw.clear(); OB.upAt.clear(); OB.cries.clear(); OB.ar = []; clearBlaze(); initBlaze(() => C.game.map.boxes, C.gore); OB.dynKey = '__'; OB.chapterMsg = null; OB.ghost = false; OB.cls = null; OB.tension = 0; OB.bruteOn = false;
   loadThrow(); OB.stam = SURV.stamina; OB.winded = OB.sprinting = false; OB.doorK.clear(); OB.dealt = []; OB.found = new Set(); OB.kits = {}; if (MODES[m.mode] && MODES[m.mode].outbreak) { loadKits(); loadMelee(); } sendKit();
   OB.info = m.ob || {}; document.body.classList.toggle('outbreak', !!(MODES[m.mode] && MODES[m.mode].outbreak));
   if (MODES[m.mode] && MODES[m.mode].outbreak) { audio.setMusic('dread'); C.banner(`CHAPTER ${OB.info.chapter || ''} · ${(OB.info.name || '').toUpperCase()}`, '#e8e2d0', 3200); }
@@ -159,7 +160,7 @@ export function update(dt, t) {
     e.pvx = lerp(e.pvx || 0, (e.rx - ox) / Math.max(dt, 1e-3), 0.3); e.pvz = lerp(e.pvz || 0, (e.rz - oz) / Math.max(dt, 1e-3), 0.3); if (e.k === 'brute') { if (e.hopped && e.st !== 14) { e.trod = null; tread(e, e.rx, e.ry, e.rz, 0, 6); tread(e, e.rx, e.ry, e.rz, 0.5, 9); } e.hopped = e.st === 14; }
     if (e.k !== 'common') trackHop(e, e.ry, t, dt, e.st === 14);
     e.speed = lerp(e.speed, sp, 1 - Math.exp(-dt * 6)); e.walk += e.speed * dt * 1.3;
-    if (e.k === 'brute') { const up = e.st === 2 || e.st === 3 || e.st === 8 ? 1 : 0; e.rear = (e.rear ?? up) + clamp(up - (e.rear ?? up), -dt * 2.6, dt * 4); if (e.st < 2 && e.speed > 1) tread(e, e.rx, e.ry, e.rz, apeTurns(e), e.speed); }
+    if (e.k === 'brute') { const up = e.st === 2 || e.st === 3 || e.st === 8 && t - (OB.winds.get(e.id) ?? -9) > 0.38 ? 1 : 0; e.rear = (e.rear ?? up) + clamp(up - (e.rear ?? up), -dt * 2.6, dt * 4); if (e.st < 2 && e.speed > 1) tread(e, e.rx, e.ry, e.rz, apeTurns(e), e.speed); }
   }
   for (const p of S().players.values()) if (p.team === 1 && p.o) { if (p.al && !p.o.gh) { const was = p.hopping; trackHop(p, p.ry, t, dt); if (was && !p.hopping && KIND_IDS[p.o.cl] === 'brute') { p.trod = null; tread(p, p.rx, p.ry, p.rz, 0, 6); tread(p, p.rx, p.ry, p.rz, 0.5, 9); } } else p.hopping = false; }      // the specials people play jump the same way
   for (const p of S().players.values()) if (p.team === 1 && p.al && p.o && KIND_IDS[p.o.cl] === 'brute' && p.speed > 1) tread(p, p.rx, p.ry, p.rz, apeTurns({ walk: p.walk, seed: (p.id * 0.37) % 1 }), p.speed);
@@ -204,11 +205,11 @@ export function onEvent(ev) {
       const v = s.players.get(ev.v), who = ev.v === myId ? 'YOU ARE' : who1(v, 'SOMEONE') + ' IS';
       voice(ev.a, { tongue: 'tether', carry: 'rammer', grab: 'crawler', web: 'spider' }[ev.k] || 'lurker', v, 1.3);
       if (ev.v === myId || s.team === 1 && ev.a === myId) C.toast(`${who} ${{ tongue: 'TETHERED', carry: 'BEING CARRIED OFF', grab: 'GRABBED BY A CRAWLER', web: 'STUCK IN A WEB' }[ev.k] || 'PINNED'}! ${ev.v === myId ? 'WAIT FOR HELP' : ev.k === 'carry' ? 'SHOOT IT, SHOVING WON\'T WORK' : ev.k === 'web' ? 'SHOVE THEM FREE OR SHOOT THE SPIDER' : 'SHOVE OR SHOOT IT OFF'}`, '#ff6a6a');
-      if (ev.k === 'tongue') OB.tongues.set(ev.a, ev.v);
+      if (ev.k === 'tongue') { OB.tongues.set(ev.a, ev.v); OB.did.set(ev.a, { k: 'tongue', t0: t }); }
       return true;
     }
     case 'unpin': OB.tongues.delete(ev.a); OB.licks.delete(ev.a); if (ev.v === myId) C.toast('FREED', '#8f8'); return true;
-    case 'tongue': if (ev.hit) OB.tongues.set(ev.i, ev.hit); else OB.whip = { a: ev.i, end: ev.end, t }; voice(ev.i, 'tether', ent(ev.i), 1.2); return true;
+    case 'tongue': OB.did.set(ev.i, { k: 'tongue', t0: t }); if (ev.hit) OB.tongues.set(ev.i, ev.hit); else OB.whip = { a: ev.i, end: ev.end, t }; voice(ev.i, 'tether', ent(ev.i), 1.2); return true;
     case 'down': { const v = s.players.get(ev.id); audio.play('downed', v ? sp(v.rx, v.ry, v.rz, 1.2) : {}); if (ev.id !== myId && s.team === 0) C.toast(`${who1(v)} IS DOWN!`, '#ff5050'); return true; }
     case 'revived': if (ev.id === myId) { C.toast(ev.bw ? 'REVIVED · ONE MORE AND YOU ARE DEAD' : 'REVIVED', ev.bw ? '#ddd' : '#8f8'); } audio.play('pickup'); return true;
     case 'healed': if (ev.id === myId) C.toast('HEALED', '#8f8'); audio.play('heal', ev.id === myId ? {} : { vol: 0.4 }); return true;
@@ -216,19 +217,19 @@ export function onEvent(ev) {
     case 'usestart': if (ev.v === myId && ev.id !== myId) C.toast(`${who1(s.players.get(ev.id))} IS REVIVING YOU`, '#8ef'); return true;
     case 'usecancel': return true;
     case 'biled': if (ev.id === myId) { OB.bileT = t; audio.play('bile'); } return true;
-    case 'vomit': { const e = ent(ev.i); OB.vomits.push({ x: ev.x, y: ev.y, z: ev.z, a: ev.a, t }); voice(ev.i, 'bloater', e, 1.2); return true; }
+    case 'vomit': { OB.did.set(ev.i, { k: 'vomit', t0: t }); const e = ent(ev.i); OB.vomits.push({ x: ev.x, y: ev.y, z: ev.z, a: ev.a, t }); voice(ev.i, 'bloater', e, 1.2); return true; }
     case 'pop': {                                                          // nothing is left of him but what flies
       C.gore.burst(ev.x, ev.y + 0.1, ev.z, t); audio.play('pop', sp(ev.x, ev.y, ev.z, 1.5)); for (let i = OB.corpses.length - 1; i >= 0; i--) { const c = OB.corpses[i]; if (c.k === 'bloater' && Math.hypot(c.x - ev.x, c.z - ev.z) < 1.5) OB.corpses.splice(i, 1); }
       const d = Math.hypot(ev.x - s.body.x, ev.z - s.body.z); if (d < 11) s.shake = Math.min(1, s.shake + 0.75 * (1 - d / 11)); return true;
     }
-    case 'spit': { const e = ent(ev.i); voice(ev.i, 'spitter', e, 1.2); return true; }
+    case 'spit': { OB.did.set(ev.i, { k: 'spit', t0: t }); const e = ent(ev.i); voice(ev.i, 'spitter', e, 1.2); return true; }
     case 'zi': for (const [id, a, y, sd, f] of ev.l) { const e = OB.ents.get(id); if (!e) continue; const o = e.hit, left = o ? o.f * Math.exp(-(t - o.t0) * 5) * 0.5 : 0; e.hit = { t0: t, a: a / 100, y: y / 100, s: sd / 100, f: Math.min(6, f / 10 + left) }; if (e.pc) e.pc.n = 0; } return true;                    // the body gives where it was hit
     case 'blaze': addBlaze(ev.i, ev.c, t); return true;
     case 'smoke': audio.play('exthiss', sp(ev.x, ev.y + 1, ev.z, 1.3)); return true;
     case 'gobhit': if (!ev.s) C.gore.puddle(ev.x, ev.y, ev.z, t); audio.play('bile', sp(ev.x, ev.y, ev.z, 0.45)); return true;
     case 'throwup': { const p = s.players.get(ev.id); if (ev.id === myId) { if (t - (s.throwAt ?? -9) > THROW.total) s.throwAt = t; s.throwK = ev.k; } else if (p) { p.throwAt = t; p.throwK = ev.k; } return true; }
     case 'acid': audio.play('acid', sp(ev.x, ev.y, ev.z, 1)); return true;
-    case 'windup': case 'rock': { const e = ent(ev.i); if (ev.e === 'windup' && e && e.k !== 'spider') voice(ev.i, 'brute', e, 1.4); if (ev.e === 'rock') audio.play('throw', e ? sp(e.rx, e.ry, e.rz, 1.5) : {}); return true; }
+    case 'windup': case 'rock': { (ev.e === 'windup' ? OB.winds : OB.threw).set(ev.i, t); const e = ent(ev.i); if (ev.e === 'windup' && e && e.k !== 'spider') voice(ev.i, 'brute', e, 1.4); if (ev.e === 'rock') audio.play('throw', e ? sp(e.rx, e.ry, e.rz, 1.5) : {}); return true; }
     case 'rockhit': C.spark([ev.x, ev.y, ev.z], 24, [0.55, 0.52, 0.48], 7); audio.play('boom', sp(ev.x, ev.y, ev.z, 0.8)); s.shake = Math.min(1, s.shake + 0.5); return true;
     case 'punch': { const plain = struck(ev.i, t, 'brute'); if (plain) { OB.swat.set(ev.i, t); audio.play('swipe', { ...sp(ev.x, ev.y, ev.z, 1.5), rate: 0.6 }); } } voice(ev.i, 'brute', ent(ev.i), 1.2); audio.play('hit_brute', sp(ev.x, ev.y, ev.z, 1.4)); flesh(ev.v, 1); C.spark([ev.x, ev.y, ev.z], 10, [0.8, 0.75, 0.7], 5); OB.lastAtk.set(ev.i, t); return true;
     case 'claw': { const e = ent(ev.i), k = e && (e.k || e.o && KIND_IDS[e.o.cl]), plain = struck(ev.i, t, k); if (e && voiced(k)) voice(ev.i, k, e, 0.75); if (e && plain && k !== 'brute') audio.play('swipe', { ...sp(e.rx, e.ry + 1, e.rz, 1.2), rate: SWING[k] || 1 }); else if (e && (voiced(k) || k === 'weeper') && k !== 'brute') audio.play('hit_' + k, sp(e.rx, e.ry + 1, e.rz, 1.1)); else if (e && Math.random() < 0.6) audio.play('claw', sp(e.rx, e.ry, e.rz, 0.6)); if (ev.v) flesh(ev.v, k && k !== 'common' ? 1 : 0.7); } return true;
@@ -251,6 +252,7 @@ export function onEvent(ev) {
       const W = MELEE[ev.w], mine = ev.id === myId; ev.p.forEach((q, i) => { if (q[3] === 1) { C.spark(q, 5, [0.32, 0.02, 0.02], 3); if (i < 3) C.flesh(q, t); } else C.spark(q, 7, q[3] === 2 ? [0.8, 0.75, 0.6] : [1, 0.8, 0.45], 3.5); });
       if (!ev.p.length) return true; const q = ev.p[0], bone = q[3] !== 1; audio.play(bone ? 'tink' : 'meleehit', mine ? { vol: 1 } : sp(q[0], q[1], q[2], 0.8)); if (mine) { s.shake = Math.min(1, s.shake + (W && W.rate < 1 ? 0.35 : 0.12)); } return true;
     }
+    case 'reload': { const p = s.players.get(ev.id); if (p && ev.id !== myId) { p.rlAt = t; p.rlDur = ev.d; } return true; }
     case 'shove': { const p = s.players.get(ev.id); if (p) p.meleeAt = t; if (ev.id === myId) s.meleeAt = t; audio.play(ev.hit ? 'meleehit' : 'melee', ev.id === myId ? { vol: 0.8 } : (p ? sp(p.rx, p.ry, p.rz, 0.6) : {})); return true; }
     case 'alarm': audio.play('alarm'); return true;
     case 'radio': audio.play('radio'); C.banner(`YOU CALLED ${finaleOf(ev.n).leaves || 'THE BOAT'} · HOLD OUT`, '#9fd', 2600); return true;
@@ -360,11 +362,13 @@ export function extraLights(cam, t) {
 }
 
 // ------------------------------------------------------------------ rendering
+/** What its special attack has it doing: { k, age } for a couple of seconds after the event (client/manners.js). */
+function doing(id, t) { const d = OB.did.get(id); if (!d) return null; const age = t - d.t0; if (age > 2 && d.k !== 'tongue') { OB.did.delete(id); return null; } return { k: d.k, age }; }
 /** Is the one on the end of this Tether's tongue within reach of its claws? */
 function nearVictim(a, id) { const v = id && S().players.get(id); if (!v) return false; const me = id === C.game.myId, d = Math.hypot((me ? S().body.x : v.rx) - a.rx, (me ? S().body.z : v.rz) - a.rz); return d < 1.7; }
 function entFromPlayer(p, t) {
   const low = p.o.pv && S().players.get(p.o.pv), ly = low && low.o && low.o.ly;
-  return { id: p.id, k: KIND_IDS[p.o.cl] || 'lurker', rx: p.rx, ry: p.ry, rz: p.rz, ra: ly ?? p.ra, st: p.o.ch ? (p.o.ch === 1 ? 12 : 11) : p.o.pv ? 5 : p.o.li ? 10 : p.hopping ? 14 : (p.speed > 1 ? 1 : 0), hop: p.hop, landAt: p.landAt, walk: p.walk, speed: p.speed, seed: (p.id * 0.37) % 1, atk: OB.lastAtk.get(p.id) || -9, atkN: OB.blows.get(p.id) || 0, plain: OB.plain.has(p.id), near: !!p.o.pv && nearVictim(p, p.o.pv), pound: p.o.pv && !p.o.ch ? poundAge(p.id, t) : null, pin: p.o.pv || 0 };
+  return { id: p.id, k: KIND_IDS[p.o.cl] || 'lurker', rx: p.rx, ry: p.ry, rz: p.rz, ra: ly ?? p.ra, st: p.o.ch ? (p.o.ch === 1 ? 12 : 11) : p.o.pv ? 5 : p.o.li ? 10 : p.hopping ? 14 : (p.speed > 1 ? 1 : 0), hop: p.hop, landAt: p.landAt, walk: p.walk, speed: p.speed, seed: (p.id * 0.37) % 1, atk: OB.lastAtk.get(p.id) || -9, atkN: OB.blows.get(p.id) || 0, plain: OB.plain.has(p.id), did: doing(p.id, t), wind: t - (OB.winds.get(p.id) ?? -9), threw: t - (OB.threw.get(p.id) ?? -9), near: !!p.o.pv && nearVictim(p, p.o.pv), pound: p.o.pv && !p.o.ch ? poundAge(p.id, t) : null, pin: p.o.pv || 0 };
 }
 /** A faint yellow glow in front of each pair of eyes that is turned towards you. */
 function eyes(R, p, e, cam, d) {
@@ -390,7 +394,7 @@ export function drawWorld(R, t, cam) {
     if (d > 62) continue;
     if (t > e.visAt) { e.visAt = t + 0.12 + e.seed * 0.1; e.vis = d < 7 || seen(cam, e, d); if (e.vis) e.visT = t; }                                              // the ones behind walls cost nothing
     if (!e.vis && t - (e.visT || 0) > 0.35) continue;
-    e.atk = OB.lastAtk.get(e.id) || -9; e.atkN = OB.blows.get(e.id) || 0; e.plain = OB.plain.has(e.id); if (e.k === 'tether') e.near = nearVictim(e, e.pin); if (e.k === 'rammer') e.pound = e.st === 5 && e.pin ? poundAge(e.id, t) : null;
+    e.atk = OB.lastAtk.get(e.id) || -9; e.atkN = OB.blows.get(e.id) || 0; e.plain = OB.plain.has(e.id); if (e.k === 'tether') e.near = nearVictim(e, e.pin); e.did = doing(e.id, t); if (e.k === 'brute') { e.wind = t - (OB.winds.get(e.id) ?? -9); e.threw = t - (OB.threw.get(e.id) ?? -9); } if (e.k === 'rammer') e.pound = e.st === 5 && e.pin ? poundAge(e.id, t) : null;
     eyes(R, drawInfected(R, e, t, { batch: true, heat }), e, cam, d); shown++;
   }
   for (const p of s.players.values()) {
@@ -543,9 +547,12 @@ function heldNow() {
 /** Should a survivor be drawn lying on the ground? Returns a pose patch for drawSoldier. */
 export function survivorPose(pl, t) {
   if (!pl.o) return null;
-  if (pl.o.st === ST.DOWN) return { al: false, deadAt: t - 3, death: { type: 'back', push: [Math.sin(pl.id), Math.cos(pl.id)], t0: t - 3, hs: false } };
+  const lowNow = pl.o.st === ST.DOWN || pl.o.st === ST.PINNED || !!pl.o.fl, was0 = OB.upAt.get(pl.id); if (lowNow) OB.upAt.set(pl.id, t); const rise = lowNow || was0 == null ? 0 : Math.max(0, 1 - (t - was0) / 0.55); if (!lowNow && was0 != null && !rise) OB.upAt.delete(pl.id);
+  const life = pl.al && pl.o.st === ST.OK ? (pl.hp || 0) + (pl.o.tp || 0) : 100, step = pl.step || track(pl, t, life < 40);
+  if (pl.o.st === ST.DOWN) { const by = [...S().players.values()].find(q => q.o && q.o.ut === pl.id && q.o.u != null && q.id !== pl.id); return { al: false, deadAt: t - 3, death: { type: 'back', push: [Math.sin(pl.ra), Math.cos(pl.ra)], t0: t - 3, hs: false }, pin: { how: by ? 'helped' : 'down', u: 1, yaw: pl.ra, p: by ? by.o.u / 100 : 0 } }; }
+  if (pl.al && pl.o.st === ST.OK && pl.o.u != null && (pl.o.uk === 'r' || pl.o.uk === 'h')) { const q = pl.o.ut !== pl.id && S().players.get(pl.o.ut), d = q ? [q.rx - pl.rx, q.rz - pl.rz] : null, use = OB.uses.get(pl.id) || t; if (!OB.uses.has(pl.id)) OB.uses.set(pl.id, t); return { speed: 0, step, pin: { how: pl.o.uk === 'r' ? 'help' : 'heal', u: t - use, yaw: d && Math.hypot(...d) > 0.1 ? Math.atan2(-d[0], -d[1]) : pl.ra } }; } OB.uses.delete(pl.id);
   if (pl.o.fl) return { al: false, deadAt: t - 3, death: { type: 'back', push: [Math.sin(pl.id), Math.cos(pl.id)], t0: t - (pl.o.fl === 1 ? 0.45 : 3) } };
-  if (pl.o.st !== ST.PINNED) { if (OB.pinned.has(pl.id)) OB.pinned.delete(pl.id); return null; }
+  if (pl.o.st !== ST.PINNED) { if (OB.pinned.has(pl.id)) OB.pinned.delete(pl.id); return { step, rise }; }
   const by = holder(pl.id), kind = by && kindOf(by), me = pl.id === C.game.myId, x = me ? S().body.x : pl.rx, z = me ? S().body.z : pl.rz;
   if (kind === 'crawler') return { speed: 0, rp: -0.75, lean: Math.sin(t * 9 + pl.id) * 0.45, crouch: Math.sin(t * 2.3 + pl.id) > 0.75 };
   const rushing = by && (by.st === 11 || by.o && by.o.ch), d = by ? Math.hypot(by.rx - x, by.rz - z) : 0, was = OB.pinned.get(pl.id), how = kind === 'lurker' ? 'rip' : kind === 'rammer' ? (rushing ? 'carry' : 'pummel') : kind === 'tether' ? (d > (was && was.how === 'choke' ? 2.1 : 1.6) ? 'drag' : 'choke') : null;

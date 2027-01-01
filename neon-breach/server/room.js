@@ -372,6 +372,7 @@ export class Room {
       case 'laser': return this.onLaser(p, msg);
       case 'throw': return this.onThrow(p, msg);
       case 'melee': return this.onMelee(p);
+      case 'rl': { const t = Date.now() / 1000, w = WEAPONS[p.wpn]; if (!this.outbreak || !p.alive || p.team !== 0 || !w || !w.reload || t < (p.rlAt || 0)) return; p.rlAt = t + 0.5; return this.emit({ e: 'reload', id: p.id, d: w.reload }); }      // only so that the others see it
       case 'use': if (this.ob && this.phase === 'play') this.ob.onUse(p, msg.h ? 1 : 0); return;
       case 'kit': { const k = msg.k && typeof msg.k === 'object' ? msg.k : {}; p.plan = {}; for (const id of WEAPON_IDS) if (k[id]) { const c = cleanKit(id, k[id]); if (c !== EMPTY) p.plan[id] = c; } if (this.ob && p.team === 0) this.ob.refit(p, Array.isArray(msg.f) ? msg.f.slice(0, 6) : []); return; }      // what they would like on each gun; what is on it depends on the parts they have found
       case 'swing': if (this.ob && this.phase === 'play') this.ob.onSwing(p, msg.w); return;
