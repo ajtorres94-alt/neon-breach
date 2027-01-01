@@ -5,13 +5,13 @@ const TAU = Math.PI * 2, clamp = (v, a, b) => Math.max(a, Math.min(b, v)), mix =
 /** Where each of them has its teeth in you, last frame: id -> { at(x, y, z): body space (from the hips: right, up, back) -> world, neck, head, w: half the width of the shoulders }. client/tongue.js winds round it. */
 export const HELD = new Map();
 /** Seconds since the last blow landed on you: the Lurker's claws and the Rammer's fists keep time by the clock (client/models.js), so the body can answer each one. */
-export const sinceBlow = (how, t) => how === 'rip' ? ((t * RIP * 2 - 0.9) % 1 + 1) % 1 / (RIP * 2) : how === 'choke' ? ((t * RAKE * 2 - 0.9) % 1 + 1) % 1 / (RAKE * 2) : how === 'pummel' ? (((t * 7.5 - 1.5 * Math.PI) / TAU) % 1 + 1) % 1 * TAU / 7.5 : 9;
+export const sinceBlow = (how, t) => how === 'rip' ? ((t * RIP * 2 - 0.9) % 1 + 1) % 1 / (RIP * 2) : how === 'choke' ? ((t * RAKE * 2 - 0.9) % 1 + 1) % 1 / (RAKE * 2) : how === 'pummel' ? (t % 2 + 2) % 2 : 9;
 /**
  * how: 'rip' (Lurker), 'carry' and 'pummel' (Rammer), 'drag' and 'choke' (Tether). u: seconds since it began, t: the clock, n: a number of your own, so that two victims never move together.
  * hip: height of the hips, off: how far they are pushed along the way you lie; pit: lean (+ on your back); hands and feet in body space from the hips: [right, up the body, behind you]; feet may be given on the floor: [right, height, behind you] with floor: true.
  */
-export function pinPose(how, t, u, n = 0) {
-  const s = (f, o = 0) => Math.sin(t * f + n * 1.7 + o), k = ease(u / 0.26), blow = sinceBlow(how, t), jolt = Math.min(1, blow / 0.05) * Math.exp(-Math.max(0, blow - 0.05) * 9) * k, o = { pit: 0, roll: 0, twist: 0, hip: 0.93, off: 0, head: 0, side: 0, lie: false, floor: false, hands: [], feet: [], knee: [0, 0.3, -1] };
+export function pinPose(how, t, u, n = 0, since = null) {
+  const s = (f, o = 0) => Math.sin(t * f + n * 1.7 + o), k = ease(u / 0.26), blow = since ?? sinceBlow(how, t), jolt = Math.min(1, blow / 0.05) * Math.exp(-Math.max(0, blow - 0.05) * 9) * k, o = { pit: 0, roll: 0, twist: 0, hip: 0.93, off: 0, head: 0, side: 0, lie: false, floor: false, hands: [], feet: [], knee: [0, 0.3, -1] };
   if (how === 'rip' || how === 'pummel') {
     // on your back: heels scrabbling for a hold, hips bucking, one arm over the face and the other shoving at what is on top of you; they change over
     const buck = Math.max(0, s(5.3)) * 0.09, swap = ease(0.5 + s(2.1) * 2.2), guard = how === 'pummel';

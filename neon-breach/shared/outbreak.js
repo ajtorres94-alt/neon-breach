@@ -29,20 +29,20 @@ export const INF = {
              desc: '30% more health. Infected near him hit 10% harder.' },
   coach:   { name: 'Coach',     base: 'common', hp: 40, speed: 6.9 * 1.15, walk: 1.4, dmg: 2, hitEvery: 0.9, r: 0.34, h: 1.8, reach: 1.15, aura: 9, speedBoost: 1.15, color: '#ffd25a',
              desc: '15% faster, and so are the infected near him.' },
-  lurker:  { name: 'Lurker',   hp: 250,  speed: 7.6, dmg: 5, hitEvery: 0.5, r: 0.36, h: 1.2, reach: 1.3, kind: 'special',
-             ability: 'pounce', cd: 1.6, pinDps: 10, leap: 17, range: 18, color: '#7fb7ff',
+  lurker:  { name: 'Lurker',   hp: 250,  speed: 7.6, dmg: 10, hitEvery: 1, r: 0.36, h: 1.2, reach: 1.3, kind: 'special',
+             ability: 'pounce', cd: 1, pinDps: 10, leap: 17.8, range: 19, color: '#7fb7ff',
              desc: 'Crouch-stalks the team, then leaps on one survivor and pins them. Shove or shoot it off.' },
-  tether:  { name: 'Tether',   hp: 250,  speed: 6.4, dmg: 4, hitEvery: 0.6, r: 0.36, h: 1.9, hit: { r: 0.36, h: 2.36 }, reach: 1.3, kind: 'special',
-             ability: 'tongue', cd: 14, smoke: 10, smokeR: 4.6, pinDps: 5, range: 24, pull: 3.2, color: '#a9f07a',
+  tether:  { name: 'Tether',   hp: 250,  speed: 6.4, dmg: 2, hitEvery: 1, r: 0.36, h: 1.9, hit: { r: 0.36, h: 2.36 }, reach: 1.3, kind: 'special',
+             ability: 'tongue', cd: 20, miss: 15, smoke: 10, smokeR: 4.6, pinDps: 10, drag: 3, range: 19, pull: 4.4, color: '#a9f07a',
              desc: 'Hooks a survivor from range with a long tongue and drags them away. Shoot the tongue-thrower to cut it. Dies in a cloud of smoke nobody can see through.' },
-  bloater: { name: 'Bloater',  hp: 50,   speed: 4.6, dmg: 3, hitEvery: 0.8, r: 0.5, h: 1.8, hit: { r: 0.62, h: 1.88 }, reach: 1.3, kind: 'special',
-             ability: 'bile', cd: 25, range: 5.5, splash: 4, gobs: 11, gobR: 0.9, color: '#d6c35a',
+  bloater: { name: 'Bloater',  hp: 50,   speed: 4.6, dmg: 2, hitEvery: 1, r: 0.5, h: 1.8, hit: { r: 0.62, h: 1.88 }, reach: 1.3, kind: 'special',
+             ability: 'bile', cd: 30, range: 7.6, splash: 5.1, blind: 20, gobs: 11, gobR: 0.9, color: '#d6c35a',
              desc: 'Slow and fragile. Spews bile that blinds survivors and calls the horde on them. Bursts when shot, and what bursts out of it flies: stay well back.' },
-  spitter: { name: 'Spitter',  hp: 120,  speed: 6.4, dmg: 3, hitEvery: 0.6, r: 0.34, h: 1.85, hit: { r: 0.36, h: 2.04 }, reach: 1.3, kind: 'special',
-             ability: 'spit', cd: 18, range: 26, pool: 7, poolR: 2.6, deathPool: 5, deathR: 2.2, color: '#8cff4a',
+  spitter: { name: 'Spitter',  hp: 100,  speed: 6.4, dmg: 2, hitEvery: 1, r: 0.34, h: 1.85, hit: { r: 0.36, h: 2.04 }, reach: 1.3, kind: 'special',
+             ability: 'spit', cd: 20, range: 23, pool: 5, poolR: 2.6, deathPool: 5, deathR: 2.2, color: '#8cff4a',
              desc: 'Lobs a glob of acid that leaves a burning pool. Breaks up a team holding a corner. Dying, she leaves a smaller one where she falls.' },
-  rammer:  { name: 'Rammer',   hp: 600,  speed: 6.0, dmg: 8, hitEvery: 0.9, r: 0.42, h: 1.95, reach: 1.5, kind: 'special',
-             ability: 'charge', cd: 11, pinDps: 13, range: 20, charge: 14, brace: 0.55, run: 2.2, slam: 15, noShove: true, color: '#ffb074',
+  rammer:  { name: 'Rammer',   hp: 600,  speed: 6.0, dmg: 10, hitEvery: 1, r: 0.42, h: 1.95, reach: 1.3, kind: 'special',
+             ability: 'charge', cd: 12, pound: 15, every: 2, range: 20, charge: 12.7, brace: 0.5, run: 2.5, slam: 10, noShove: true, color: '#ffb074',
              desc: 'Braces, then charges in a straight line. Carries the first survivor it hits into a wall and pounds them. Too heavy to shove: shoot it.' },
   crawler: { name: 'Crawler',  hp: 200,  speed: 3.6, dmg: 5, hitEvery: 0.8, r: 0.4, h: 0.55, reach: 1.3, kind: 'special',
              ability: 'grab', cd: 7, pinDps: 6, range: 2.3, grab: 1.9, color: '#c9b48a',
@@ -52,15 +52,31 @@ export const INF = {
              shield: { out: 0.78, w: 1.12, y: 1.12, h: 0.95, take: 0.1, turn: 1.7 },   // the oval his forearms make: how far in front of him, half its width, its middle, half its height; what a bullet into it still does; how fast he turns to face you (radians a second)
              pack: [20, 30], packR: 26,                                              // how many of the horde fall in behind him, and from how far
              desc: 'Holds two shields of bone in front of him and walks. Bullets stop in them, and 20 to 30 of the horde come on behind. Get too close and he throws you ten metres. Get round him, go for the head over the top, or burn them all.' },
-  brute:   { name: 'Brute',    hp: 6000, speed: 6.6, dmg: 24, hitEvery: 1.4, r: 0.75, h: 3.0, hit: { r: 0.9, h: 3.0 }, reach: 2.6, kind: 'boss', low: 2.15,   // low: how tall it is down on its knuckles, which is how it runs
-             ability: 'rock', cd: 7, range: 32, rockDmg: 24, color: '#ff7a5a', playable: true,
+  brute:   { name: 'Brute',    hp: 4000, speed: 6.6, dmg: 24, hitEvery: 1.5, r: 0.75, h: 3.0, hit: { r: 0.9, h: 3.0 }, reach: 2.2, kind: 'boss', low: 2.15,   // low: how tall it is down on its knuckles, which is how it runs
+             ability: 'rock', cd: 5, range: 32, rockDmg: 24, color: '#ff7a5a', playable: true,
              desc: 'A wall of muscle that gallops on its knuckles; the ground shakes before you see it. Punches survivors across the room and hurls slabs of concrete.' },
   spider:  { name: 'Spider',   hp: 3200, speed: 8.4, dmg: 11, hitEvery: 0.75, r: 0.6, h: 1.3, hit: { r: 1.1, h: 1.4 }, reach: 2.1, kind: 'boss',
              ability: 'web', cd: 5.5, range: 24, pinDps: 9, web: 27, hold: 9, tear: 420, color: '#b7c59a',   // web: how fast the webbing flies; hold: seconds before it dries and tears by itself; tear: damage to her that makes her let go
              desc: 'Eight limbs, all of them fast. Spits webbing that glues a survivor to the spot, then comes to feed. Shove the victim free or hurt her until she lets go.' },
-  weeper:  { name: 'Weeper',   hp: 1000, speed: 9.5, dmg: 100, hitEvery: 0.8, r: 0.38, h: 1.5, reach: 1.4, kind: 'boss',
+  weeper:  { name: 'Weeper',   hp: 1000, speed: 9.5, dmg: 100, hitEvery: 0.5, r: 0.38, h: 1.5, reach: 1.4, kind: 'boss',
              color: '#ffb3c7', desc: 'Sits sobbing in the dark. Startle her and she will tear one survivor down. Leave her alone.' },
 };
+/**
+ * The ones with a counterpart in Left 4 Dead 2 (Lurker = Hunter, Tether = Smoker, Bloater = Boomer, Spitter, Rammer = Charger, Brute = Tank, Weeper = Witch) have its numbers: recharge, reach and timing in INF above
+ * (one of its units is an inch), and here what changes with the difficulty: [easy, normal, hard, expert, versus]. DIFFICULTY's own damage and health factors do not touch these.
+ * dmg: a swipe; pinDps: held, a second; slam: the end of the Rammer's charge, and anybody in its way; low: on somebody who is down; acid: all of a pool, stood in from start to finish.
+ */
+export const VALVE = {
+  lurker:  { hp: [250, 250, 250, 250, 250], dmg: [10, 10, 20, 40, 6], pinDps: [10, 10, 20, 30, 10] },
+  tether:  { hp: [250, 250, 250, 250, 250], dmg: [1, 2, 5, 20, 4], pinDps: [10, 10, 20, 30, 5], drag: [3, 3, 3, 3, 3] },
+  bloater: { hp: [50, 50, 50, 50, 50], dmg: [1, 2, 5, 20, 4] },
+  spitter: { hp: [100, 100, 100, 100, 100], dmg: [1, 2, 5, 20, 4], acid: [32, 68, 68, 68, 68] },
+  rammer:  { hp: [600, 600, 600, 600, 600], dmg: [5, 10, 15, 20, 10], slam: [10, 10, 15, 20, 15], pound: [15, 15, 15, 15, 15] },
+  brute:   { hp: [3000, 4000, 8000, 8000, 6000], dmg: [12, 24, 33, 200, 24], rockDmg: [12, 24, 33, 200, 24], low: [75, 75, 100, 150, 24] },
+  weeper:  { hp: [1000, 1000, 1000, 1000, 1000], low: [12, 30, 68, 300, 30] },
+};
+/** How the acid comes on and dies away: its share of the whole in each of its five seconds. */
+export const ACID = [0.11, 0.195, 0.28, 0.245, 0.17];
 export const SPECIALS = ['lurker', 'tether', 'bloater', 'spitter', 'rammer', 'crawler', 'vanguard'];
 
 /** Items a survivor carries: one primary, a pistol, one throwable, one medkit, one pills. */

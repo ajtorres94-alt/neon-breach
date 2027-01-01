@@ -322,7 +322,7 @@ function drawModelled(R, pl, t, o, wp, skin, J) {
 const GIRTH = { Bouncer: 0.060, Fireman: 0.055, Lumberjack: 0.030, Drifter: 0.045, Lawyer: 0.005, Teacher: 0.005 };
 /** Held by a Lurker, a Rammer or a Tether (client/pinned.js says how). pl.pin = { how, u: seconds since it began, yaw: which way the body faces }. */
 function drawPinned(R, pl, t, o, skin, J) {
-  const { how, u, yaw } = pl.pin, { op, tc, gun } = o, q = pinPose(how, t, u, pl.id || 0), fx = -Math.sin(yaw), fz = -Math.cos(yaw), hip = [pl.rx - fx * q.off, pl.ry + q.hip, pl.rz - fz * q.off];
+  const { how, u, yaw } = pl.pin, { op, tc, gun } = o, q = pinPose(how, t, u, pl.id || 0, pl.pin.blow), fx = -Math.sin(yaw), fz = -Math.cos(yaw), hip = [pl.rx - fx * q.off, pl.ry + q.hip, pl.rz - fz * q.off];
   const M = Array.from(R.rotate(yaw, q.pit, q.roll)), TP = (x, y, z) => [hip[0] + x * M[0] + y * M[3] + z * M[6], hip[1] + x * M[1] + y * M[4] + z * M[7], hip[2] + x * M[2] + y * M[5] + z * M[8]], dir = (v) => { const a = TP(...v); return [a[0] - hip[0], a[1] - hip[1], a[2] - hip[2]]; };
   const cy = Math.cos(yaw), sy = Math.sin(yaw), ankles = q.feet.map(f => { const a = q.floor ? [hip[0] + cy * f[0] + sy * f[2], pl.ry + f[1], hip[2] - sy * f[0] + cy * f[2]] : TP(...f); a[1] = Math.max(a[1], pl.ry + 0.085); return a; }), wrists = q.hands.map(f => { const a = TP(...f); a[1] = Math.max(a[1], pl.ry + 0.05); return a; });
   const flat = q.lie && !q.floor && how !== 'choke', foot = (i) => Array.from(R.rotate(yaw + (i ? -0.22 : 0.22), flat ? q.pit - 0.95 + Math.sin(t * 7 + i * 2) * 0.2 : q.floor ? 0.62 : -0.55 + Math.sin(t * 8 + i * 2) * 0.25)), feet = [foot(0), foot(1)];

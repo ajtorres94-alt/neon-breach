@@ -27,7 +27,7 @@ for (const who of ['ai', 'player']) {
   if (who === 'player') ok(!ob.acceptInput(me), 'player: the server drives the charge');
   tick(0.75); ok(v.pinBy === R && R.pinMode === 'carry', `${who}: scoops up the first survivor in its path`); ok(w.hp < 100 && !w.pinBy, `${who}: knocks the next one aside`);
   tick(1.6); const run = Math.hypot(R.x - at(0)[0], R.z - at(0)[1]); ok(run > L.d - 2.5 && run < L.d + 0.5, `${who}: stops at the wall (ran ${run.toFixed(1)} of ${L.d} m)`); ok(!hitBox(ob.map.boxes, R.x, 0.6, R.z, 0.3, 1), `${who}: is not inside the wall`);
-  ok(R.pinMode === 'pummel' && v.hp < 80, `${who}: slams and pounds the victim (${Math.round(v.hp)} hp)`);
+  ok(R.pinMode === 'pummel' && v.hp < 90, `${who}: slams and pounds the victim (${Math.round(v.hp)} hp)`);
   put(m, v.x - L.ux * 1.2, v.z - L.uz * 1.2); m.yaw = Math.atan2(-L.ux, -L.uz); m.lastShove = 0; ob.shove(m); ok(v.pinBy === R, `${who}: a shove does not free the victim`);
   if (who === 'ai') ob.damageEnt(R, 1e4, m, 'rifle'); else ob.damagePlayer(R, 1e4, m, 'rifle'); ok(!v.pinBy, `${who}: killing it does`); r.destroy();
 }

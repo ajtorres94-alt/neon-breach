@@ -34,7 +34,7 @@ export class Cars {
       if (down && sp > 0.01) { const q = Math.max(0, 1 - C.drag * dt / sp); f.vx *= q; f.vz *= q; f.spin *= 1 - 1.6 * dt; } c.yaw += f.spin * dt; sp = Math.hypot(f.vx, f.vz);
       if (sp > 3.5) {
         for (const s of ob.survivorsUp()) if (!f.hit.has(s) && Math.hypot(s.x - c.x, s.z - c.z) < 1.9 && s.y < c.y + 1.7 && s.y > c.y - 1.6) {
-          f.hit.add(s); const by = f.by && f.by.ent ? { ...f.by, x: c.x, z: c.z } : f.by; ob.damagePlayer(s, C.dmg, by || null, 'car', false); if (s.pinBy) ob.release(s, 'punch'); ob.fling(s, f.vx, f.vz, 'car'); ob.room.emit({ e: 'flesh', v: s.id });
+          f.hit.add(s); const by = f.by && f.by.ent ? { ...f.by, x: c.x, z: c.z } : f.by; ob.damagePlayer(s, C.dmg * 2 / ob.diff.dmg, by || null, 'car', false); if (s.pinBy) ob.release(s, 'punch'); ob.fling(s, f.vx, f.vz, 'car'); ob.room.emit({ e: 'flesh', v: s.id });
         }
         for (const e of ob.ents) if (!e.dead && !f.hit.has(e) && e !== f.by && e.k !== 'brute' && Math.hypot(e.x - c.x, e.z - c.z) < 1.8 && Math.abs(e.y - c.y) < 1.6) { f.hit.add(e); ob.strike(e, [f.vx, 0, f.vz], 6, null, 2); ob.damageEnt(e, e.k === 'common' ? 999 : 120, null, 'car', false); }
       }
