@@ -101,6 +101,7 @@ export function addPerches(m) {
 
 /** true when the link a -> b is passable given the set of closed dynamic boxes */
 export function linkOpen(a, bi, closed) {
+  if (closed && closed.cut && closed.cut.has(bi)) return false;                                              // a car has come to rest there
   if (!closed || !closed.size) return true;
   const id = a.lb && a.lb[bi];
   return !id || !closed.has(id);

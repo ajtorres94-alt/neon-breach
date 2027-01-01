@@ -827,6 +827,10 @@ void main(){ vec4 c = texture2D(uM, v), m = vec4(0.0); for (int i = 0; i < 12; i
       gl.uniform1f(U.uOutlineOn, 0); gl.uniform1f(U.uOutline, 0); gl.cullFace(gl.BACK);
     }
   }
+  /** Something that belongs to the street but can move (a car): shaded like the map itself, dust and rust included. kind: 1 paint, 2 glass. */
+  function drawStreet(m, pos, Rm, mat, kind) {
+    if (hdr) { gl.uniform1f(U.uWorld, texQ === 'low' ? 0 : 1); gl.uniform1f(U.uCar, kind); } drawBaked(m, pos[0], pos[1], pos[2], Rm, SPEC[mat] ?? 0.1); if (hdr) { gl.uniform1f(U.uWorld, 0); gl.uniform1f(U.uCar, 0); }
+  }
   /** Draw a pre-baked mesh whose colours live in its vertices (no tint). */
   function drawBaked(m, x, y, z, Rm, spec = 0, emit = 0, sc = 1, alpha = 1) {
     if (boundMesh !== m) { bindMesh(m); boundMesh = m; }
@@ -961,7 +965,7 @@ void main(){ vec4 c = texture2D(uM, v), m = vec4(0.0); for (int i = 0; i < 12; i
   }
 
   return { gl, setMap, resize, begin, occlude, end, flushCrowd, hdr, viewBasis, set wetK(v) { state.wetK = v; }, lit: { LP, LC, LD }, get post() { return post && post.info; }, character, survivorModel, survivor, models, onModels(f) { state.onModels = f; }, box, rbox, boxRot, limb, tube, sphere, blob, flame, vmFlame, card, haze, viewBasis, texture, rotate, drawMesh, meshes, rboxMesh, capsuleMesh,
-    transparent, lines, style, mark, loftMesh, drawBaked, setLights, span, beginViewmodel, endViewmodel, project, state, shadowOk, uploadTextures };
+    transparent, lines, style, mark, loftMesh, drawBaked, drawStreet, setLights, span, beginViewmodel, endViewmodel, project, state, shadowOk, uploadTextures };
 }
 
 const norm3 = (v) => { const l = Math.hypot(v[0], v[1], v[2]) || 1; return [v[0] / l, v[1] / l, v[2] / l]; };

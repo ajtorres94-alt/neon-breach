@@ -2,6 +2,7 @@
 // so the same data drives rendering, player physics, bullets and bot navigation.
 // Team 0 (CIPHER) defends z=+22, team 1 (EMBER) defends z=-22. Maps are 56x56 (x,z in [-28,28]).
 
+import { looseCars } from './loose.js';
 import { floorAt } from './physics.js';
 import { buildNav, Heap, nearestNode, addPerches, findPath } from './nav.js';
 
@@ -425,7 +426,7 @@ function finishCampaign(m) {
   const goal = m.end || (m.finale && { x0: m.finale.zone[0], x1: m.finale.zone[1], z0: m.finale.zone[2], z1: m.finale.zone[3], y: m.finale.y || 0 });
   m.goal = goal;
   const gn = nearestNode(m.nav, (goal.x0 + goal.x1) / 2, goal.y || 0, (goal.z0 + goal.z1) / 2);
-  m.routeLen = gn ? m.flow[gn.i] : 200;
+  m.routeLen = gn ? m.flow[gn.i] : 200; m.loose = looseCars(m);
   return m;
 }
 

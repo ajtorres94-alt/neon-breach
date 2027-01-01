@@ -352,7 +352,7 @@ function onEvent(ev) {
       break;
     case 'dmg': {
       const fwd = ev.x * -Math.sin(S.yaw) + ev.z * -Math.cos(S.yaw), rgt = ev.x * Math.cos(S.yaw) + ev.z * -Math.sin(S.yaw);
-      S.dmgInd.push({ ang: Math.atan2(rgt, fwd), t });
+      S.dmgInd.push({ ang: Math.atan2(rgt, fwd), t }); { const k = clamp(0.28 + (ev.a || 6) / 34, 0.28, 1); S.red = Math.min(1, Math.max(S.red || 0, 0) * 0.6 + k); S.redX = Math.sin(Math.atan2(rgt, fwd)); S.redY = -Math.cos(Math.atan2(rgt, fwd)); }
       S.shake = Math.min(1, S.shake + 0.5); audio.play('hurt');
       break;
     }
@@ -821,18 +821,25 @@ function computeCamera(dt, t) {
     const fall = Math.min(1, (t - S.deadAt) * 3);
     return { x: b.x, y: b.y + lerp(S.eyeH, 0.35, fall), z: b.z, yaw: S.yaw, pitch: lerp(S.pitch, -0.2, fall), roll: 0.5 * fall, fov };
   }
-  const e = eyePos();
+  if (OB.active() && OB.third()) {                                                        // behind yourself: you can look round, and nothing else
+    const p = clamp(S.pitch, -0.9, 0.35) - 0.16, o = [b.x, b.y + 1.15, b.z], ray = (a) => { const d = [Math.sin(a) * Math.cos(p), -Math.sin(p), Math.cos(a) * Math.cos(p)], w = raycast(game.map.boxes, o, d, 3.7); return [d, w ? Math.max(0.5, w.t - 0.25) : 3.4]; };
+    if (!S.outT) S.outA = 0; if (t > (S.outLook || 0)) { S.outLook = t + 0.25; let best = 0, room = 0; for (const q of [S.outWant || 0, 0, 0.6, -0.6, 1.2, -1.2, 1.8, -1.8, 2.5, -2.5]) { const r = ray(S.yaw + q)[1]; if (r > room + 0.4) { room = r; best = q; } if (r > 2.5) break; } S.outWant = best; if (!S.outT) S.outA = best; }       // a wall at your back: look from the side instead
+    S.outT = Math.min(1, (S.outT || 0) + dt * 5); S.outA += ((S.outWant || 0) - S.outA) * (1 - Math.exp(-dt * 6)); const a = S.yaw + S.outA, [d, room] = ray(a), far = Math.min(room, 3.4 * (S.outT * (2 - S.outT)) + 0.3);
+    return { x: o[0] + d[0] * far, y: Math.max(b.y + 0.3, o[1] + d[1] * far), z: o[2] + d[2] * far, yaw: a, pitch: p, roll: 0, fov: 2 * Math.atan(Math.tan(baseV / 2)), outside: true };
+  }
+  S.outT = 0; S.flatT = lerp(S.flatT || 0, OB.active() ? OB.floored() : 0, 1 - Math.exp(-dt * 11));
+  const e = eyePos(); if (S.flatT > 0.01) e[1] = lerp(e[1], b.y + 0.28, S.flatT);
   let bobY = 0, bobX = 0;
   if (!settings.access.reduceShake && b.grounded) { const sp = Math.min(1, Math.hypot(b.vx, b.vz) / 8); bobY = Math.sin(S.bob * 2) * 0.025 * sp; bobX = Math.cos(S.bob) * 0.012 * sp; }
   const sh = settings.access.reduceShake ? 0 : S.shake * LIVE.shake;
   const jx = (Math.random() - 0.5) * 0.02 * sh, jy = (Math.random() - 0.5) * 0.02 * sh;
-  return { x: e[0] + Math.cos(S.yaw) * bobX, y: e[1] + bobY - S.landDip, z: e[2] - Math.sin(S.yaw) * bobX, yaw: S.yaw + jx, pitch: S.pitch + jy, roll: -S.leanVis * 0.13, fov };
+  return { x: e[0] + Math.cos(S.yaw) * bobX, y: e[1] + bobY - S.landDip, z: e[2] - Math.sin(S.yaw) * bobX, yaw: S.yaw + jx, pitch: S.pitch + jy + (S.flatT || 0) * 0.38, roll: -S.leanVis * 0.13 + (S.flatT || 0) * 0.32, fov };
 }
 
 // ------------------------------------------------------------------ rendering
 function drawViewmodel(t, cam) { if (window.__noVm) return;                 // test hook: pictures without the gun
   if (!S.alive || game.view !== 'match' || window.__showcase) return;
-  if (OB.active() && (OB.isInfected() || (S.players.get(game.myId) || {}).o && S.players.get(game.myId).o.st === ST.PINNED)) { OB.drawViewmodel(R, t, cam); return; }
+  if (OB.active() && (OB.isInfected() || (S.players.get(game.myId) || {}).o && (S.players.get(game.myId).o.st === ST.PINNED || S.players.get(game.myId).o.fl))) { OB.drawViewmodel(R, t, cam); return; }
   const id = S.cur, w = wdef(id), gun = GUNS[id] || MELEE_GUNS[id], kit = OB.active() && !MELEE[id] ? OB.kitOf(id) : null; if (!gun) return;
   if ((w.scoped ?? id === 'sniper') && S.adsT > 0.7) return;                     // scope overlay replaces the model
   const b = S.body, sp = Math.min(1, Math.hypot(b.vx, b.vz) / 8) * (b.grounded ? 1 : 0.3);
@@ -1175,7 +1182,8 @@ function render(t, dt) {
   if (game.view === 'match') {
     R.style({ outline: 0, rim: 0.25 });                            // cartoon outline + rim light on characters
     for (const pl of S.players.values()) {
-      if (pl.id === game.myId || cam.killcam === pl.id) continue;
+      if (pl.id === game.myId) { if (cam.outside) { pl.rx = S.body.x; pl.ry = S.body.y; pl.rz = S.body.z; pl.ra = S.ownYaw ?? S.yaw; pl.rp = 0; pl.speed = 0; R.models.tag = pl.id; drawPlayer(pl, t, cam); } else S.ownYaw = S.yaw; continue; }
+      if (cam.killcam === pl.id) continue;
       R.models.tag = pl.id; drawPlayer(pl, t, cam);
     }
     R.models.tag = null;
@@ -1238,7 +1246,7 @@ function drawHud(t) {
   if (S.alive && S.hp < 35 && !OB.isGhost()) { const a = (1 - S.hp / 35) * 0.45 + Math.sin(t * 6) * 0.04; const g = hctx.createRadialGradient(cx, cy, H * 0.3, cx, cy, H * 0.8); g.addColorStop(0, 'rgba(180,0,0,0)'); g.addColorStop(1, `rgba(180,0,0,${a})`); hctx.fillStyle = g; hctx.fillRect(0, 0, W, H); }
   if (S.alive && t < S.protectedUntil) { const g = hctx.createRadialGradient(cx, cy, H * 0.35, cx, cy, H * 0.85); g.addColorStop(0, 'rgba(90,200,255,0)'); g.addColorStop(1, 'rgba(90,200,255,0.28)'); hctx.fillStyle = g; hctx.fillRect(0, 0, W, H); }
 
-  if (S.alive) {
+  if (S.alive && !(OB.active() && (OB.third() || OB.floored()))) {
     const ads = S.adsT;
     if (OB.isInfected()) OB.drawClawReticle(hctx, cx, cy, t, S);
     else if ((wdef(S.cur).scoped ?? S.cur === 'sniper') && ads > 0.6) drawScope(cx, cy, W, H);
@@ -1247,6 +1255,13 @@ function drawHud(t) {
   if (OB.active()) OB.drawHud(hctx, W, H, t); else drawMarkers(t, cx, cy, W, H);
   drawNametags(t);
 
+  // hurt: the whole picture goes red, deepest on the side it came from (ahead = top, behind = bottom), and clears in about a second
+  if (S.red > 0.004) {
+    const k = S.red * (settings.access.reduceShake ? 0.7 : 1), x = S.redX || 0, y = S.redY || 0, far = Math.hypot(W, H) * 0.5; hctx.fillStyle = `rgba(150,0,0,${0.17 * k})`; hctx.fillRect(0, 0, W, H);
+    const g = hctx.createLinearGradient(cx + x * W * 0.5, cy + y * H * 0.5, cx - x * W * 0.18, cy - y * H * 0.18); g.addColorStop(0, `rgba(165,0,0,${0.68 * k})`); g.addColorStop(0.35, `rgba(150,0,0,${0.34 * k})`); g.addColorStop(1, 'rgba(140,0,0,0)'); hctx.fillStyle = g; hctx.fillRect(0, 0, W, H);
+    const v = hctx.createRadialGradient(cx, cy, far * 0.45, cx, cy, far); v.addColorStop(0, 'rgba(120,0,0,0)'); v.addColorStop(1, `rgba(120,0,0,${0.34 * k})`); hctx.fillStyle = v; hctx.fillRect(0, 0, W, H);
+    S.red *= Math.exp(-Math.min(0.1, Math.max(0, t - (S.redT || t))) * 4.0);
+  } S.redT = t;
   // damage direction
   for (let i = S.dmgInd.length - 1; i >= 0; i--) {
     const d = S.dmgInd[i], age = t - d.t; if (age > 1.4) { S.dmgInd.splice(i, 1); continue; }

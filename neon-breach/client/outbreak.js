@@ -17,6 +17,8 @@ import { drawThrowable, tumble } from './throwables.js';
 import { apeTurns } from './models.js';
 import { newRag } from './ragdoll.js';
 import { trackHop } from './jumps.js';
+import { RIP } from './models.js';
+import { syncCars, drawCars, resetCars } from './cars.js';
 import { obWeapon, cleanKit, EMPTY, partOf, describe, slotOk, SLOT_COLORS, slotCss } from '/shared/gunsmith.js';
 import { loadKits, drawKitPart, loadMelee, drawMeleeModel, loadThrow } from './gunmodels.js';
 import { isSide, MELEE } from '/shared/weapons.js';
@@ -35,7 +37,7 @@ export const OB = {
   heli: null, falls: new Map(), light: true, beam: true,
   ents: new Map(), corpses: [], oj: new Map(), ar: [], st: null, dynKey: '',
   splats: [], me: null, msgUntil: 0, chapterMsg: null, groanAt: 0, cueAt: {}, tension: 0, hordeAt: -99, bruteOn: false, weeperNear: 0,
-  ghost: false, cls: null, nospawn: '', leap: null, useHeld: false, healHeld: false, lastAtk: new Map(), tongues: new Map(), vomits: [], bileT: 0, stam: SURV.stamina, stamAt: 0, winded: false, sprinting: false, doorK: new Map(), dealt: [],
+  ghost: false, cls: null, nospawn: '', leap: null, useHeld: false, healHeld: false, lastAtk: new Map(), blows: new Map(), swat: new Map(), ripAt: new Map(), tongues: new Map(), vomits: [], bileT: 0, stam: SURV.stamina, stamAt: 0, winded: false, sprinting: false, doorK: new Map(), dealt: [],
 };
 
 export function init(ctx) { C = ctx; buildDom(); window.__ob = OB; }
@@ -76,7 +78,7 @@ function syncDyn(key) {
 }
 
 export function onMatch(m) {
-  OB.ents.clear(); OB.corpses = []; OB.oj.clear(); OB.heli = null; OB.falls.clear(); resetUsables(); OB.ar = []; clearBlaze(); initBlaze(() => C.game.map.boxes, C.gore); OB.dynKey = '__'; OB.chapterMsg = null; OB.ghost = false; OB.cls = null; OB.tension = 0; OB.bruteOn = false;
+  OB.ents.clear(); OB.corpses = []; OB.oj.clear(); OB.heli = null; OB.falls.clear(); resetUsables(); resetCars(); OB.blows.clear(); OB.swat.clear(); OB.ripAt.clear(); OB.ar = []; clearBlaze(); initBlaze(() => C.game.map.boxes, C.gore); OB.dynKey = '__'; OB.chapterMsg = null; OB.ghost = false; OB.cls = null; OB.tension = 0; OB.bruteOn = false;
   loadThrow(); OB.stam = SURV.stamina; OB.winded = OB.sprinting = false; OB.doorK.clear(); OB.dealt = []; OB.found = new Set(); OB.kits = {}; if (MODES[m.mode] && MODES[m.mode].outbreak) { loadKits(); loadMelee(); } sendKit();
   OB.info = m.ob || {}; document.body.classList.toggle('outbreak', !!(MODES[m.mode] && MODES[m.mode].outbreak));
   if (MODES[m.mode] && MODES[m.mode].outbreak) { audio.setMusic('dread'); C.banner(`CHAPTER ${OB.info.chapter || ''} · ${(OB.info.name || '').toUpperCase()}`, '#e8e2d0', 3200); }
@@ -112,7 +114,7 @@ export function onMessage(m) {
 // ------------------------------------------------------------------ snapshots
 export function onSnapshot(s) {
   const t = performance.now() / 1000;
-  if (s.ob) { for (const [id, x, y, z, k] of s.ob.ai || []) if (!OB.falls.has(id)) setAir(id, x, y, z, k); OB.st = s.ob; syncDyn(s.ob.dyn || ''); }
+  if (s.ob) { for (const [id, x, y, z, k] of s.ob.ai || []) if (!OB.falls.has(id)) setAir(id, x, y, z, k); OB.st = s.ob; syncDyn(s.ob.dyn || ''); syncCars(C.game.map, s.ob.cr); }
   if (s.z) {
     const seen = new Set();
     for (const z of unpackEnts(s.z)) {
@@ -158,6 +160,8 @@ export function update(dt, t) {
   }
   for (const p of S().players.values()) if (p.team === 1 && p.o) { if (p.al && !p.o.gh) { const was = p.hopping; trackHop(p, p.ry, t, dt); if (was && !p.hopping && KIND_IDS[p.o.cl] === 'brute') { p.trod = null; tread(p, p.rx, p.ry, p.rz, 0, 6); tread(p, p.rx, p.ry, p.rz, 0.5, 9); } } else p.hopping = false; }      // the specials people play jump the same way
   for (const p of S().players.values()) if (p.team === 1 && p.al && p.o && KIND_IDS[p.o.cl] === 'brute' && p.speed > 1) tread(p, p.rx, p.ry, p.rz, apeTurns({ walk: p.walk, seed: (p.id * 0.37) % 1 }), p.speed);
+  for (const e of OB.ents.values()) { if (e.k === 'brute') e.swat = t - (OB.swat.get(e.id) ?? -9); if (e.k === 'lurker' && e.st === 5 && e.pin) { const n = Math.floor(t * RIP * 2 - 0.9); if (OB.ripAt.get(e.id) !== n) { OB.ripAt.set(e.id, n); ripped(e.pin, t); } } }
+  for (const p of S().players.values()) if (p.team === 1 && p.o && p.o.pv && KIND_IDS[p.o.cl] === 'lurker') { const n = Math.floor(t * RIP * 2 - 0.9); if (OB.ripAt.get(p.id) !== n) { OB.ripAt.set(p.id, n); ripped(p.o.pv, t); } }
   if (OB.heli && (t - OB.heli.t0) * HELI.speed > HELI.reach * 2 + 25) OB.heli = null;
   for (const [id, f] of OB.falls) {                                                                      // under a small parachute, then a red flare beside it for half a minute
     const p = C.game.map.pickups[id], k = (t - f.t0) / HELI.fall; if (!p || k > 16 || k > 1.2 && S().pk[id] !== '1') { OB.falls.delete(id); if (p) p.y = f.y; continue; } p.y = f.y + (HELI.height - 1.5) * Math.max(0, 1 - k);
@@ -222,11 +226,17 @@ export function onEvent(ev) {
     case 'acid': audio.play('acid', sp(ev.x, ev.y, ev.z, 1)); return true;
     case 'windup': case 'rock': { const e = ent(ev.i); if (ev.e === 'windup' && e && e.k !== 'spider') voice(ev.i, 'brute', e, 1.4); if (ev.e === 'rock') audio.play('throw', e ? sp(e.rx, e.ry, e.rz, 1.5) : {}); return true; }
     case 'rockhit': C.spark([ev.x, ev.y, ev.z], 24, [0.55, 0.52, 0.48], 7); audio.play('boom', sp(ev.x, ev.y, ev.z, 0.8)); s.shake = Math.min(1, s.shake + 0.5); return true;
-    case 'punch': voice(ev.i, 'brute', ent(ev.i), 1.2); audio.play('punch', sp(ev.x, ev.y, ev.z, 1.4)); C.spark([ev.x, ev.y, ev.z], 10, [0.8, 0.75, 0.7], 5); OB.lastAtk.set(ev.i, t); return true;
-    case 'claw': OB.lastAtk.set(ev.i, t); { const e = ent(ev.i); if (e && voiced(e.k)) voice(ev.i, e.k, e, 0.9); if (e && Math.random() < 0.6) audio.play('claw', sp(e.rx, e.ry, e.rz, 0.6)); } return true;
+    case 'punch': voice(ev.i, 'brute', ent(ev.i), 1.2); audio.play('hit_brute', sp(ev.x, ev.y, ev.z, 1.4)); flesh(ev.v, 1); struck(ev.i, t); C.spark([ev.x, ev.y, ev.z], 10, [0.8, 0.75, 0.7], 5); OB.lastAtk.set(ev.i, t); return true;
+    case 'claw': struck(ev.i, t); { const e = ent(ev.i), k = e && e.k; if (e && voiced(k)) voice(ev.i, k, e, 0.75); if (e && (voiced(k) || k === 'weeper') && k !== 'brute') audio.play('hit_' + k, sp(e.rx, e.ry + 1, e.rz, 1.1)); else if (e && Math.random() < 0.6) audio.play('claw', sp(e.rx, e.ry, e.rz, 0.6)); if (ev.v) flesh(ev.v, k && k !== 'common' ? 1 : 0.7); } return true;
+    case 'flesh': flesh(ev.v, 1); if (ev.w) { const v = s.players.get(ev.v); if (v) audio.play('thud', sp(ev.v === myId ? s.body.x : v.rx, v.ry + 1, ev.v === myId ? s.body.z : v.rz, 1)); } return true;
+    case 'ram': struck(ev.i, t); audio.play('ram', sp(ev.x, ev.y, ev.z, 1.5)); flesh(ev.v, 1); C.spark([ev.x, ev.y, ev.z], 14, [0.7, 0.68, 0.62], 6); return true;
+    case 'flung': if (ev.v === myId) { s.shake = Math.min(1, s.shake + 0.8); if (ev.k !== 'car') C.toast(ev.k === 'vanguard' ? 'LAUNCHED' : 'KNOCKED DOWN', '#ff8a6a'); } return true;
+    case 'carhit': { OB.swat.set(ev.i, t); voice(ev.i, 'brute', ent(ev.i), 1.3); audio.play('carhit', sp(ev.x, ev.y, ev.z, 1.6)); C.spark([ev.x, ev.y, ev.z], 34, [1, 0.72, 0.35], 9); const d = Math.hypot(ev.x - s.body.x, ev.z - s.body.z); if (d < 26) s.shake = Math.min(1, s.shake + 0.7 * (1 - d / 26)); return true; }
+    case 'carwall': audio.play('carwall', sp(ev.x, ev.y, ev.z, 1.3)); C.spark([ev.x, ev.y, ev.z], 16, [1, 0.7, 0.35], 6); return true;
+    case 'cargone': audio.play('carhit', sp(ev.x, ev.y, ev.z, 1)); C.spark([ev.x, ev.y, ev.z], 60, [0.35, 0.33, 0.3], 9); return true;
     case 'pounce': { const e = ent(ev.i); voice(ev.i, 'lurker', e, 1.4); return true; }
     case 'block': C.spark([ev.x, ev.y, ev.z], 4, [0.78, 0.7, 0.5], 3.5); audio.play('block', sp(ev.x, ev.y, ev.z, 0.9)); return true;
-    case 'bash': { OB.lastAtk.set(ev.i, t); voice(ev.i, 'vanguard', ent(ev.i), 1.2); audio.play('bash', sp(ev.x, ev.y, ev.z, 1.4)); return true; }
+    case 'bash': { struck(ev.i, t); voice(ev.i, 'vanguard', ent(ev.i), 1.2); audio.play('bash', sp(ev.x, ev.y, ev.z, 1.4)); audio.play('hit_vanguard', sp(ev.x, ev.y, ev.z, 1.2)); return true; }
     case 'heli': OB.heli = { ...ev, t0: t }; return true;
     case 'airdrop': OB.falls.set(ev.id, { ...ev, t0: t }); setAir(ev.id, ev.x, ev.y, ev.z, ev.k); if (s.team === 0) C.toast('THE HELICOPTER DROPPED SOMETHING · LOOK FOR RED SMOKE', '#ff9a7a'); return true;
     case 'charge': { const e = ent(ev.i); voice(ev.i, 'rammer', e, 1.6); return true; }
@@ -297,7 +307,7 @@ export function followServer(dt) {
 export function canFire() {
   const o = myO(), s = S();
   if (s.team === 1) return false;
-  if (o.st === ST.PINNED || o.st === ST.DEAD) return false;
+  if (o.st === ST.PINNED || o.st === ST.DEAD || o.fl) return false;
   if (performance.now() / 1000 - (s.throwAt ?? -9) < THROW.total * 0.92) return false;                          // one hand is busy
   if (o.u != null) return false;
   return true;
@@ -346,7 +356,7 @@ export function extraLights(cam, t) {
 
 // ------------------------------------------------------------------ rendering
 function entFromPlayer(p, t) {
-  return { id: p.id, k: KIND_IDS[p.o.cl] || 'lurker', rx: p.rx, ry: p.ry, rz: p.rz, ra: p.ra, st: p.o.ch ? (p.o.ch === 1 ? 12 : 11) : p.o.pv ? 5 : p.o.li ? 10 : p.hopping ? 14 : (p.speed > 1 ? 1 : 0), hop: p.hop, landAt: p.landAt, walk: p.walk, speed: p.speed, seed: (p.id * 0.37) % 1, atk: OB.lastAtk.get(p.id) || -9 };
+  return { id: p.id, k: KIND_IDS[p.o.cl] || 'lurker', rx: p.rx, ry: p.ry, rz: p.rz, ra: p.ra, st: p.o.ch ? (p.o.ch === 1 ? 12 : 11) : p.o.pv ? 5 : p.o.li ? 10 : p.hopping ? 14 : (p.speed > 1 ? 1 : 0), hop: p.hop, landAt: p.landAt, walk: p.walk, speed: p.speed, seed: (p.id * 0.37) % 1, atk: OB.lastAtk.get(p.id) || -9, atkN: OB.blows.get(p.id) || 0 };
 }
 /** A faint yellow glow in front of each pair of eyes that is turned towards you. */
 function eyes(R, p, e, cam, d) {
@@ -363,7 +373,7 @@ export function drawWorld(R, t, cam) {
     if (d > 62) continue;
     if (t > e.visAt) { e.visAt = t + 0.12 + e.seed * 0.1; e.vis = d < 7 || seen(cam, e, d); if (e.vis) e.visT = t; }                                              // the ones behind walls cost nothing
     if (!e.vis && t - (e.visT || 0) > 0.35) continue;
-    e.atk = OB.lastAtk.get(e.id) || -9;
+    e.atk = OB.lastAtk.get(e.id) || -9; e.atkN = OB.blows.get(e.id) || 0;
     eyes(R, drawInfected(R, e, t, { batch: true, heat }), e, cam, d); shown++;
   }
   for (const p of s.players.values()) {
@@ -394,6 +404,7 @@ export function drawWorld(R, t, cam) {
   for (const a of OB.ar) if (a[1] === 'pipe') drawObItem(R, 'pipe', a[2], a[3] + 0.05, a[4], 0, t);
   // closed dynamic pieces, the alarm panel, the radio
   if (map && map.props) drawUsables(R, map, OB.st, cam, t);
+  drawCars(R, map, cam, Math.min(0.1, Math.max(0, t - (OB.carT || t)))); OB.carT = t;
   if (map && map.dyn) for (const d of map.dyn) { if (d.kind === 'oil' || d.kind === 'table' || d.kind === 'tableup') continue; if (d.kind === 'safedoor') { const q = map.safe.find(x => x.id === d.id), z = roomOf(map, q), b = d.box, ax = b.x1 - b.x0 > b.z1 - b.z0; drawDyn(R, { ...d, open: OB.doorK.get(d.id) ?? 0, locked: ((OB.st || {}).lk || '').split(',').includes(d.id), into: Math.sign(ax ? (z.z0 + z.z1) / 2 - q.z : (z.x0 + z.x1) / 2 - q.x) || 1 }, t); } else if (map.boxes.includes(d.box)) drawDyn(R, d, t); }
   const st = OB.st || {};
   if (map && map.crescendos) map.crescendos.forEach((c, i) => {
@@ -485,6 +496,20 @@ function web(R, x, y, z, id, t, me) {
   for (const [ax, ay, az, h] of q.a) { const cx = x + (ax - x) * 0.09 + pull, cz = z + (az - z) * 0.09, ex = cx + (ax - cx) * g, ey = y + h + (ay - y - h) * g, ez = cz + (az - cz) * g, mx = (cx + ex) / 2, mz = (cz + ez) / 2, my = (y + h + ey) / 2 - 0.05; R.tube(cx, y + h, cz, mx, my, mz, 0.014, 0.006, W, 0.1, 0, 0.85); R.tube(mx, my, mz, ex, ey, ez, 0.006, 0.016, W, 0.1, 0, 0.85); }
   for (let i = 0; i < 7; i++) { const h0 = 0.08 + i * 0.13, r = 0.30 - i * 0.012; for (let k = 0; k < 9; k++) { const a = k / 9 * 6.283 + i * 0.4, b = (k + 1) / 9 * 6.283 + i * 0.4; R.tube(x + Math.cos(a) * r, y + h0 + Math.sin(a * 2 + i) * 0.05, z + Math.sin(a) * r, x + Math.cos(b) * r, y + h0 + Math.sin(b * 2 + i) * 0.05, z + Math.sin(b) * r, 0.013, 0.013, W, 0.1, 0, me ? 0.6 : 0.8 * g); } }
 }
+/** A Lurker's claw coming out of somebody. */
+function ripped(id, t) { const s = S(), mine = id === C.game.myId, v = s.players.get(id); if (!v) return; const x = mine ? s.body.x : v.rx, y = (mine ? s.body.y : v.ry) + 0.35, z = mine ? s.body.z : v.rz; audio.play('rip', mine ? { vol: 1 } : C.spatial(x, y, z, 1)); C.spark([x, y, z], 9, [0.45, 0.02, 0.02], 4); if (mine) s.shake = Math.min(1, s.shake + 0.22); }
+/** One of them has just struck: when, and how many times by now (the next blow comes from the other side). */
+function struck(id, t) { OB.lastAtk.set(id, t); OB.blows.set(id, (OB.blows.get(id) || 0) + 1); }
+/** Claws in somebody: everyone near hears it, you hear it in your head; a little blood with it. */
+function flesh(id, k) {
+  const s = S(), mine = id === C.game.myId, v = s.players.get(id); if (!v) return; const x = mine ? s.body.x : v.rx, y = (mine ? s.body.y : v.ry) + 1.15, z = mine ? s.body.z : v.rz; audio.play('flesh', mine ? { vol: 0.9 * k } : C.spatial(x, y, z, 0.9 * k));
+  if (!mine || third()) C.spark([x, y, z], Math.round(7 * k), [0.42, 0.02, 0.02], 3);
+}
+/** Your own body is seen from behind: pinned by a Lurker, a Tether or a Rammer. */
+const OUTSIDE = new Set(['lurker', 'tether', 'rammer']);
+export const third = () => { const s = S(), o = OB.me; if (!active() || s.team !== 0 || !s.alive || !o) return false; if (o.st !== ST.PINNED) return false; const q = o.pb && (OB.ents.get(o.pb) || s.players.get(o.pb)), k = q && (q.k || q.o && KIND_IDS[q.o.cl]); return OUTSIDE.has(k); };
+/** Flat on your back with your own eyes (the Brute, the Vanguard, a car): 0 standing, 1 down. */
+export const floored = () => { const o = OB.me; return o && o.fl && !third() ? 1 : 0; };
 /** Which infected have a voice of their own: <kind>_idle and <kind>_atk (art/sounds.py). */
 const voiced = (k) => k === 'brute' || k === 'spider' || SPECIALS.includes(k), saidAt = new Map();
 /** The cry one of them gives as it strikes. Never on top of its own last one. */
@@ -493,6 +518,7 @@ function voice(id, k, e, vol) { const t = performance.now() / 1000; if (t < (sai
 export function survivorPose(pl, t) {
   if (!pl.o) return null;
   if (pl.o.st === ST.DOWN) return { al: false, deadAt: t - 3, death: { type: 'back', push: [Math.sin(pl.id), Math.cos(pl.id)], t0: t - 3, hs: false } };
+  if (pl.o.fl) return { al: false, deadAt: t - 3, death: { type: 'back', push: [Math.sin(pl.id), Math.cos(pl.id)], t0: t - (pl.o.fl === 1 ? 0.45 : 3) } };
   if (pl.o.st === ST.PINNED) {
     const by = [...OB.ents.values()].find(e => e.pin === pl.id) || [...S().players.values()].find(q => q.o && q.o.pv === pl.id), kind = by && (by.k || (by.o && KIND_IDS[by.o.cl])), rushing = by && (by.st === 11 || by.o && by.o.ch);
     if (kind === 'rammer' && !rushing) return { al: false, deadAt: t - 3, death: { type: 'back', push: [Math.sin(pl.id), Math.cos(pl.id)], t0: t - 3 } };
@@ -759,6 +785,7 @@ export function updateHUD(t) {
     const uk = esc((settings.keys.use || '').replace(/^Key/, ''));
     stx = o.rs > 0 ? `<small>Playing as one of the horde · your special is ready in ${o.rs}s</small>` : `YOUR SPECIAL IS READY<small>Press ${uk} to take it, or fight on as you are.</small>`;
   } else if (s.team === 1 && s.alive && !OB.ghost && OB.cls === 'crawler') stx = o.li ? '<small>You look dead. Let a survivor walk past, then use your ability to grab.</small>' : '<small>Keep still to play dead.</small>';
+  { const el = document.getElementById('ob-state'); if (el) el.classList.toggle('high', third()); }
   setH('ob-state', stx);
   { const w = $('h-weapon'); const showW = s.team === 0 && s.alive && o.st !== ST.DEAD; if (prev.wv !== showW) { prev.wv = showW; w.style.visibility = showW ? '' : 'hidden'; } }
   // the arena HP bar shows survivor health + temporary health

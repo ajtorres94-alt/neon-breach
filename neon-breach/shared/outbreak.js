@@ -48,10 +48,10 @@ export const INF = {
              ability: 'grab', cd: 7, pinDps: 6, range: 2.3, grab: 1.9, color: '#c9b48a',
              desc: 'Lies among the dead without moving. Grabs a survivor who walks past and holds them on the spot. Check the bodies.' },
   vanguard: { name: 'Vanguard', hp: 700, speed: 3.7, dmg: 9, hitEvery: 1.2, r: 0.55, h: 2.1, reach: 1.7, kind: 'special',
-             ability: 'bash', cd: 6, range: 3, bash: 14, noShove: true, color: '#d8c08a',
+             ability: 'bash', cd: 6, range: 3, bash: 14, slam: 10, noShove: true, color: '#d8c08a',
              shield: { out: 0.78, w: 1.12, y: 1.12, h: 0.95, take: 0.1, turn: 1.7 },   // the oval his forearms make: how far in front of him, half its width, its middle, half its height; what a bullet into it still does; how fast he turns to face you (radians a second)
              pack: [20, 30], packR: 26,                                              // how many of the horde fall in behind him, and from how far
-             desc: 'Holds two shields of bone in front of him and walks. Bullets stop in them, and 20 to 30 of the horde come on behind. Get round him, go for the head over the top, or burn them all.' },
+             desc: 'Holds two shields of bone in front of him and walks. Bullets stop in them, and 20 to 30 of the horde come on behind. Get too close and he throws you ten metres. Get round him, go for the head over the top, or burn them all.' },
   brute:   { name: 'Brute',    hp: 6000, speed: 6.6, dmg: 24, hitEvery: 1.4, r: 0.75, h: 3.0, hit: { r: 0.9, h: 3.0 }, reach: 2.6, kind: 'boss', low: 2.15,   // low: how tall it is down on its knuckles, which is how it runs
              ability: 'rock', cd: 7, range: 32, rockDmg: 24, color: '#ff7a5a', playable: true,
              desc: 'A wall of muscle that gallops on its knuckles; the ground shakes before you see it. Punches survivors across the room and hurls slabs of concrete.' },
@@ -126,6 +126,10 @@ export const ST = { OK: 0, DOWN: 1, PINNED: 2, DEAD: 3, GHOST: 4, CLOSET: 5 };
 
 /** Ids for the infected kinds in snapshots (compact). */
 /** What a team can turn against the horde (server/usables.js). hurt: the most a survivor beside a drum takes; heat: seconds in a fire before one goes up. */
+/** Being thrown: how far (metres), how long in the air, how long flat on the ground afterwards (seconds). Nothing you press counts until you are up. */
+export const FLING = { vanguard: { far: 10, air: 0.72, lie: 0.9 }, brute: { far: 5.5, air: 0.5, lie: 0.75 }, car: { far: 4, air: 0.42, lie: 0.9 } };
+/** A car the Brute has hit: speed it leaves at, what it does to whoever it runs into, how it slows down; reach and sight are the Brute's. */
+export const CARHIT = { speed: 18, lift: 4.5, dmg: 100, drag: 9, reach: 2.6, seek: 8, sight: 26, every: 5 };
 export const USABLES = {
   oil: { hp: 18, radius: 5.5, dmg: 420, hurt: 42, fireR: 2.8, burn: 9, heat: 1.4, chain: [0.12, 0.32] },
   ext: { hp: 1, radius: 4.6, stun: 2.4, time: 7, slow: 0.5 },

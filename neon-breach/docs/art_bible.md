@@ -79,7 +79,11 @@ Ordinary people in what they wore that day, each known from behind by one thing:
 - The living give where they are hit (`react` in `client/models.js`): a face snaps back, a shoulder turns, a belly folds, a knee buckles. Straight again in under a second. The server decides who stumbles (`HITS` in `shared/outbreak.js`): commons often, light specials on a heavy hit, never the Brute, Rammer, Vanguard or Spider.
 - Specials go over anything up to 1.45 m (`VAULT`): hands down, knees up. A Brute lands with a thump. Commons still climb or go round, and flipped tables still have to be beaten down.
 - Each special has a jump of its own (`client/jumps.js`): Lurker a cat, Tether a hurdler, Bloater on his belly, Spitter on one hand, Rammer shoulder first, Crawler off his palms, Vanguard between his shields, Weeper as if lifted, Spider pair of legs after pair, Brute over his fists. The specials people play use the same ones.
-- `test/ragdoll.js` holds all of it.
+- Each special also strikes in its own way (`client/attacks.js`) and with its own sound (`hit_<kind>`, `strikes()` in `art/sounds.py`): crossing cuts, a lash, a belly, a bite, an uppercut, gnawing, two doors slamming, nails, two stings, both fists. Claws in a survivor always sound like flesh (`flesh`); a Lurker on top of somebody rips (`rip`, timed by `RIP`).
+- Being hit: the picture goes red, deepest on the side it came from, and clears in about a second. Nothing red stays on the screen of somebody who is not being hurt.
+- Thrown (`FLING`): a Vanguard's shove 10 m, a Brute's fist 5.5 m, then flat on your back, seen with your own eyes. Pinned by a Lurker, Tether or Rammer you see yourself from behind (`third()`); with a wall there the camera goes to the side.
+- A Brute hits cars (`shared/loose.js`, `server/cars.js`, `client/cars.js`). They never come to rest across a street.
+- `test/ragdoll.js` and `test/hits.js` hold all of it.
 
 ## Dead skin and old steel
 - The skin of every infected is greyed and darkened in the shader (`deadSkin`, `DEADC`, `DEADL` in `client/models.js`), about 30% on screen, with half the wet shine gone. Wounds, clothes and eyes are left alone.

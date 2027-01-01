@@ -72,6 +72,14 @@
 "brute_idle1.mp3",
 "brute_idle2.mp3"
 ],
+"carhit": [
+"carhit1.mp3",
+"carhit2.mp3"
+],
+"carwall": [
+"carwall1.mp3",
+"carwall2.mp3"
+],
 "claw": [
 "claw1.mp3",
 "claw2.mp3",
@@ -138,6 +146,12 @@
 9.3
 ]
 },
+"flesh": [
+"flesh1.mp3",
+"flesh2.mp3",
+"flesh3.mp3",
+"flesh4.mp3"
+],
 "groan": [
 "groan1.mp3",
 "groan2.mp3",
@@ -244,6 +258,46 @@
 "hit3.mp3",
 "hit4.mp3"
 ],
+"hit_bloater": [
+"hit_bloater1.mp3",
+"hit_bloater2.mp3"
+],
+"hit_brute": [
+"hit_brute1.mp3",
+"hit_brute2.mp3"
+],
+"hit_crawler": [
+"hit_crawler1.mp3",
+"hit_crawler2.mp3"
+],
+"hit_lurker": [
+"hit_lurker1.mp3",
+"hit_lurker2.mp3"
+],
+"hit_rammer": [
+"hit_rammer1.mp3",
+"hit_rammer2.mp3"
+],
+"hit_spider": [
+"hit_spider1.mp3",
+"hit_spider2.mp3"
+],
+"hit_spitter": [
+"hit_spitter1.mp3",
+"hit_spitter2.mp3"
+],
+"hit_tether": [
+"hit_tether1.mp3",
+"hit_tether2.mp3"
+],
+"hit_vanguard": [
+"hit_vanguard1.mp3",
+"hit_vanguard2.mp3"
+],
+"hit_weeper": [
+"hit_weeper1.mp3",
+"hit_weeper2.mp3"
+],
 "horde": [
 "horde1.mp3",
 "horde2.mp3"
@@ -347,6 +401,7 @@
 ],
 "rack": "rack.mp3",
 "radio": "radio.mp3",
+"ram": "ram.mp3",
 "rammer": "rammer.mp3",
 "rammer_atk": [
 "rammer_atk1.mp3",
@@ -360,8 +415,35 @@
 "rasp1.mp3",
 "rasp2.mp3"
 ],
+"rip": [
+"rip1.mp3",
+"rip2.mp3",
+"rip3.mp3",
+"rip4.mp3"
+],
+"roarfar": {
+"f": "roarfar.mp3",
+"loop": [
+0.3,
+16.3
+]
+},
+"roarloop": {
+"f": "roarloop.mp3",
+"loop": [
+0.3,
+16.3
+]
+},
 "rocketin": "rocketin.mp3",
 "rocketlock": "rocketlock.mp3",
+"screechloop": {
+"f": "screechloop.mp3",
+"loop": [
+0.3,
+16.3
+]
+},
 "sdie": [
 "sdie1.mp3",
 "sdie2.mp3"
@@ -475,26 +557,5 @@
 "zdie2.mp3",
 "zdie3.mp3",
 "zdie4.mp3"
-],
-"roarloop": {
-"f": "roarloop.mp3",
-"loop": [
-0.3,
-16.3
 ]
-},
-"roarfar": {
-"f": "roarfar.mp3",
-"loop": [
-0.3,
-16.3
-]
-},
-"screechloop": {
-"f": "screechloop.mp3",
-"loop": [
-0.3,
-16.3
-]
-}
 }

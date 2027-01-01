@@ -142,7 +142,7 @@ export class Room {
     for (const k of keys) if (from[k] !== undefined) to[k] = from[k];
     to.owned = new Set(from.owned || ['pistol']); to.team = 0; to.squad = from.squad; to.carryKey = from.carryKey;
     to.pinBy = from.pinBy || null; if (to.pinBy) to.pinBy.pinV = to;
-    to.use = null; to.lock = false; to.ghost = false; to.cls = null; to.lastShove = 0;
+    to.use = null; to.fling = null; to.lock = false; to.ghost = false; to.cls = null; to.lastShove = 0;
     if (this.ob) for (const e of this.ob.ents) if (e.tgt === from.id) e.tgt = to.id;
     this.players.delete(from.id);
   }
@@ -427,7 +427,7 @@ export class Room {
   /** Authoritative hitscan. Shared by humans and bots. */
   fire(p, wid, origin, dir, ads) {
     if (!p.alive || this.phase !== 'play') return;
-    if (this.ob && (p.team !== 0 || p.pinBy || p.use || (p.down && !isSide(wid)) || this.ob.state !== 'play')) return;
+    if (this.ob && (p.team !== 0 || p.pinBy || p.fling || p.use || (p.down && !isSide(wid)) || this.ob.state !== 'play')) return;
     if (MELEE[wid]) return; const w = this.ob ? obWeapon(wid, p.kits && p.kits[wid]) : WEAPONS[wid] || (wid === 'sentry' ? SENTRY_W : null);
     if (!w || !p.owned.has(wid)) return;
     const t = nowS();
