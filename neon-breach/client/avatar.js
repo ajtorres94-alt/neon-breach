@@ -5,6 +5,8 @@ import { bodyPose, swingU, cock } from './melee.js';
 import * as G from './geom.js';
 import { drawGun } from './guns.js';
 import { drawGunHands, drawLooseHand, bendWrist, HOLD } from './hands.js';
+import { pinPose, HELD } from './pinned.js';
+import { MOUTHS } from './tongue.js';
 import { poseSoldier } from './models.js';
 import { throwU, bodyThrow, drawThrowHand } from './throwables.js';
 
@@ -80,8 +82,9 @@ function drawSoldierRaw(R, pl, t, o) {
   const cy = Math.cos(pl.ra), sy = Math.sin(pl.ra);
   const wp = (lx, ly, lz) => [pl.rx + cy * lx + sy * lz, pl.ry + ly, pl.rz - sy * lx + cy * lz];
   const lod = o.lod || 0, skin = skinTone(op), white = agent ? op.suit.map(c => c * 0.55) : [1, 1, 1];
-  if (!pl.al) { drawDead(R, pl, t, o, wp, skin, camo); return; }
+  if (!pl.al && !(pl.pin && R.survivorModel && R.survivorModel(op.name))) { drawDead(R, pl, t, o, wp, skin, camo); return; }
   const J = R.survivorModel && R.survivorModel(op.name);
+  if (J && pl.pin) { drawPinned(R, pl, t, o, skin, J); return; }
   if (J) { drawModelled(R, pl, t, o, wp, skin, J); return; }                                  // the Blender model, once it has loaded
   const ch = pl.crouch ? 0.72 : 1, lean = (pl.lean || 0) * 0.3 * (pl.crouch ? 0.8 : 1);
   const amp = Math.min(1, pl.speed / 4), ph = pl.walk * 3;
@@ -315,6 +318,22 @@ function drawModelled(R, pl, t, o, wp, skin, J) {
   if (pl.helm) { const h = p.head, st = [0.55, 0.58, 0.62]; R.rbox(h[0], h[1] + 0.05, h[2], 0.26, 0.16, 0.29, pl.ra, pl.rp, st, 0.07, 0, 1, 0.9); R.rbox(h[0], h[1] - 0.02, h[2], 0.29, 0.026, 0.32, pl.ra, pl.rp, [0.4, 0.42, 0.46], 0.012, 0, 1, 0.8); }
 }
 
+/** How much more there is of some of them round the middle, clothes included (metres): the tongue has to go round all of it. */
+const GIRTH = { Bouncer: 0.060, Fireman: 0.055, Lumberjack: 0.030, Drifter: 0.045, Lawyer: 0.005, Teacher: 0.005 };
+/** Held by a Lurker, a Rammer or a Tether (client/pinned.js says how). pl.pin = { how, u: seconds since it began, yaw: which way the body faces }. */
+function drawPinned(R, pl, t, o, skin, J) {
+  const { how, u, yaw } = pl.pin, { op, tc, gun } = o, q = pinPose(how, t, u, pl.id || 0), fx = -Math.sin(yaw), fz = -Math.cos(yaw), hip = [pl.rx - fx * q.off, pl.ry + q.hip, pl.rz - fz * q.off];
+  const M = Array.from(R.rotate(yaw, q.pit, q.roll)), TP = (x, y, z) => [hip[0] + x * M[0] + y * M[3] + z * M[6], hip[1] + x * M[1] + y * M[4] + z * M[7], hip[2] + x * M[2] + y * M[5] + z * M[8]], dir = (v) => { const a = TP(...v); return [a[0] - hip[0], a[1] - hip[1], a[2] - hip[2]]; };
+  const cy = Math.cos(yaw), sy = Math.sin(yaw), ankles = q.feet.map(f => { const a = q.floor ? [hip[0] + cy * f[0] + sy * f[2], pl.ry + f[1], hip[2] - sy * f[0] + cy * f[2]] : TP(...f); a[1] = Math.max(a[1], pl.ry + 0.085); return a; }), wrists = q.hands.map(f => { const a = TP(...f); a[1] = Math.max(a[1], pl.ry + 0.05); return a; });
+  const flat = q.lie && !q.floor && how !== 'choke', foot = (i) => Array.from(R.rotate(yaw + (i ? -0.22 : 0.22), flat ? q.pit - 0.95 + Math.sin(t * 7 + i * 2) * 0.2 : q.floor ? 0.62 : -0.55 + Math.sin(t * 8 + i * 2) * 0.25)), feet = [foot(0), foot(1)];
+  const p = R.survivor(op.name, { lying: true, hip, yaw, pit: q.pit, roll: q.roll, twist: q.twist, headPitch: q.head, headYaw: q.side, headRoll: q.side * 0.4, ankles, footR: feet, kneeHint: q.floor || flat ? [fx * -q.knee[2], q.knee[1], fz * -q.knee[2]] : dir(q.knee), wrists, elbowHint: (s) => dir([s, -0.45, flat ? 0.1 : 0.25]) }, tc);
+  [[1, 9, 10], [-1, 6, 7]].forEach(([side, el, ha]) => { const a = p.T[el], b = p.T[ha], d = [b[0] - a[0], b[1] - a[1], b[2] - a[2]], l = Math.hypot(...d) || 1; drawLooseHand(R, side, skin, op.glove || [0.15, 0.145, 0.13], b, d.map(v => v / l), o.far ? 1 : 0); });
+  R.texture('plain'); HELD.set(pl.id, { at: TP, neck: p.T[3], head: p.head, w: Math.abs(J.uaL[0]), fat: GIRTH[op.name] || 0 }); if (HELD.size > 24) HELD.delete(HELD.keys().next().value);
+  if (!gun) return; const lost = how === 'rip' || how === 'pummel' || u > 99, k = Math.min(1, u / 0.45);                                    // the gun: knocked out of the hands and lying beside you, or swinging from its strap
+  if (lost) drawGun(R, gun, { origin: [pl.rx + cy * (0.25 + 0.6 * k) + fx * 0.2, pl.ry + 0.05 + Math.sin(k * Math.PI) * 0.5, pl.rz - sy * (0.25 + 0.6 * k) + fz * 0.2], yaw: yaw + 0.9 + (1 - k) * 3, pitch: 0, roll: 1.35 * k, accent: o.accent, gold: o.gold, far: true });
+  else { const g = TP(0.27, 0.06, 0.05); drawGun(R, gun, { origin: g, yaw: yaw + 0.25 + Math.sin(t * 5) * 0.2, pitch: -1.15 + Math.sin(t * 6.3) * 0.16, roll: 0.25, accent: o.accent, gold: o.gold, far: true }); }
+}
+
 const DEATH_LIFE = 5;
 function drawDead(R, pl, t, o, wp, skin, camo) {
   const d = pl.death || { type: 'fwd', push: null, t0: pl.deadAt, hs: false };
@@ -463,6 +482,7 @@ const zh = (n) => { let h = Math.imul((n | 0) + 0x9e3779b9, 2654435761); h ^= h 
 export function drawInfectedBody(R, e, t, o = {}) {
   const m = R.character && R.character(e, t, o);                                 // the Blender model, once it has loaded
   if (m) {
+    if (e.k === 'tether' && !o.corpse && e.id != null) MOUTHS.set(e.id, [m.head[0] + m.look[0] * 0.10, m.head[1] - 0.045, m.head[2] + m.look[2] * 0.10, ...m.look]);
     R.texture('plain');
     if (e.st === 10 && !o.corpse) R.sphere(e.rx, e.ry + 0.012, e.rz, 0.62, 0.006, 0.55, ZBLOOD, 0, 0.75);                   // a Crawler playing dead lies in its own pool, like any corpse
     if (e.st === 8 && !o.corpse && e.k !== 'spider') { const [a, b] = m.hands; R.rbox((a[0] + b[0]) / 2, (a[1] + b[1]) / 2 + 0.28, (a[2] + b[2]) / 2, 0.8, 0.62, 0.7, e.ra + 0.4, 0.3, [0.5, 0.48, 0.45], 0.12); }

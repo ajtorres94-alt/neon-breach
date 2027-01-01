@@ -172,6 +172,14 @@ void main(){
     vec3 tu = an.x > 0.7 ? vec3(0.0, 0.0, 1.0) : vec3(1.0, 0.0, 0.0), tv = an.y > 0.7 ? vec3(0.0, 0.0, 1.0) : vec3(0.0, 1.0, 0.0);
     n = normalize(n + (tu * g.x + tv * g.y) * uDetOn); glossy = dt.z * 1.5;
   }
+  float flesh = 0.0;
+#ifdef HDR
+  if (uSpec > 1.9) {                                    // wet meat (the Tether's tongue): buds and veins that move with it, and spit standing in the hollows. vUV.x runs round it, vUV.y along it
+    float q = vUV.x * 6.28318; vec3 m = vec3(cos(q), sin(q), vUV.y * 8.3); vec4 a = vnoise3(m * 1.3), b = vnoise3(m * 4.6 + 3.7), c = vnoise3(m * 11.0 + 9.1); float pool = smoothstep(0.50, 0.72, a.x);
+    vec3 g = b.yzw * 0.85 + c.yzw * 0.55; n = normalize(n - (g - n * dot(g, n)) * 0.42 * (1.0 - 0.75 * pool)); flesh = mix(0.30, 0.11, pool);
+    base *= (0.45 + 0.75 * b.x + 0.35 * c.x) * mix(1.0, 0.6, pool); base = mix(base, base * vec3(0.55, 0.5, 0.8), smoothstep(0.60, 0.68, abs(a.x - 0.42) + 0.5)); glossy = 1.3;
+  }
+#endif
   if (uMicro > 0.0) {                                   // procedural micro-relief in world space: three octaves of gradient noise bend the normal and mottle the albedo
     float dM = length(uCam - vWorld), fadeM = 1.0 - smoothstep(10.0, 28.0, dM);
     if (fadeM > 0.0) {
@@ -202,7 +210,7 @@ void main(){
   {
     vec3 V = normalize(uCam - vWorld), Ls = normalize(uSun); float ndl = max(dot(n, Ls), 0.0), sh = uShadowOn > 0.5 ? shadowAt(ndl) : 1.0, ds = uDynOn > 0.5 ? dynAt(vWorld, n) : 1.0; sh *= mix(0.25, 1.0, ds);
     base *= 1.0 - 0.45 * max(damp * 0.7, wet); n = normalize(mix(n, gn, wet * 0.94)); float rough = clamp(0.93 - 0.52 * glossy, 0.24, 0.95), metalK = 0.0, dist = length(uCam - vWorld);
-    rough = mix(mix(rough, min(rough, 0.42), damp), 0.10 + min(dist * 0.004, 0.12), wet); vec3 bleed = vec3(0.0);
+    rough = mix(mix(rough, min(rough, 0.42), damp), 0.10 + min(dist * 0.004, 0.12), wet); if (flesh > 0.0) rough = flesh; vec3 bleed = vec3(0.0);
 #ifdef GUNFX
     metalK = clamp(metal * 0.62, 0.0, 0.9); if (uFinish > 0.5 && uFinish < 1.5) rough *= 0.72;
 #endif
@@ -831,6 +839,9 @@ void main(){ vec4 c = texture2D(uM, v), m = vec4(0.0); for (int i = 0; i < 12; i
   function drawStreet(m, pos, Rm, mat, kind) {
     if (hdr) { gl.uniform1f(U.uWorld, texQ === 'low' ? 0 : 1); gl.uniform1f(U.uCar, kind); } drawBaked(m, pos[0], pos[1], pos[2], Rm, SPEC[mat] ?? 0.1); if (hdr) { gl.uniform1f(U.uWorld, 0); gl.uniform1f(U.uCar, 0); }
   }
+  /** A mesh made afresh every frame (the Tether's tongue): same key, same buffer. */
+  const lives = new Map();
+  function live(key, data) { let m = lives.get(key); if (!m) { if (lives.size > 24) { for (const q of lives.values()) gl.deleteBuffer(q.buf); lives.clear(); } lives.set(key, m = { buf: gl.createBuffer(), count: 0 }); } gl.bindBuffer(gl.ARRAY_BUFFER, m.buf); gl.bufferData(gl.ARRAY_BUFFER, data, gl.DYNAMIC_DRAW); m.count = data.length / G.STRIDE; boundMesh = null; return m; }
   /** Draw a pre-baked mesh whose colours live in its vertices (no tint). */
   function drawBaked(m, x, y, z, Rm, spec = 0, emit = 0, sc = 1, alpha = 1) {
     if (boundMesh !== m) { bindMesh(m); boundMesh = m; }
@@ -965,7 +976,7 @@ void main(){ vec4 c = texture2D(uM, v), m = vec4(0.0); for (int i = 0; i < 12; i
   }
 
   return { gl, setMap, resize, begin, occlude, end, flushCrowd, hdr, viewBasis, set wetK(v) { state.wetK = v; }, lit: { LP, LC, LD }, get post() { return post && post.info; }, character, survivorModel, survivor, models, onModels(f) { state.onModels = f; }, box, rbox, boxRot, limb, tube, sphere, blob, flame, vmFlame, card, haze, viewBasis, texture, rotate, drawMesh, meshes, rboxMesh, capsuleMesh,
-    transparent, lines, style, mark, loftMesh, drawBaked, drawStreet, setLights, span, beginViewmodel, endViewmodel, project, state, shadowOk, uploadTextures };
+    transparent, lines, style, mark, loftMesh, live, drawBaked, drawStreet, setLights, span, beginViewmodel, endViewmodel, project, state, shadowOk, uploadTextures };
 }
 
 const norm3 = (v) => { const l = Math.hypot(v[0], v[1], v[2]) || 1; return [v[0] / l, v[1] / l, v[2] / l]; };

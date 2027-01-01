@@ -80,6 +80,16 @@
 "carwall1.mp3",
 "carwall2.mp3"
 ],
+"choke_f": [
+"choke_f1.mp3",
+"choke_f2.mp3",
+"choke_f3.mp3"
+],
+"choke_m": [
+"choke_m1.mp3",
+"choke_m2.mp3",
+"choke_m3.mp3"
+],
 "claw": [
 "claw1.mp3",
 "claw2.mp3",
@@ -94,6 +104,20 @@
 "crawler_idle": [
 "crawler_idle1.mp3",
 "crawler_idle2.mp3"
+],
+"cry_f": [
+"cry_f1.mp3",
+"cry_f2.mp3",
+"cry_f3.mp3",
+"cry_f4.mp3",
+"cry_f5.mp3"
+],
+"cry_m": [
+"cry_m1.mp3",
+"cry_m2.mp3",
+"cry_m3.mp3",
+"cry_m4.mp3",
+"cry_m5.mp3"
 ],
 "cyl": "cyl.mp3",
 "cylclose": "cylclose.mp3",
@@ -393,6 +417,7 @@
 },
 "pickup": "pickup.mp3",
 "pills": "pills.mp3",
+"pinalert": "pinalert.mp3",
 "pop": "pop.mp3",
 "pump": "pump.mp3",
 "punch": [
@@ -437,6 +462,18 @@
 },
 "rocketin": "rocketin.mp3",
 "rocketlock": "rocketlock.mp3",
+"scream_f": [
+"scream_f1.mp3",
+"scream_f2.mp3",
+"scream_f3.mp3",
+"scream_f4.mp3"
+],
+"scream_m": [
+"scream_m1.mp3",
+"scream_m2.mp3",
+"scream_m3.mp3",
+"scream_m4.mp3"
+],
 "screechloop": {
 "f": "screechloop.mp3",
 "loop": [

@@ -9,7 +9,7 @@ import { WEAPONS, MODES } from '/shared/weapons.js';
 import { P, raycast, dirFromAngles } from '/shared/physics.js';
 import { drawInfected, drawCorpse, drawBody, drawObItem, drawDyn, drawPanel, drawClaws } from './infected.js';
 import { actionDown, actionPressed, input } from './input.js';
-import { settings } from './settings.js';
+import { settings, OPERATORS } from './settings.js';
 import * as audio from './audio.js';
 import { noteAt } from './notes.js';
 import { initBlaze, clearBlaze, addBlaze, fireLight, drawBlaze, drawAlight, drawSmoke, smokeAt } from './blaze.js';
@@ -17,7 +17,9 @@ import { drawThrowable, tumble } from './throwables.js';
 import { apeTurns } from './models.js';
 import { newRag } from './ragdoll.js';
 import { trackHop } from './jumps.js';
-import { RIP } from './models.js';
+import { RIP } from './rip.js';
+import { MOUTHS, drawTongue, drawSlime } from './tongue.js';
+import { screamTick, pinAlerts } from './distress.js';
 import { syncCars, drawCars, resetCars } from './cars.js';
 import { obWeapon, cleanKit, EMPTY, partOf, describe, slotOk, SLOT_COLORS, slotCss } from '/shared/gunsmith.js';
 import { loadKits, drawKitPart, loadMelee, drawMeleeModel, loadThrow } from './gunmodels.js';
@@ -37,7 +39,7 @@ export const OB = {
   heli: null, falls: new Map(), light: true, beam: true,
   ents: new Map(), corpses: [], oj: new Map(), ar: [], st: null, dynKey: '',
   splats: [], me: null, msgUntil: 0, chapterMsg: null, groanAt: 0, cueAt: {}, tension: 0, hordeAt: -99, bruteOn: false, weeperNear: 0,
-  ghost: false, cls: null, nospawn: '', leap: null, useHeld: false, healHeld: false, lastAtk: new Map(), blows: new Map(), swat: new Map(), ripAt: new Map(), tongues: new Map(), vomits: [], bileT: 0, stam: SURV.stamina, stamAt: 0, winded: false, sprinting: false, doorK: new Map(), dealt: [],
+  ghost: false, cls: null, nospawn: '', leap: null, useHeld: false, healHeld: false, lastAtk: new Map(), blows: new Map(), swat: new Map(), ripAt: new Map(), tongues: new Map(), licks: new Map(), pinned: new Map(), cries: new Map(), vomits: [], bileT: 0, stam: SURV.stamina, stamAt: 0, winded: false, sprinting: false, doorK: new Map(), dealt: [],
 };
 
 export function init(ctx) { C = ctx; buildDom(); window.__ob = OB; }
@@ -78,7 +80,7 @@ function syncDyn(key) {
 }
 
 export function onMatch(m) {
-  OB.ents.clear(); OB.corpses = []; OB.oj.clear(); OB.heli = null; OB.falls.clear(); resetUsables(); resetCars(); OB.blows.clear(); OB.swat.clear(); OB.ripAt.clear(); OB.ar = []; clearBlaze(); initBlaze(() => C.game.map.boxes, C.gore); OB.dynKey = '__'; OB.chapterMsg = null; OB.ghost = false; OB.cls = null; OB.tension = 0; OB.bruteOn = false;
+  OB.ents.clear(); OB.corpses = []; OB.oj.clear(); OB.heli = null; OB.falls.clear(); resetUsables(); resetCars(); OB.blows.clear(); OB.swat.clear(); OB.ripAt.clear(); OB.tongues.clear(); OB.licks.clear(); OB.pinned.clear(); OB.cries.clear(); OB.ar = []; clearBlaze(); initBlaze(() => C.game.map.boxes, C.gore); OB.dynKey = '__'; OB.chapterMsg = null; OB.ghost = false; OB.cls = null; OB.tension = 0; OB.bruteOn = false;
   loadThrow(); OB.stam = SURV.stamina; OB.winded = OB.sprinting = false; OB.doorK.clear(); OB.dealt = []; OB.found = new Set(); OB.kits = {}; if (MODES[m.mode] && MODES[m.mode].outbreak) { loadKits(); loadMelee(); } sendKit();
   OB.info = m.ob || {}; document.body.classList.toggle('outbreak', !!(MODES[m.mode] && MODES[m.mode].outbreak));
   if (MODES[m.mode] && MODES[m.mode].outbreak) { audio.setMusic('dread'); C.banner(`CHAPTER ${OB.info.chapter || ''} · ${(OB.info.name || '').toUpperCase()}`, '#e8e2d0', 3200); }
@@ -161,6 +163,7 @@ export function update(dt, t) {
   for (const p of S().players.values()) if (p.team === 1 && p.o) { if (p.al && !p.o.gh) { const was = p.hopping; trackHop(p, p.ry, t, dt); if (was && !p.hopping && KIND_IDS[p.o.cl] === 'brute') { p.trod = null; tread(p, p.rx, p.ry, p.rz, 0, 6); tread(p, p.rx, p.ry, p.rz, 0.5, 9); } } else p.hopping = false; }      // the specials people play jump the same way
   for (const p of S().players.values()) if (p.team === 1 && p.al && p.o && KIND_IDS[p.o.cl] === 'brute' && p.speed > 1) tread(p, p.rx, p.ry, p.rz, apeTurns({ walk: p.walk, seed: (p.id * 0.37) % 1 }), p.speed);
   for (const e of OB.ents.values()) { if (e.k === 'brute') e.swat = t - (OB.swat.get(e.id) ?? -9); if (e.k === 'lurker' && e.st === 5 && e.pin) { const n = Math.floor(t * RIP * 2 - 0.9); if (OB.ripAt.get(e.id) !== n) { OB.ripAt.set(e.id, n); ripped(e.pin, t); } } }
+  screamTick(heldNow(), OB.cries, t, audio.play, C.spatial);
   for (const p of S().players.values()) if (p.team === 1 && p.o && p.o.pv && KIND_IDS[p.o.cl] === 'lurker') { const n = Math.floor(t * RIP * 2 - 0.9); if (OB.ripAt.get(p.id) !== n) { OB.ripAt.set(p.id, n); ripped(p.o.pv, t); } }
   if (OB.heli && (t - OB.heli.t0) * HELI.speed > HELI.reach * 2 + 25) OB.heli = null;
   for (const [id, f] of OB.falls) {                                                                      // under a small parachute, then a red flare beside it for half a minute
@@ -199,11 +202,11 @@ export function onEvent(ev) {
     case 'pin': {
       const v = s.players.get(ev.v), who = ev.v === myId ? 'YOU ARE' : who1(v, 'SOMEONE') + ' IS';
       voice(ev.a, { tongue: 'tether', carry: 'rammer', grab: 'crawler', web: 'spider' }[ev.k] || 'lurker', v, 1.3);
-      if (s.team === 0) C.toast(`${who} ${{ tongue: 'TETHERED', carry: 'BEING CARRIED OFF', grab: 'GRABBED BY A CRAWLER', web: 'STUCK IN A WEB' }[ev.k] || 'PINNED'}! ${ev.v === myId ? 'WAIT FOR HELP' : ev.k === 'carry' ? 'SHOOT IT, SHOVING WON\'T WORK' : ev.k === 'web' ? 'SHOVE THEM FREE OR SHOOT THE SPIDER' : 'SHOVE OR SHOOT IT OFF'}`, '#ff6a6a');
+      if (ev.v === myId || s.team === 1 && ev.a === myId) C.toast(`${who} ${{ tongue: 'TETHERED', carry: 'BEING CARRIED OFF', grab: 'GRABBED BY A CRAWLER', web: 'STUCK IN A WEB' }[ev.k] || 'PINNED'}! ${ev.v === myId ? 'WAIT FOR HELP' : ev.k === 'carry' ? 'SHOOT IT, SHOVING WON\'T WORK' : ev.k === 'web' ? 'SHOVE THEM FREE OR SHOOT THE SPIDER' : 'SHOVE OR SHOOT IT OFF'}`, '#ff6a6a');
       if (ev.k === 'tongue') OB.tongues.set(ev.a, ev.v);
       return true;
     }
-    case 'unpin': OB.tongues.delete(ev.a); if (ev.v === myId) C.toast('FREED', '#8f8'); return true;
+    case 'unpin': OB.tongues.delete(ev.a); OB.licks.delete(ev.a); if (ev.v === myId) C.toast('FREED', '#8f8'); return true;
     case 'tongue': if (ev.hit) OB.tongues.set(ev.i, ev.hit); else OB.whip = { a: ev.i, end: ev.end, t }; voice(ev.i, 'tether', ent(ev.i), 1.2); return true;
     case 'down': { const v = s.players.get(ev.id); audio.play('downed', v ? sp(v.rx, v.ry, v.rz, 1.2) : {}); if (ev.id !== myId && s.team === 0) C.toast(`${who1(v)} IS DOWN!`, '#ff5050'); return true; }
     case 'revived': if (ev.id === myId) { C.toast(ev.bw ? 'REVIVED · ONE MORE AND YOU ARE DEAD' : 'REVIVED', ev.bw ? '#ddd' : '#8f8'); } audio.play('pickup'); return true;
@@ -363,6 +366,15 @@ function eyes(R, p, e, cam, d) {
   if (!p || !p.head || d > 34 || !p.look) return; const f = p.look, h = p.head, v = [cam.x - h[0], cam.y - h[1], cam.z - h[2]], l = Math.hypot(...v) || 1, k = (v[0] * f[0] + v[1] * f[1] + v[2] * f[2]) / l; if (k < 0.15) return;
   const r = 0.028 + d * 0.0026, a = Math.min(1, (k - 0.15) * 1.8) * (e.k === 'weeper' && e.st === 6 ? 0.14 : 0.42) * Math.min(1, 0.35 + d / 10); for (const c of p.eyes) R.haze(c[0] + v[0] / l * 0.05, c[1] + v[1] / l * 0.05, c[2] + v[2] / l * 0.05, r, [1.0, 0.56, 0.03], a);
 }
+/** Every tongue that is out: wound round somebody, or shot past them. */
+function drawTongues(R, t) {
+  const s = S(), from = (id) => { const m = MOUTHS.get(id), a = OB.ents.get(id) || s.players.get(id); if (!a) return null; const f = [-Math.sin(a.ra), 0, -Math.cos(a.ra)]; return m && Math.hypot(m[0] - a.rx, m[2] - a.rz) < 1.2 ? m : [a.rx + f[0] * 0.2, a.ry + 1.75, a.rz + f[2] * 0.2, ...f]; };
+  for (const [aid, vid] of OB.tongues) {
+    const m = from(aid), v = s.players.get(vid); if (!m || !v) continue; if (!OB.licks.has(aid)) OB.licks.set(aid, t); const me = vid === C.game.myId, held = OB.pinned.has(vid) && (!me || third());
+    drawTongue(R, aid, m.slice(0, 3), m.slice(3), held ? vid : null, [me ? s.body.x : v.rx, (me ? s.body.y : v.ry) + 1.2, me ? s.body.z : v.rz], t - OB.licks.get(aid), t);
+  }
+  const w = OB.whip, m = w && t - w.t < 0.35 && from(w.a); if (m) drawTongue(R, 'w' + w.a, m.slice(0, 3), m.slice(3), null, w.end, t - w.t < 0.17 ? t - w.t : Math.max(0.003, (0.35 - (t - w.t)) * 0.83), t);
+}
 export function drawWorld(R, t, cam) {
   drawBenches(R, cam);
   const s = S(), map = C.game.map, fx = -Math.sin(cam.yaw), fz = -Math.cos(cam.yaw), heat = s.team === 0 && s.alive && s.adsT > 0.6 && !!weapon(s.cur).thermal; let shown = 0;
@@ -392,7 +404,7 @@ export function drawWorld(R, t, cam) {
   if (OB.heli) drawHeli(R, OB.heli, t);
   for (const f of OB.falls.values()) { const p = C.game.map.pickups[f.id], up = t - f.t0 < HELI.fall; if (up) { R.sphere(f.x, p.y + 1.5, f.z, 0.62, 0.3, 0.62, [0.5, 0.47, 0.4], 0.05); for (const [a, b] of [[1, 1], [-1, 1], [1, -1], [-1, -1]]) R.tube(f.x + a * 0.4, p.y + 1.45, f.z + b * 0.4, f.x, p.y + 0.35, f.z, 0.006, 0.006, [0.3, 0.3, 0.28], 0); } R.rbox(f.x + 0.35, p.y + 0.05, f.z, 0.05, 0.05, 0.16, 0.6, 0, [0.8, 0.1, 0.06], 0.02, 1); }
   for (const c of OB.corpses) if (Math.hypot(c.x - cam.x, c.z - cam.z) < 50 && ((c.x - cam.x) * fx + (c.z - cam.z) * fz) > -3) drawCorpse(R, c, t);
-  OB.shown = shown; OB.calls = R.flushCrowd();
+  OB.shown = shown; OB.calls = R.flushCrowd(); drawTongues(R, t);
   // thrown things in flight
   for (const o of OB.oj.values()) {
     if (o.k === 'rock') R.rbox(o.rx, o.ry, o.rz, 0.7, 0.55, 0.6, t * 5, t * 3, [0.5, 0.48, 0.45], 0.12);
@@ -472,13 +484,7 @@ export function drawTransparent(R, t, cam) {
   // webs: whoever is stuck stands in a tangle of strands tied to the ground and the nearest walls, with a sheet of it round the legs
   for (const e of OB.ents.values()) { if (e.k !== 'spider' || !e.pin) continue; const v = s.players.get(e.pin); if (!v) continue; const me = e.pin === C.game.myId; web(R, me ? s.body.x : v.rx, me ? s.body.y : v.ry, me ? s.body.z : v.rz, e.pin, t, me); }
   for (let i = OB.splats.length - 1; i >= 0; i--) { const q = OB.splats[i], age = t - q.t; if (age > 8) { OB.splats.splice(i, 1); continue; } if (q.v) continue; for (let k = 0; k < 9; k++) { const a = k * 0.7 + q.x, l = (0.25 + ((k * 7) % 5) * 0.09) * Math.min(1, age * 9); R.tube(q.x, q.y, q.z, q.x + Math.cos(a) * l, q.y + Math.sin(a * 1.3) * l * 0.7, q.z + Math.sin(a) * l, 0.018, 0.004, [0.74, 0.76, 0.70], 0.1, 0, Math.min(1, (8 - age) / 2) * 0.8); } }
-  // tongues (Tether -> victim)
-  for (const [aid, vid] of OB.tongues) {
-    const a = OB.ents.get(aid) || s.players.get(aid), v = s.players.get(vid); if (!a || !v) continue;
-    const ay = a.ry + (a.k ? 1.85 : 1.75), vx = vid === C.game.myId ? s.body.x : v.rx, vz = vid === C.game.myId ? s.body.z : v.rz, vy = (vid === C.game.myId ? s.body.y : v.ry) + 1.2;
-    R.tube(a.rx, ay, a.rz, vx, vy, vz, 0.03, 0.03, [0.75, 0.3, 0.35], 0.2, 0.15, 0.95);
-  }
-  if (OB.whip && t - OB.whip.t < 0.35) { const a = s.players.get(OB.whip.a); if (a) R.tube(a.rx, a.ry + 1.75, a.rz, OB.whip.end[0], OB.whip.end[1], OB.whip.end[2], 0.02, 0.02, [0.75, 0.3, 0.35], 0, 0.2, 0.8); }
+  for (const aid of OB.tongues.keys()) { const v = s.players.get(OB.tongues.get(aid)); drawSlime(R, aid, v ? v.ry : 0, t); } if (OB.whip && t - OB.whip.t < 0.35) drawSlime(R, 'w' + OB.whip.a, OB.whip.end[1] - 2, t);
   for (let i = OB.vomits.length - 1; i >= 0; i--) {
     const v = OB.vomits[i], age = t - v.t; if (age > 1.2) { OB.vomits.splice(i, 1); continue; }
     const fx = -Math.sin(v.a), fz = -Math.cos(v.a);
@@ -514,17 +520,28 @@ export const floored = () => { const o = OB.me; return o && o.fl && !third() ? 1
 const voiced = (k) => k === 'brute' || k === 'spider' || SPECIALS.includes(k), saidAt = new Map();
 /** The cry one of them gives as it strikes. Never on top of its own last one. */
 function voice(id, k, e, vol) { const t = performance.now() / 1000; if (t < (saidAt.get(id) || 0)) return; saidAt.set(id, t + 1.1); if (saidAt.size > 60) saidAt.clear(); OB.cueAt[id] = t + 3 + Math.random() * 3; audio.play(k + '_atk', e ? C.spatial(e.rx, e.ry + 1.2, e.rz, vol) : {}); }
+const kindOf = (q) => q.k || q.o && KIND_IDS[q.o.cl];
+/** Who or what has hold of this survivor. */
+export const holder = (id) => { for (const e of OB.ents.values()) if (e.pin === id) return e; for (const q of S().players.values()) if (q.o && q.o.pv === id) return q; return null; };
+/** Every survivor who is held right now. */
+function heldNow() {
+  const s = S(), L = []; for (const p of s.players.values()) { if (p.team !== 0 || !p.o || p.o.st !== ST.PINNED) continue; const by = holder(p.id); if (!by) continue; const me = p.id === C.game.myId, x = me ? s.body.x : p.rx, z = me ? s.body.z : p.rz, kind = kindOf(by); L.push({ id: p.id, name: p.name || '', op: OPERATORS[(p.op || 0) % OPERATORS.length].name, x, y: me ? s.body.y : p.ry, z, kind, me, hp: me ? s.hp : p.hp || 0, choked: kind === 'tether' && Math.hypot(by.rx - x, by.rz - z) < 1.9 }); }
+  return L;
+}
 /** Should a survivor be drawn lying on the ground? Returns a pose patch for drawSoldier. */
 export function survivorPose(pl, t) {
   if (!pl.o) return null;
   if (pl.o.st === ST.DOWN) return { al: false, deadAt: t - 3, death: { type: 'back', push: [Math.sin(pl.id), Math.cos(pl.id)], t0: t - 3, hs: false } };
   if (pl.o.fl) return { al: false, deadAt: t - 3, death: { type: 'back', push: [Math.sin(pl.id), Math.cos(pl.id)], t0: t - (pl.o.fl === 1 ? 0.45 : 3) } };
-  if (pl.o.st === ST.PINNED) {
-    const by = [...OB.ents.values()].find(e => e.pin === pl.id) || [...S().players.values()].find(q => q.o && q.o.pv === pl.id), kind = by && (by.k || (by.o && KIND_IDS[by.o.cl])), rushing = by && (by.st === 11 || by.o && by.o.ch);
-    if (kind === 'rammer' && !rushing) return { al: false, deadAt: t - 3, death: { type: 'back', push: [Math.sin(pl.id), Math.cos(pl.id)], t0: t - 3 } };
-    if (kind === 'rammer') return { speed: 0, rp: 0.4, lean: Math.sin(t * 20) * 0.5 };
-    if (kind === 'crawler') return { speed: 0, rp: -0.75, lean: Math.sin(t * 9 + pl.id) * 0.45, crouch: Math.sin(t * 2.3 + pl.id) > 0.75 }; const pin = [...OB.ents.values()].find(e => e.pin === pl.id) || [...S().players.values()].find(q => q.o && q.o.pv === pl.id); if (pin && pin.k === 'lurker' || pin && pin.o && KIND_IDS[pin.o.cl] === 'lurker') return { al: false, deadAt: t - 3, death: { type: 'back', push: [Math.sin(pl.id), Math.cos(pl.id)], t0: t - 3 } }; }
-  return null;
+  if (pl.o.st !== ST.PINNED) { if (OB.pinned.has(pl.id)) OB.pinned.delete(pl.id); return null; }
+  const by = holder(pl.id), kind = by && kindOf(by), me = pl.id === C.game.myId, x = me ? S().body.x : pl.rx, z = me ? S().body.z : pl.rz;
+  if (kind === 'crawler') return { speed: 0, rp: -0.75, lean: Math.sin(t * 9 + pl.id) * 0.45, crouch: Math.sin(t * 2.3 + pl.id) > 0.75 };
+  const rushing = by && (by.st === 11 || by.o && by.o.ch), d = by ? Math.hypot(by.rx - x, by.rz - z) : 0, was = OB.pinned.get(pl.id), how = kind === 'lurker' ? 'rip' : kind === 'rammer' ? (rushing ? 'carry' : 'pummel') : kind === 'tether' ? (d > (was && was.how === 'choke' ? 2.1 : 1.6) ? 'drag' : 'choke') : null;
+  if (!how) return null;
+  let q = was; if (!q || q.how !== how) OB.pinned.set(pl.id, q = { how, t0: t, yaw: q ? q.yaw : how === 'drag' || how === 'choke' ? Math.atan2(by.rx - x, by.rz - z) : by.ra + Math.PI });
+  const want = how === 'drag' || how === 'choke' ? (d > 0.3 ? Math.atan2(by.rx - x, by.rz - z) : q.yaw) : by.ra + Math.PI; q.yaw += angDiff(q.yaw, want) * Math.min(1, Math.max(0, t - (q.at || t)) * 7); q.at = t;       // facing what is on top of you; the tongue has you from behind
+  const flat = how === 'rip' || how === 'pummel', old = flat ? { al: false, deadAt: t - 3, death: { type: 'back', push: [Math.sin(pl.id), Math.cos(pl.id)], t0: t - 3 } } : { speed: 0, rp: 0.4, lean: Math.sin(t * 20) * 0.5 };                                     // old: for the plain stand-in figure, until the models are in
+  return { ...old, pin: { how, u: t - q.t0, yaw: q.yaw } };
 }
 
 export function drawViewmodel(R, t, cam) {
@@ -599,7 +616,7 @@ export function drawHud(h, W, H, t) {
     if (s.team === 0 && p.team === 0 && (p.al || p.o.st === ST.DOWN)) {
       const need = p.o.st === ST.DOWN || p.o.st === ST.PINNED; if (!need) continue;
       const pp = C.project(p.rx, p.ry + 1.0, p.rz); if (!pp) continue; const col = '#ff5050'; h.globalAlpha = 0.95;
-      if (need) { h.font = '800 11px system-ui'; h.textAlign = 'center'; h.fillStyle = col; h.fillText(p.o.st === ST.DOWN ? 'HELP!' : 'PINNED!', pp.x, pp.y - 30); }
+      if (need) { const big = p.o.st === ST.PINNED; h.font = `800 ${big ? 15 : 11}px system-ui`; h.textAlign = 'center'; h.fillStyle = col; if (big) { const y = pp.y - 24 + Math.sin(t * 7) * 3; h.beginPath(); h.moveTo(pp.x - 9, y - 9); h.lineTo(pp.x + 9, y - 9); h.lineTo(pp.x, y + 3); h.fill(); } h.fillText(big ? 'PINNED!' : 'HELP!', pp.x, pp.y - (big ? 42 : 30)); }
       h.globalAlpha = 1;
     }
     if (s.team === 1 && p.team === 0 && p.al) {
@@ -716,7 +733,7 @@ function buildDom() {
   if (dom) return;
   const root = $('hud-root'); if (!root) return;
   dom = document.createElement('div'); dom.id = 'ob-hud';
-  dom.innerHTML = `<div id="ob-team"></div><div id="ob-state"></div><div id="ob-read"></div>`;
+  dom.innerHTML = `<div id="ob-team"></div><div id="ob-alert"></div><div id="ob-state"></div><div id="ob-read"></div>`;
   root.appendChild(dom);
   const it = document.createElement('div'); it.id = 'ob-items'; $('h-vitals').insertBefore(it, $('h-ping'));                  // what you carry, right under your health
 }
@@ -762,7 +779,7 @@ export function updateHUD(t) {
     const far = !dead && !closet && map.starts.length > 1 && (o2.wy ?? -1) !== (o.wy ?? -1) ? `<em class="far">${o2.wy != null ? placeOf(o2.wy) : map.meetName}</em>` : '';                 // on another way in: where
     const badge = dead ? 'DEAD' : closet ? 'CLOSET' : down ? 'DOWN' : o2.st === ST.PINNED ? 'PINNED' : bw ? 'B&W' : '';
     const items = `${o2.it && o2.it.includes('k') ? '<i class="it kit"></i>' : ''}${o2.it && o2.it.includes('p') ? '<i class="it pil"></i>' : ''}${o2.it && /[pmb]$/.test(o2.it) ? '<i class="it thr"></i>' : ''}`;
-    return `<div class="mate ${dead ? 'dead' : ''}"><div class="nm">${esc(p.name)}${p.bot ? ' <em>BOT</em>' : ''}${badge ? ` <b class="bd">${badge}</b>` : ''}${far}<span class="its">${items}<span>${dead ? '' : Math.round(down ? o2.dh : hp + tmp)}</span></span></div><div class="bar"><i style="width:${dead ? 0 : clamp(hv, 0, 100)}%;background:${col}"></i>${!down && tmp ? `<s style="left:${clamp(hp, 0, 100)}%;width:${clamp(tmp, 0, 100 - hp)}%"></s>` : ''}</div></div>`;
+    return `<div class="mate ${dead ? 'dead' : o2.st === ST.PINNED ? 'held' : ''}"><div class="nm">${esc(p.name)}${p.bot ? ' <em>BOT</em>' : ''}${badge ? ` <b class="bd">${badge}</b>` : ''}${far}<span class="its">${items}<span>${dead ? '' : Math.round(down ? o2.dh : hp + tmp)}</span></span></div><div class="bar"><i style="width:${dead ? 0 : clamp(hv, 0, 100)}%;background:${col}"></i>${!down && tmp ? `<s style="left:${clamp(hp, 0, 100)}%;width:${clamp(tmp, 0, 100 - hp)}%"></s>` : ''}</div></div>`;
   }).join('');
   setH('ob-team', s.team === 0 || vs ? rows : '');
   // my items
@@ -773,6 +790,9 @@ export function updateHUD(t) {
   } else setH('ob-items', '');
   // the note you are standing in front of, in plain type
   { const q = s.alive && !OB.ghost && map.notes ? noteAt(map, s.body.x, s.body.y + 1.5, s.body.z, s.yaw) : null, near = q && t - (s.killAt || -9) > 1 && (!ringing || q.kind === 'note'); setH('ob-read', near ? `<p class="${q.kind}">${esc(q.text)}</p>` : ''); }
+  // teammates in something's grip
+  { const cam = [s.body.x, s.body.y, s.body.z], list = s.team === 0 && s.alive && o.st !== ST.PINNED ? heldNow().filter(h => !h.me).map(h => { const dx = h.x - cam[0], dz = h.z - cam[2]; return { id: h.id, name: h.name, kind: h.kind, hp: h.hp, dist: Math.hypot(dx, dz, h.y - cam[1]), turn: Math.atan2(dx * Math.cos(s.yaw) - dz * Math.sin(s.yaw), -dx * Math.sin(s.yaw) - dz * Math.cos(s.yaw)) }; }) : [];
+    if (pinAlerts($('ob-alert'), list, cut >= 3)) audio.play('pinalert'); }
   // big state text
   let stx = '';
   if (s.team === 0) {

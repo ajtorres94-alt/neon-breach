@@ -5,6 +5,7 @@
 // Files per model: .bin (two levels of detail, 20-byte vertices), .c.webp colour, .n.webp object-space normals,
 // .m.webp masks (R = how much the per-zombie tint applies, G = wet/shiny, B = glows).
 
+import { RIP } from './rip.js';
 import { LIVE, family } from '../shared/tuning.js';
 import { ragPose } from './ragdoll.js';
 import { jumpPose, landing } from './jumps.js';
@@ -145,8 +146,7 @@ function react(e, t, yaw, stiff = 1) {
   return { k, fb: -x * Math.sin(yaw) - z * Math.cos(yaw), lr: x * Math.cos(yaw) - z * Math.sin(yaw), s: h.s, head: ease((h.y - 0.78) / 0.08), legs: 1 - ease((h.y - 0.36) / 0.10), belly: ease((h.y - 0.38) / 0.06) * (1 - ease((h.y - 0.58) / 0.08)) };
 }
 /** Works out every bone for one infected. J = rest joints of the model. Returns { B: Float32Array(17*12), head, wound }. */
-/** How often a Lurker rips at somebody it has pinned (both claws in turn, rounds a second); client/outbreak.js times the sound and the blood by it. */
-export const RIP = 1.7;
+export { RIP };
 const ATTACK_OF = (k) => strike(k, 0.1, 0, 0);
 export function pose(J, e, t, o = {}) {
   const K = GAIT[e.k] || GAIT.common, idx = Math.floor((e.seed || 0.5) * 9973), S = (0.96 + zh(idx) * 0.08) * LIVE[family(e.k) + 'Size'], st = e.st, yaw = e.ra;
@@ -164,6 +164,7 @@ export function pose(J, e, t, o = {}) {
   }
   if (lurk) { hipH = standH * 0.56; pit = -1.0 + breath; }
   if (pin && K.prowl) { const u = Math.sin(t * RIP * 6.2832 + 0.6); hipH = standH * (0.50 + Math.abs(u) * 0.05); pit = -1.05 + Math.abs(u) * 0.16; twist = u * 0.42; roll = -u * 0.16; }
+  if (pin && e.k === 'rammer') { const f = Math.sin(t * 7.5); hipH = standH * (0.66 + 0.06 * f); pit = -0.98 + 0.30 * f; twist = Math.sin(t * 3.75) * 0.14; }                   // bent over whoever is under it, the back behind every blow
   if (sit) { hipH = 0.17 * standH + 0.03; pit = -0.62 + Math.sin(t * 5.2) * 0.02; }
   if (air) { hipH = standH; pit = -1.15; }
   if (stun) pit = shot ? -0.10 + Math.sin(t * 5 + idx) * 0.05 : 0.24; if (wind) pit = 0.14;
@@ -207,6 +208,7 @@ export function pose(J, e, t, o = {}) {
     else if (hop) { const q = i ? JP.r : JP.l; ank = at(q[0] * S, q[1] * S * standH, q[2] * standH); hint = add(app(R[PEL], [0, 0, -1]), right, s * 0.45); toe = -0.9 * Math.min(1, q[2] * 2.2) + (q[1] > 0.4 ? 0.5 : 0); }      // client/jumps.js
     else if (air) { ank = add(add(T[PEL], fwd, -0.5 * standH), right, s * 0.15); ank[1] -= 0.3 * standH; toe = -1.1; }
     else if (lurk || (pin && K.prowl)) { ank = at(0.24 * S, (0.02 + stp * 0.34 * amp) * S, lift); hint = add(add(fwd, right, s * 0.8), up, 0.3); toe = -lift * 2; }
+    else if (pin && e.k === 'rammer') { ank = at(0.25 * S, (i ? -0.16 : 0.10) * S, 0); hint = add(add(fwd, right, s * 0.8), up, 0.2); toe = i ? -0.35 : 0; }
     else if (clb) { const k = Math.max(0, stp); ank = at(0.15 * S, 0.1, 0.02 + k * 0.42 * standH); hint = add(add(fwd, right, s * 0.7), up, 0.2); toe = 0.5; }                 // up a wall: knees out, one foot over the other
     else if (jog) {
       // one foot's path relative to the hips: planted for a third of the cycle (it moves back exactly as fast as the ground), then the heel comes up behind and the knee drives through
@@ -228,7 +230,7 @@ export function pose(J, e, t, o = {}) {
     else if (prone) { const grab = pin ? 0.12 + Math.sin(t * 11 + i) * 0.03 : 0, rch = 0.62 + Math.sin(ph + i * Math.PI) * 0.34 * amp; hand = pin ? want(0.78 + grab * 0.2, 0.05 + grab, -0.08) : want(rch + swing * 0.2, 0, 0.2); if (!pin) hand[1] = floor + 0.06 + Math.max(0, bob) * 0.12 * amp + swing * 0.25; hint = add(right.map(v => v * s), [0, 0.6, 0]); }
     else if (charge) hand = s > 0 ? want(0.42, -0.35, 0.2) : want(pinned(e) ? 0.55 : -0.25 + bob * 0.3, -0.55, 0.3);
     else if (brace) hand = want(s > 0 ? 0.5 : 0.15, -0.8, 0.2);
-    else if (pin && e.k === 'rammer') { const up = Math.sin(t * 7.5 + i * 0.4); hand = want(0.45, up * 0.75 - 0.05, -0.1); hint = add(fwd, right, s); }
+    else if (pin && e.k === 'rammer') { const up = Math.sin(t * 7.5 + i * 0.4); hand = want(0.34 + Math.max(0, up) * 0.12, up * 0.80 - 0.16, -0.06); hint = add(fwd, right, s); }
     else if (wind) { hand = want(0.12, 0.82, -0.08); hint = add(fwd, right, s * 1.2); }
     else if (air) hand = want(0.86, 0.12, 0.05);
     else if (pin && K.prowl) { const u = (t * RIP + i * 0.5) % 1, up = u < 0.35 ? ease(u / 0.35) : 1 - ease((u - 0.35) / 0.16), back = ease((u - 0.5) / 0.3) * (1 - ease((u - 0.85) / 0.15)); hand = want(0.50 + up * 0.10 - back * 0.45, -0.72 + up * 1.10 + back * 0.12, 0.02 + up * 0.25 + back * 0.38); hint = [right[0] * s * 1.1 - fwd[0] * 0.4, 0.1, right[2] * s * 1.1 - fwd[2] * 0.4]; }      // one claw up, down into them, and out to the side with what it caught; then the other

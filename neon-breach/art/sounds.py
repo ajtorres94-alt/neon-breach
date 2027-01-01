@@ -164,6 +164,41 @@ def strikes():
     put('ram', [M(1, 3., 1.3, (wh(0, .55, .5), .8, 0), (punch(2, .5, .5), 1.3, .03), (bone(2, .6), .7, .03), (P('ground_slam-3', .65, .8, .3), 1, .03), (sub(90, 26, .7, .09), 1.2, .03), (wh(3, .7, .6), .7, .12))], .72)
     put('carhit', [M(k, 2.6, 2.2, (P(f'car_crash-{k}', .8, 2.1, .9), 1.1, .02), (P('impactMetal_heavy_001', .4, .9, .3), 1.1, 0), (P('ground_slam-2', .6, .9, .3), .9, 0), (sub(75, 26, .9, .12), 1.1, 0), (P('impactGlass_heavy_002', .8, .9, .3), .6, .05)) for k in (1, 2)], .85)
     put('carwall', [M(k, 2.2, 1.3, (P(f'impactMetal_heavy_00{k}', .45, .9, .3), 1, 0), (P(f'impactPlate_heavy_00{k}', .5, .9, .3), .9, .01), (P(f'impactGlass_medium_00{k}', .9, .6, .2), .5, .03), (P(f'impactMetal_medium_00{k}', .6, .5, .2), .5, .14), (sub(80, 34, .5, .07), .8, 0)) for k in (0, 2)], .92)
+# ---------------------------------------------------------------- people in trouble
+def screams():
+    """A survivor held down: scream (long, at the start), cry (shorter, over and over), choke (the tongue round the throat). _m and _f voices.
+    The timbre comes from real throats (a man's laugh, a woman's gasp, both CC0), held open and driven at a scream's pitch: WORLD vocoder, so pip install pyworld for this one."""
+    import pyworld as pw
+    def throat(names, warp, seed):
+        """The mean shape of a voice: voiced frames of the recordings, formants moved by warp, then opened up towards a shouted AH."""
+        E = []
+        for n in names:
+            x = load(n).astype(float); f, t = pw.harvest(x, SR, f0_floor=90, f0_ceil=700); sp = pw.cheaptrick(x, f, t, SR); v = f > 0; w = sp[v]; E += list(np.log(w / w.sum(1, keepdims=True) + 1e-14))
+        return np.array(E)
+    def voice(frames, warp, F, f0, d, seed, rough=.5, air=.25, open_=1., fry=0.):
+        """f0: pitch at evenly spaced moments (0 = the voice breaks off); F: the vowel's formants."""
+        r = np.random.default_rng(seed); n = int(d / .005); u = np.linspace(0, 1, n); k = np.interp(u, np.linspace(0, 1, len(f0)), f0); drift = np.cumsum(r.normal(size=n)); drift -= np.linspace(drift[0], drift[-1], n)
+        k = k * (1 + .010 * drift / (np.abs(drift).max() + 1e-9) * 3) * (1 + .022 * np.sin(2 * np.pi * 6.1 * u * d + r.uniform(0, 6)) * np.clip(u * 3 - .6, 0, 1)) * (1 + r.normal(size=n) * .012 * (1 + rough)); k[np.interp(u, np.linspace(0, 1, len(f0)), np.array(f0) > 0) < .5] = 0
+        m = frames.shape[1]; fr = np.arange(m) * SR / 2 / (m - 1); idx = np.clip(np.cumsum(r.choice([-1, 0, 0, 1], n)) + r.integers(len(frames)), 0, len(frames) - 1); base = np.array([np.interp(fr / warp, fr, frames[i]) for i in idx]); ker = np.hanning(25); ker /= ker.sum()
+        base = np.apply_along_axis(lambda c: np.convolve(np.pad(c, 12, mode='edge'), ker, 'valid'), 0, base); base -= base.max(1, keepdims=True); base = np.maximum(base, -9)
+        sway = np.interp(u, np.linspace(0, 1, 6), 1 + r.normal(size=6) * .05)[:, None]; shape = np.zeros((n, m)) + 1e-4
+        for f, bw, g in F: shape += g / (1 + ((fr[None] - f * sway) / bw) ** 2)
+        tilt = -np.log1p((fr / 4200) ** 2.2) - 1.2 * np.exp(-(fr / 420) ** 2); env = np.exp(base * .38 + 2 * np.log(shape) * .8 * open_ + tilt); env /= env.sum(1, keepdims=True)
+        vol = np.interp(u, [0, .04, .2, .75, 1], [0, .8, 1, .85, 0]) * (1 + .10 * np.interp(u, np.linspace(0, 1, 14), r.normal(size=14))); env *= (vol ** 2)[:, None] + 1e-9
+        ap = np.clip(air + .55 * (fr / 9000) ** 1.1 + .10 * r.normal(size=(n, 1)), .01, .95)[:, :] * np.ones((n, m)); y = pw.synthesize(k, env.copy(order='C'), ap.copy(order='C'), SR); y = norm(y); t = np.arange(len(y)) / SR
+        # a scream is rough: the folds lock into every second or third beat and lose it again
+        beat = np.interp(t, np.linspace(0, d, 24), r.uniform(62, 118, 24)); am = np.sin(np.cumsum(beat) / SR * 2 * np.pi); on = np.clip(np.interp(t, np.linspace(0, d, 12), r.uniform(-.2, 1.1, 12)), 0, 1); y = y * (1 - rough * .5 * on * (1 + am) * .9)
+        if fry: y *= np.clip(.25 + np.abs(np.sin(np.cumsum(np.interp(t, np.linspace(0, d, 9), r.uniform(13, 34, 9))) / SR * np.pi)) ** .5, 0, 1) ** (1 + fry)
+        return sat(norm(y), 1.6 + rough * 1.6)
+    AHm = [(820, 150, 1), (1250, 170, .8), (2600, 260, .55), (3350, 320, .42), (4300, 500, .2)]; AHf = [(1020, 170, 1), (1620, 200, .75), (3050, 300, .6), (3950, 380, .4), (5000, 600, .2)]
+    UHm = [(560, 130, 1), (1050, 160, .6), (2350, 280, .22)]; UHf = [(680, 140, 1), (1300, 180, .6), (2800, 300, .25)]; GR = room(.9, 3600, (), 31)
+    for g, src, warp, AH, UH, p in (('m', ['laugh-2', 'laugh-1'], 1.0, AHm, UHm, 1.), ('f', ['gasp-2', 'gasp-3'], 1.06, AHf, UHf, 1.72)):
+        T = throat(src, warp, 0); V = lambda *a, **k: voice(T, warp, *a, **k); P = lambda *q: [v * p for v in q]; G = lambda n, r, t=.5: cut(pitch(load(n), r * (1.12 if g == 'f' else .84)), t, .1); W = lambda *L: wet(lp(mix(*L), 9000), GR, .16)
+        put('scream_' + g, [W((V(AH, P(260, 390, 430, 425, 400, 350, 250), 1.45, 1, rough=.55), 1, 0)), W((V(AH, P(300, 440, 415, 450, 430, 300), 1.2, 2, rough=.7), 1, 0), (G('gasp-1', 1.05), .5, 1.22)), W((V(AH, P(240, 330, 400, 460, 455, 440, 380, 230), 1.7, 3, rough=.6), 1, 0)), W((V(AH, P(330, 410, 380, 300), .5, 4, rough=.5), .9, 0), (V(AH, P(300, 450, 440, 410, 270), 1.05, 5, rough=.75), 1, .58))], .9)
+        put('cry_' + g, [W((V(AH, P(270, 350, 330, 220), .48, 11, rough=.45), 1, 0), (G('gasp-1', 1.), .55, .52)), W((V(AH, P(300, 380, 300), .36, 12, rough=.5), 1, 0), (V(AH, P(260, 340, 310, 210), .5, 13, rough=.6), .95, .44)), W((V(UH, P(180, 230, 250, 200), .5, 14, rough=.7, air=.35), .9, 0), (V(AH, P(290, 400, 380, 260), .6, 15, rough=.6), 1, .5)), W((V(AH, P(330, 390, 410, 360, 240), .8, 16, rough=.65), 1, 0), (G('gasp-1', .92), .5, .84)), W(*[(V(AH, P(280 + 22 * j, 360 + 18 * j, 260), .26, 17 + j, rough=.5), .85 + .07 * j, j * .31) for j in range(3)])], .88)
+        put('choke_' + g, [W((V(UH, P(230, 260, 240, 210), .7, 21, rough=.8, air=.55, fry=1.2), 1, 0), (G('gasp-1', .8), .6, .72), (cut(pitch(load('bubbles-2'), .8), .4, .2), .25, .2)), W((V(UH, P(250, 0, 260, 250, 0, 220), .9, 22, rough=.8, air=.6, fry=1.5), 1, 0), (cut(pitch(load('burp-1'), 1.1), .35, .15), .22, .5)), W((G('gasp-1', .7), .7, 0), (V(UH, P(210, 250, 270, 230, 190), .8, 24, rough=.9, air=.55, fry=1.), 1, .34))], .85)
+    put('pinalert', [mix((sat(sub(210, 70, .3, .05), 2), .8, 0), (cut(lp(pitch(load('impactMetal_heavy_001'), .8), 2600), .4, .25), .8, 0), (sat(sub(210, 70, .3, .05), 2), .8, .17), (cut(lp(pitch(load('impactMetal_heavy_001'), .95), 3000), .5, .3), .9, .17))], .6)
+
 def circ_verb(x, ir, w): n = len(x); y = np.fft.irfft(np.fft.rfft(x) * np.fft.rfft(np.r_[ir, np.zeros(max(0, n - len(ir)))][:n]), n); return x + norm(y, np.abs(x).max()) * w
 LOOPS = {}
 def loop(name, x, peak=.8, br='64k', pad=.5):
@@ -296,7 +331,7 @@ def music():
     put('lost', [sting([(cut(PNO(n), 7, 4), t, .4, 0, 1.4) for n, t in (('D3', 0), ('C#3', .9), ('A2', 1.8), ('D2', 2.8))] + [(cut(PED('D1'), 6, 3), 2.8, .4, 0, .6)])], .8, '80k'); put('win', [sting([(cut(PNO(n), 7, 4), t, .32, 0, 1.4) for n, t in (('D3', 0), ('A3', .3), ('D4', .6), ('F#4', .9), ('A4', 1.4))] + [(cut(swell(VIB('D4'), .5, 3), 5), .8, .2, 0, 1)])], .7, '80k')
 
 if __name__ == '__main__':
-    os.makedirs(OUT, exist_ok=True); fj = f'{OUT}/manifest.json'; G = dict(guns=guns, infected=infected, voices=voices, foley=foley, strikes=strikes, ambience=ambience, music=music); want = sys.argv[1:] or list(G)
+    os.makedirs(OUT, exist_ok=True); fj = f'{OUT}/manifest.json'; G = dict(guns=guns, infected=infected, voices=voices, foley=foley, strikes=strikes, screams=screams, ambience=ambience, music=music); want = sys.argv[1:] or list(G)
     if os.path.exists(fj): MAN.update(json.load(open(fj)))
     for g in want: G[g](); print(g, 'done', flush=True)
     json.dump(MAN, open(fj, 'w'), indent=0, sort_keys=True); used = {f for v in MAN.values() for f in ([v] if isinstance(v, str) else [v['f']] if isinstance(v, dict) else v)}
