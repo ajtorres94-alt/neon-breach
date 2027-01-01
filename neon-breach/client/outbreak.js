@@ -119,7 +119,7 @@ export function onMessage(m) {
 export function onSnapshot(s) {
   const t = performance.now() / 1000;
   if (s.ob) { for (const [id, x, y, z, k] of s.ob.ai || []) if (!OB.falls.has(id)) setAir(id, x, y, z, k); OB.st = s.ob; syncDyn(s.ob.dyn || ''); syncCars(C.game.map, s.ob.cr); }
-  if (s.z) {
+  if (s.z != null) {                                                                                     // an empty list means nobody is left, not no news
     const seen = new Set();
     for (const z of unpackEnts(s.z)) {
       const [id, ki, x, y, zz, a, st, hp, pin, rage] = z; seen.add(id);

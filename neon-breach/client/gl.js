@@ -392,27 +392,42 @@ function program(gl, vs, fs, attribs) {
 }
 
 // Flames: camera-facing cards shaped by scrolling noise, so fire licks and tears instead of being a row of glowing balls.
-const FLAME_VS = `attribute vec3 aPos; attribute vec4 aUV; uniform mat4 uVP; varying vec4 vUV; void main(){ vUV = aUV; gl_Position = uVP * vec4(aPos, 1.0); }`;
+// Each card is one tongue with a life of its own (vAge 0-1): it is born white-hot at the fuel, climbs, cools through orange and deep red, and comes apart into a wisp of soot.
+// It fades where it touches the ground or a wall instead of being cut off there (SOFT: needs the scene's depth).
+const SOFT = `uniform sampler2D uDepth; uniform vec4 uSoft;
+float soft(float w, float d){ if (uSoft.x <= 0.0) return 1.0; float z = texture2D(uDepth, gl_FragCoord.xy * uSoft.zw).r * 2.0 - 1.0; return clamp((2.0 * uSoft.x * uSoft.y / (uSoft.y + uSoft.x - z * (uSoft.y - uSoft.x)) - w) / d, 0.0, 1.0); }
+`;
+const FLAME_VS = `attribute vec3 aPos; attribute vec4 aUV; attribute float aAge; uniform mat4 uVP; varying vec4 vUV; varying float vAge; varying float vD; void main(){ vUV = aUV; vAge = aAge; gl_Position = uVP * vec4(aPos, 1.0); vD = gl_Position.w; }`;
 const FLAME_FS = `precision highp float;
 //TONE
-varying vec4 vUV; uniform float uT;
-float h(vec2 p){ p = fract(p * vec2(123.34, 456.21)); p += dot(p, p + 45.32); return fract(p.x * p.y); }
-float n(vec2 p){ vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f); return mix(mix(h(i), h(i + vec2(1, 0)), f.x), mix(h(i + vec2(0, 1)), h(i + vec2(1, 1)), f.x), f.y); }
-float fb(vec2 p){ return n(p) * 0.55 + n(p * 2.1 + 3.7) * 0.29 + n(p * 4.3 + 9.1) * 0.16; }
-void main(){ vec2 u = vUV.xy; float s = vUV.z, y = u.y;
-  float q = fb(vec2(u.x * 2.4 + s * 17.0, y * 2.2 - uT * 2.6 + s * 5.0)), w = fb(vec2(u.x * 4.6 - s * 7.0, y * 3.6 - uT * 4.4));
-  float x = u.x + (q - 0.5) * 0.9 * y, body = 1.0 - abs(x) / (0.12 + 0.62 * pow(max(1.0 - y, 0.0), 0.7) * smoothstep(-0.05, 0.16, y));
-  float f = body + (w - 0.5) * 1.5 - y * 0.75 + 0.25, a = smoothstep(0.0, 0.55, f) * smoothstep(0.0, 0.08, y) * smoothstep(1.0, 0.8, y) * smoothstep(1.0, 0.75, abs(u.x));
-  vec3 c = mix(vec3(0.75, 0.07, 0.01), vec3(1.25, 0.42, 0.05), smoothstep(0.05, 0.55, f)); c = mix(c, vec3(1.5, 1.05, 0.42), smoothstep(0.55, 1.15, f));
-  gl_FragColor = vec4(SCR(c) * a, a * 0.55) * vUV.w; }`;
+varying vec4 vUV; varying float vAge; varying float vD; uniform float uT; uniform sampler2D uNoise;
+` + SOFT + `void main(){ vec2 u = vUV.xy; float s = vUV.z, y = u.y, g = vAge;
+  float q = texture2D(uNoise, vec2(u.x * 0.16 + s * 3.1, y * 0.20 - uT * 0.34 + s * 1.7)).r; vec2 w = vec2(q - 0.5, texture2D(uNoise, vec2(u.x * 0.13 - s * 2.3, y * 0.17 - uT * 0.27 + s)).g - 0.5);
+  float n = texture2D(uNoise, vec2(u.x * 0.30 - s * 5.3, y * 0.34 - uT * 0.62 + s * 2.9) + w * 0.22).g, x = u.x + w.x * 2.1 * y + w.y * 0.5;
+  float prof = mix(0.86, 0.10, pow(y, 0.75)) * smoothstep(-0.10, 0.14, y), f = 0.62 - abs(x) / max(prof, 0.02) * 0.62 + (n - 0.5) * 2.1 - y * 0.30 - smoothstep(0.35, 1.0, g) * 0.75;
+  float a = smoothstep(0.0, 0.42, f) * smoothstep(0.0, 0.10, y) * smoothstep(1.0, 0.72, y) * smoothstep(1.0, 0.70, abs(u.x)) * soft(vD, 0.24);
+  float T = clamp(f * 0.95 + (1.0 - y) * 0.34 - g * 0.50 - 0.05, 0.0, 1.0);                                                     // temperature: fuel, height and age
+  vec3 c = mix(vec3(0.045, 0.036, 0.032), vec3(0.42, 0.035, 0.006), smoothstep(0.02, 0.20, T)); c = mix(c, vec3(1.05, 0.27, 0.03), smoothstep(0.16, 0.44, T)); c = mix(c, vec3(1.22, 0.58, 0.10), smoothstep(0.42, 0.74, T)); c = mix(c, vec3(1.42, 1.02, 0.46), smoothstep(0.74, 1.0, T));
+  gl_FragColor = vec4(SCR(c * 0.86) * a, a * mix(0.74, 0.58, T)) * vUV.w; }`;
 // Cards: bullet holes, dust, haze and sparks, all in one batch. Kind: 0 dust, 1 chipped hole, 2 punched steel, 3 splintered wood, 4 glow in the haze, 5 spark streak.
-const CARD_VS = `attribute vec3 aPos; attribute vec4 aUV; attribute vec4 aCol; uniform mat4 uVP; varying vec4 vUV; varying vec4 vC; varying float vD; void main(){ vUV = aUV; vC = aCol; gl_Position = uVP * vec4(aPos, 1.0); vD = gl_Position.w; }`;
+const CARD_VS = `attribute vec3 aPos; attribute vec4 aUV; attribute vec4 aCol; uniform mat4 uVP; varying vec4 vUV; varying vec4 vC; varying float vD; varying vec3 vW; void main(){ vUV = aUV; vC = aCol; vW = aPos; gl_Position = uVP * vec4(aPos, 1.0); vD = gl_Position.w; }`;
 const CARD_FS = `precision highp float;
 //TONE
-varying vec4 vUV; varying vec4 vC; varying float vD; uniform float uT;
-float h(vec2 p){ p = fract(p * vec2(123.34, 456.21)); p += dot(p, p + 45.32); return fract(p.x * p.y); }
+varying vec4 vUV; varying vec4 vC; varying float vD; varying vec3 vW; uniform float uT;
+` + SOFT + `float h(vec2 p){ p = fract(p * vec2(123.34, 456.21)); p += dot(p, p + 45.32); return fract(p.x * p.y); }
 float n(vec2 p){ vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f); return mix(mix(h(i), h(i + vec2(1, 0)), f.x), mix(h(i + vec2(0, 1)), h(i + vec2(1, 1)), f.x), f.y); }
 void main(){ vec2 u = vUV.xy; float k = vUV.z, s = vUV.w * 37.0, r = length(u), a = 0.0; vec3 c = vC.rgb; float add = 0.0;
+  if (k > 10.5) {                                                                     // smoke over a fire. vC.r = grey, vC.g = how strongly the flames light it, vC.b = which side they are on
+    float cs = cos(s), sn = sin(s); vec2 v = mat2(cs, sn, -sn, cs) * u; float q = n(v * 1.5 + s + uT * 0.09) * 0.55 + n(v * 3.6 - s - uT * 0.13) * 0.29 + n(v * 8.3 + s) * 0.16, qx = n((v + vec2(0.22, 0.0)) * 1.9 + s), qy = n((v + vec2(0.0, 0.22)) * 1.9 + s), q0 = n(v * 1.9 + s);
+    a = smoothstep(0.02, 0.55, 1.0 - r + (q - 0.56) * 1.25) * smoothstep(1.0, 0.78, r) * soft(vD, 0.55) * smoothstep(0.25, 1.1, vD) * vC.a;
+    vec3 N = normalize(vec3(u + mat2(cs, -sn, sn, cs) * vec2(q0 - qx, q0 - qy) * 1.5, 0.25 + sqrt(max(0.0, 1.0 - r * r)))), L = normalize(vec3(vC.b * 2.0 - 1.0, -0.95, 0.15)); float lit = max(0.0, dot(N, L)), through = (1.0 - a) * 0.30;      // lit from underneath; thin edges let the glow through
+    c = vec3(vC.r) * (0.55 + 0.45 * N.y + 0.5 * q) * vec3(1.0, 0.97, 0.93); gl_FragColor = vec4((SCR(c) + SCR(vec3(0.92, 0.30, 0.055) * vC.g * (lit * 0.95 + through + 0.05) * (0.55 + 0.8 * q))) * a, a); return; }
+  if (k > 9.5) {                                                                      // burnt ground. vC.r = heat, vC.g = soot, vC.b = petrol that has not caught yet. The noise is fixed to the world, so patches grow into one another
+    vec2 p = vec2(vW.x + vW.y * 0.37, vW.z + vW.y * 0.93); float q = n(p * 2.1) * 0.46 + n(p * 5.3 + 7.0) * 0.32 + n(p * 12.7 + 3.0) * 0.22, m = smoothstep(0.0, 0.30, 1.02 - r - (1.0 - q) * 0.72) * smoothstep(1.0, 0.86, r);
+    float ridge = 1.0 - abs(2.0 * n(p * 6.1 + n(p * 3.1) * 1.3 + 11.0) - 1.0), fine = 1.0 - abs(2.0 * n(p * 14.0 + 5.0) - 1.0), crack = ridge * ridge * ridge * 0.75 + fine * fine * fine * 0.35, pulse = 0.72 + 0.28 * sin(uT * 2.1 + n(p * 1.3) * 12.0);
+    vec3 em = mix(vec3(0.34, 0.022, 0.004), vec3(1.15, 0.30, 0.035), clamp(vC.r * 1.25 * crack + vC.r * 0.25, 0.0, 1.0)) * (crack * 1.25 + 0.28 * vC.r) * vC.r * pulse * m;
+    vec2 gr = vec2(n(p * 5.0 + uT * 0.5) - n(p * 5.0 + vec2(0.3, 0.0) + uT * 0.5), n(p * 5.0 + uT * 0.5) - n(p * 5.0 + vec2(0.0, 0.3) + uT * 0.5)); float sheen = pow(max(0.0, 1.0 - length(gr - vec2(0.10, 0.07)) * 3.4), 6.0), rim = smoothstep(0.0, 0.25, m) * smoothstep(0.9, 0.4, m);
+    em += vec3(0.62, 0.40, 0.20) * vC.b * m * (sheen * 0.75 + rim * 0.10); a = m * max(vC.g * (0.60 + 0.36 * q), vC.b * 0.55); c = mix(vec3(0.010, 0.0085, 0.0075), vec3(0.030, 0.027, 0.025), smoothstep(0.62, 0.80, q)); gl_FragColor = vec4(SCR(c) * a + SCR(em) * step(0.001, em.r), a) * vC.a; return; }
   if (k < 0.5) { float q = n(u * 1.7 + s) * 0.6 + n(u * 4.1 + s * 2.0) * 0.4; a = smoothstep(1.0, 0.15, r + (q - 0.5) * 0.9) * smoothstep(1.0, 0.8, r) * smoothstep(0.15, 0.6, vD); c *= 0.75 + 0.5 * q; }
   else if (k < 1.5) { float w = n(vec2(atan(u.y, u.x) * 2.2 + s, s)) * 0.35 + n(u * 6.0 + s) * 0.25, e = r + w - 0.25, core = smoothstep(0.24, 0.13, e), chip = smoothstep(0.72, 0.55, e); a = max(core * 0.96, chip * 0.72); float lit = 0.75 + 0.7 * dot(u, vec2(-0.5, -0.7)) + 0.35 * n(u * 9.0 + s); c = mix(c * lit, vec3(0.012), core); }
   else if (k < 2.5) { float core = smoothstep(0.34, 0.28, r), rim = smoothstep(0.52, 0.42, r) * (1.0 - core), burn = smoothstep(1.0, 0.4, r + n(u * 3.0 + s) * 0.3); a = max(max(core, rim * 0.9), burn * 0.45); c = mix(vec3(0.03), c * (0.7 + 0.9 * smoothstep(-0.3, 0.5, dot(u, vec2(-0.6, -0.8)))) * 1.3, rim); c = mix(c, vec3(0.008), core); }
@@ -740,7 +755,7 @@ export function createRenderer(canvas, opts = {}) {
   /** Finish the frame: bloom, edge smoothing, upscale and sharpen onto the canvas, then the outlines of teammates on top. lines: [{ tag, col: [r,g,b], a }] */
   let flatP = null, maskT = null, maskF = null, maskW = 0, maskH = 0, edgeP = null;
   function end(lines = []) {
-    if (post) { post.end(canvas.width, canvas.height, state.fx, state.theme && state.theme.grade); gl.useProgram(main.p); }
+    if (post) { post.end(canvas.width, canvas.height, state.fx, state.theme && state.theme.grade, { list: state.heat || [], near: NEAR, far: FAR, t: performance.now() / 1000 % 600 }); state.heat = null; gl.useProgram(main.p); }
     if (lines.length || markList.length) outlines(lines); markList.length = 0; marks = null;
   }
   /** Each teammate's own shape is drawn flat into a small picture; whatever lies just outside it is the outline. */
@@ -908,8 +923,20 @@ void main(){ vec4 c = texture2D(uM, v), m = vec4(0.0); for (int i = 0; i < 12; i
 
   /** Queue one flame card standing at x,y,z; the whole batch is drawn at the end of the blended pass. */
   const flameQ = []; let flameP = null, flameB = null;
-  /** lx, lz: how far the tip leans, in metres (the wind, or a wall it licks up) */
-  function flame(x, y, z, w, h, seed = 0, k = 1, lx = 0, lz = 0) { if (flameQ.length < 340) flameQ.push([x, y, z, w, h, seed, k, lx, lz]); }
+  /** lx, lz: how far the tip leans, in metres (the wind, or a wall it licks up); age: 0-1, how far through its life this tongue is (left out: one that just keeps burning) */
+  function flame(x, y, z, w, h, seed = 0, k = 1, lx = 0, lz = 0, age = 0.22) { if (flameQ.length < 620) flameQ.push([x, y, z, w, h, seed, k, lx, lz, age]); }
+  /** Hot air over a fire, which makes what is behind it swim: x, y, z the middle of it, r metres across, k 0-1. Drawn when the picture is finished. */
+  function heat(x, y, z, r, k) { const H = state.heat ||= []; if (H.length >= 3 || k < 0.02) return; const v = state.vp, w = v[3] * x + v[7] * y + v[11] * z + v[15]; if (w < 0.6) return; H.push([(v[0] * x + v[4] * y + v[8] * z + v[12]) / w * 0.5 + 0.5, (v[1] * x + v[5] * y + v[9] * z + v[13]) / w * 0.5 + 0.5, Math.min(0.9, r / (w * Math.tan(state.fov / 2)) * 0.5), k, w]); }
+  // a small tile of two kinds of cloud noise for the flames: one look-up instead of a dozen sums for every pixel of fire
+  let noiseT = null; const NU = 6;
+  function noiseTex() {
+    if (noiseT) return noiseT; const N = 128, d = new Uint8Array(N * N * 4), lat = (o, n) => { const a = new Float32Array(n * n); for (let i = 0; i < a.length; i++) { const q = Math.sin((i + 1) * 12.9898 + o * 78.233) * 43758.5453; a[i] = q - Math.floor(q); } return a; };
+    const oct = [0, 1].map(c => [8, 16, 32, 64].map((n, k) => [n, lat(c * 9 + k + 1, n), [0.5, 0.27, 0.15, 0.08][k]])), sm = (v) => v * v * (3 - 2 * v);
+    for (let y = 0; y < N; y++) for (let x = 0; x < N; x++) for (let c = 0; c < 2; c++) { let v = 0; for (const [n, a, w] of oct[c]) { const X = x / N * n, Y = y / N * n, i = Math.floor(X), j = Math.floor(Y), u = sm(X - i), t = sm(Y - j), g = (p, q) => a[(q % n) * n + p % n]; v += w * ((g(i, j) * (1 - u) + g(i + 1, j) * u) * (1 - t) + (g(i, j + 1) * (1 - u) + g(i + 1, j + 1) * u) * t); } d[(y * N + x) * 4 + c] = Math.max(0, Math.min(255, (v - 0.5) * 1.45 * 255 + 127.5)); }
+    noiseT = gl.createTexture(); gl.activeTexture(gl.TEXTURE0 + NU); gl.bindTexture(gl.TEXTURE_2D, noiseT); gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, N, N, 0, gl.RGBA, gl.UNSIGNED_BYTE, d); gl.generateMipmap(gl.TEXTURE_2D); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR); for (const k of [gl.TEXTURE_WRAP_S, gl.TEXTURE_WRAP_T]) gl.texParameteri(gl.TEXTURE_2D, k, gl.REPEAT); return noiseT;
+  }
+  /** Hand a program the depth of everything solid, so that smoke and fire can fade into it. */
+  function giveDepth(P, off) { const q = !off && post && post.depth(); gl.uniform1i(P.u.uDepth, NU + 1); if (q) { gl.activeTexture(gl.TEXTURE0 + NU + 1); gl.bindTexture(gl.TEXTURE_2D, q.tex); gl.activeTexture(gl.TEXTURE0); gl.uniform4f(P.u.uSoft, NEAR, FAR, 1 / q.w, 1 / q.h); } else gl.uniform4f(P.u.uSoft, 0, 0, 0, 0); }
   // Cards: each entry is kind, centre, half-right, half-up, colour + alpha, seed. Holes go first (they lie on walls), then everything else from far to near.
   const cardQ = []; let cardP = null, cardB = null;
   function card(kind, p, r, u, c, seed = 0) { if (cardQ.length < 1200) cardQ.push([kind, p, r, u, c, seed, 0]); }
@@ -919,11 +946,11 @@ void main(){ vec4 c = texture2D(uM, v), m = vec4(0.0); for (int i = 0; i < 12; i
   function flushCards() {
     if (!cardQ.length) return;
     cardP ||= program(gl, CARD_VS, tn(CARD_FS), ['aPos', 'aUV', 'aCol']); cardB ||= gl.createBuffer(); const cam = state.cam, d = new Float32Array(cardQ.length * 66); let o = 0;
-    for (const c of cardQ) c[6] = c[0] >= 1 && c[0] <= 3 || c[0] === 6 || c[0] === 9 ? 1e6 : Math.hypot(c[1][0] - cam[0], c[1][1] - cam[1], c[1][2] - cam[2]);
+    for (const c of cardQ) c[6] = c[0] >= 1 && c[0] <= 3 || c[0] === 6 || c[0] === 9 || c[0] === 10 ? 1e6 : Math.hypot(c[1][0] - cam[0], c[1][1] - cam[1], c[1][2] - cam[2]);
     cardQ.sort((a, b) => b[6] - a[6]);
     for (const [k, p, r, u, c, s] of cardQ) for (const [a, b] of [[-1, -1], [1, -1], [1, 1], [-1, -1], [1, 1], [-1, 1]]) { d.set([p[0] + r[0] * a + u[0] * b, p[1] + r[1] * a + u[1] * b, p[2] + r[2] * a + u[2] * b, a, b, k, s, c[0], c[1], c[2], c[3]], o); o += 11; }
     cardQ.length = 0;
-    gl.useProgram(cardP.p); gl.uniformMatrix4fv(cardP.u.uVP, false, state.vp); gl.uniform1f(cardP.u.uT, performance.now() / 1000 % 600); gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA); gl.enable(gl.POLYGON_OFFSET_FILL); gl.polygonOffset(-1, -2);
+    gl.useProgram(cardP.p); gl.uniformMatrix4fv(cardP.u.uVP, false, state.vp); gl.uniform1f(cardP.u.uT, performance.now() / 1000 % 600); giveDepth(cardP); gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA); gl.enable(gl.POLYGON_OFFSET_FILL); gl.polygonOffset(-1, -2);
     gl.bindBuffer(gl.ARRAY_BUFFER, cardB); gl.bufferData(gl.ARRAY_BUFFER, d, gl.DYNAMIC_DRAW); gl.disableVertexAttribArray(3);
     [[0, 3, 0], [1, 4, 12], [2, 4, 28]].forEach(([i, n, at]) => { gl.enableVertexAttribArray(i); gl.vertexAttribPointer(i, n, gl.FLOAT, false, 44, at); });
     gl.drawArrays(gl.TRIANGLES, 0, d.length / 11); gl.disable(gl.POLYGON_OFFSET_FILL); gl.useProgram(main.p); boundMesh = null;
@@ -935,17 +962,16 @@ void main(){ vec4 c = texture2D(uM, v), m = vec4(0.0); for (int i = 0; i < 12; i
   }
   function flushFlames() {
     if (!flameQ.length) return;
-    flameP ||= program(gl, FLAME_VS, tn(FLAME_FS), ['aPos', 'aUV']); flameB ||= gl.createBuffer();
-    const cam = state.cam, d = new Float32Array(flameQ.length * 42); let o = 0;
+    flameP ||= program(gl, FLAME_VS, tn(FLAME_FS), ['aPos', 'aUV', 'aAge']); flameB ||= gl.createBuffer();
+    const cam = state.cam, d = new Float32Array(flameQ.length * 48); let o = 0;
     flameQ.sort((a, b) => Math.hypot(b[0] - cam[0], b[2] - cam[2]) - Math.hypot(a[0] - cam[0], a[2] - cam[2]));
-    for (const [x, y, z, w, h, s, k0, lx = 0, lz = 0] of flameQ) { let k = k0; for (const q of state.veils || []) { const dx = x - cam[0], dz = z - cam[2], u = Math.max(0, Math.min(1, ((q.x - cam[0]) * dx + (q.z - cam[2]) * dz) / (dx * dx + dz * dz || 1))), m = Math.hypot(cam[0] + dx * u - q.x, cam[2] + dz * u - q.z) / q.r, v = (cam[1] + (y + h / 2 - cam[1]) * u - q.y) / 3.6; if (v < 1.05) k *= 1 - q.k * Math.max(0, Math.min(1, (1 - m) * 2.6)); } if (k < 0.02) continue;      // thick smoke hides the flames behind it
-      const l = Math.hypot(x - cam[0], z - cam[2]) || 1, rx = (z - cam[2]) / l * w / 2, rz = -(x - cam[0]) / l * w / 2; for (const [u, v] of [[-1, 0], [1, 0], [1, 1], [-1, 0], [1, 1], [-1, 1]]) { d.set([x + rx * u + lx * v, y + h * v, z + rz * u + lz * v, u, v, s, k], o); o += 7; } }
+    for (const [x, y, z, w, h, s, k0, lx = 0, lz = 0, age = 0.22] of flameQ) { let k = k0; for (const q of state.veils || []) { const dx = x - cam[0], dz = z - cam[2], u = Math.max(0, Math.min(1, ((q.x - cam[0]) * dx + (q.z - cam[2]) * dz) / (dx * dx + dz * dz || 1))), m = Math.hypot(cam[0] + dx * u - q.x, cam[2] + dz * u - q.z) / q.r, v = (cam[1] + (y + h / 2 - cam[1]) * u - q.y) / 3.6; if (v < 1.05) k *= 1 - q.k * Math.max(0, Math.min(1, (1 - m) * 2.6)); } if (k < 0.02) continue;      // thick smoke hides the flames behind it
+      const l = Math.hypot(x - cam[0], z - cam[2]) || 1, rx = (z - cam[2]) / l * w / 2, rz = -(x - cam[0]) / l * w / 2; for (const [u, v] of [[-1, 0], [1, 0], [1, 1], [-1, 0], [1, 1], [-1, 1]]) { d.set([x + rx * u + lx * v, y + h * v, z + rz * u + lz * v, u, v, s, k, age], o); o += 8; } }
     flameQ.length = 0;
-    gl.useProgram(flameP.p); gl.uniformMatrix4fv(flameP.u.uVP, false, state.vp); gl.uniform1f(flameP.u.uT, performance.now() / 1000 % 600); gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
+    gl.useProgram(flameP.p); gl.uniformMatrix4fv(flameP.u.uVP, false, state.vp); gl.uniform1f(flameP.u.uT, performance.now() / 1000 % 600); noiseTex(); gl.activeTexture(gl.TEXTURE0 + NU); gl.bindTexture(gl.TEXTURE_2D, noiseT); gl.activeTexture(gl.TEXTURE0); gl.uniform1i(flameP.u.uNoise, NU); giveDepth(flameP, state.vp === state.vmP); gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
     gl.bindBuffer(gl.ARRAY_BUFFER, flameB); gl.bufferData(gl.ARRAY_BUFFER, d, gl.DYNAMIC_DRAW);
-    for (let i = 2; i < 4; i++) gl.disableVertexAttribArray(i);
-    gl.enableVertexAttribArray(0); gl.enableVertexAttribArray(1); gl.vertexAttribPointer(0, 3, gl.FLOAT, false, 28, 0); gl.vertexAttribPointer(1, 4, gl.FLOAT, false, 28, 12);
-    gl.drawArrays(gl.TRIANGLES, 0, o / 7); gl.useProgram(main.p); boundMesh = null;
+    gl.disableVertexAttribArray(3); [[0, 3, 0], [1, 4, 12], [2, 1, 28]].forEach(([i, n, at]) => { gl.enableVertexAttribArray(i); gl.vertexAttribPointer(i, n, gl.FLOAT, false, 32, at); });
+    gl.drawArrays(gl.TRIANGLES, 0, o / 8); gl.useProgram(main.p); boundMesh = null;
   }
 
   /** Switch to blended, non-depth-writing mode for particles / beams. */
@@ -994,7 +1020,7 @@ void main(){ vec4 c = texture2D(uM, v), m = vec4(0.0); for (int i = 0; i < 12; i
     return { x: (cx / cw * 0.5 + 0.5) * canvas.width, y: (1 - (cy / cw * 0.5 + 0.5)) * canvas.height, w: cw };
   }
 
-  return { gl, setMap, resize, begin, occlude, end, flushCrowd, hdr, viewBasis, set wetK(v) { state.wetK = v; }, lit: { LP, LC, LD }, get post() { return post && post.info; }, character, survivorModel, survivor, models, onModels(f) { state.onModels = f; }, box, rbox, boxRot, limb, tube, sphere, blob, flame, vmFlame, card, haze, viewBasis, texture, rotate, drawMesh, meshes, rboxMesh, capsuleMesh,
+  return { gl, setMap, resize, begin, occlude, end, flushCrowd, hdr, viewBasis, set wetK(v) { state.wetK = v; }, lit: { LP, LC, LD }, get post() { return post && post.info; }, character, survivorModel, survivor, models, onModels(f) { state.onModels = f; }, box, rbox, boxRot, limb, tube, sphere, blob, flame, heat, vmFlame, card, haze, viewBasis, texture, rotate, drawMesh, meshes, rboxMesh, capsuleMesh,
     transparent, lines, style, mark, loftMesh, live, drawBaked, drawStreet, setLights, span, beginViewmodel, endViewmodel, project, state, shadowOk, uploadTextures };
 }
 
