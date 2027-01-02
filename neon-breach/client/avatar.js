@@ -1,5 +1,6 @@
 // Realistic soldier avatar: lofted torso/head/limb meshes, 2-bone IK for legs and arms, camo uniform, plate carrier,
 // helmet / headgear, gloves, boots, face details. Drawn at human proportions (~1.78 m). Hitboxes live in shared/ and are unchanged.
+import { twoBone } from './kinematics.js';
 import { live, plant, STILL } from './life.js';
 import { flashStar } from './flash.js';
 import { bodyPose, swingU, cock } from './melee.js';
@@ -42,16 +43,8 @@ const bootMesh = (R) => R.loftMesh('avboot', () => G.genPath(BOOTST.map(([z, y, 
 const skinTone = (op) => op.skin;
 const CAMO_DEFAULT = ['camoUrban', 'camoDesert', 'camoWood', 'camoDesert', 'camoMulti', 'camoUrban'];
 
-/** Two-bone IK: returns the joint position for a chain a->b of lengths l1,l2, bending towards `hint` (a direction vector). */
-function ik(a, b, l1, l2, hint) {
-  let dx = b[0] - a[0], dy = b[1] - a[1], dz = b[2] - a[2], d = Math.hypot(dx, dy, dz) || 1e-4;
-  const reach = l1 + l2 - 1e-3; if (d > reach) { const k = reach / d; dx *= k; dy *= k; dz *= k; d = reach; }
-  const ux = dx / d, uy = dy / d, uz = dz / d;
-  const al = (d * d + l1 * l1 - l2 * l2) / (2 * d), h = Math.sqrt(Math.max(0, l1 * l1 - al * al));
-  let px = hint[0] - ux * (hint[0] * ux + hint[1] * uy + hint[2] * uz), py = hint[1] - uy * (hint[0] * ux + hint[1] * uy + hint[2] * uz), pz = hint[2] - uz * (hint[0] * ux + hint[1] * uy + hint[2] * uz);
-  const pl = Math.hypot(px, py, pz) || 1; px /= pl; py /= pl; pz /= pl;
-  return [a[0] + ux * al + px * h, a[1] + uy * al + py * h, a[2] + uz * al + pz * h];
-}
+/** Where the elbow or knee of a limb from a to b goes. */
+const ik = (a, b, l1, l2, hint) => twoBone(a, b, l1, l2, hint).mid;
 
 const BOOT = [0.1, 0.085, 0.07], SOLE = [0.04, 0.04, 0.04], GLOVE = [0.09, 0.09, 0.1], WEBBING = [0.17, 0.17, 0.15], TAN = [0.42, 0.36, 0.26];
 
@@ -293,6 +286,8 @@ function alive(R, pl, t, o, mood) {
   const c = R.state && R.state.cam; if (!(pl.id >= 0) || !c || Math.hypot(pl.rx - c[0], pl.rz - c[2]) > 22) return STILL; if (o.flash || t - (pl.meleeAt || -9) < 0.5) fired.set(pl.id, t); const ago = t - (fired.get(pl.id) ?? -99), stp = pl.step;
   return live(pl.id, t, { x: pl.rx, y: pl.ry, z: pl.rz, yaw: pl.ra, sp: stp ? stp.sp : pl.speed || 0, crouch: !!pl.crouch, aim: ago < 1.4 && ago >= 0 ? 1 : ago < 2.4 && ago >= 0 ? 2.4 - ago : 0, look: pl.look || null, pain: stp ? stp.hurt * 0.5 : 0, flash: !!o.flash, rain: R.wetAt ? R.wetAt(pl.rx, pl.ry + 1.6, pl.rz) : 0, busy: ago < 2 || !!pl.rise || (pl.rlAt != null && t - pl.rlAt < (pl.rlDur || 2)) || (stp && stp.spr > 0.2), ...mood });
 }
+/** How far the back follows the aim. All of it would fold somebody who looks at their feet in half. */
+const AIMBEND = 0.55;
 /** A living survivor with its Blender model: the walk cycle and aim of drawSoldierRaw, posed on the model's own skeleton. */
 function drawModelled(R, pl, t, o, wp, skin, J) {
   const lf = alive(R, pl, t, o), cr = lf.B === STILL.B ? (pl.crouch ? 1 : 0) : lf.cr;                    // client/life.js: glances, breath, lean, hair and coat; cr: how far down into the crouch
@@ -311,7 +306,7 @@ function drawModelled(R, pl, t, o, wp, skin, J) {
   const cpp = Math.cos(pl.rp), spp = Math.sin(pl.rp), A = (lx, ly, lz) => { const dy = ly - (hipY + 0.5); return wp(lean + lx, hipY + 0.5 + dy * cpp - lz * spp, dy * spp + lz * cpp); }, mk = pl.o && pl.meleeAt ? Math.sin(clamp01((t - pl.meleeAt) / 0.42) * Math.PI) : 0, mb = gun.melee ? bodyPose(gun.id, swingU(gun.id, pl.swingAt, t), pl.swingN || 0) : null, g0 = R.state.tris, short = HOLD.isShort(gun), bob = -Math.cos(ph * 2 - 0.9) * mix1(0.014, 0.034, stp.run) * amp, breath = Math.sin(t * (1.6 + 1.4 * hurt) + (pl.id || 0)) * (0.004 + 0.006 * hurt), low = Math.max(stp.spr, rise * 0.8) * (mb ? 0 : 1);                            // low: sprinting, the gun is carried across the body
   const M = Array.from(mb ? R.rotate(pl.ra + mb[3], mb[4] + pl.rp * 0.6, mb[5]) : R.rotate(pl.ra + mk * 0.95 + low * 0.95, (pl.rp + mk * 0.15) * (1 - low) - low * 0.55, rlTilt * 0.5)), at = (v) => [v[0] * M[0] + v[1] * M[3] + v[2] * M[6], v[0] * M[1] + v[1] * M[4] + v[2] * M[7], v[0] * M[2] + v[1] * M[5] + v[2] * M[8]];
   const q = {
-    hip: wp(lean * 0.7, (J.pelvis[1] - 0.02) * ch - 0.05 * cr + bob + breath + lf.lift * 0.5 + sink - drop, 0), yaw: pl.ra, pit: pit + pl.rp * 0.2 * (1 - low), roll: lf.bank - (pl.lean || 0) * 0.22 + Math.sin(ph) * 0.03 * amp - stp.s * 0.05 * amp - badStep * 0.16, twist: (lf.chestYaw || 0) * 0.3 + (gun.melee ? -0.5 : HOLD.twist[short ? 1 : 0]) * (1 - 0.6 * low) + Math.sin(ph) * (0.05 * stp.run + 0.09 * stp.spr),
+    hip: wp(lean * 0.7, (J.pelvis[1] - 0.02) * ch - 0.05 * cr + bob + breath + lf.lift * 0.5 + sink - drop, 0), yaw: pl.ra, pit, aim: pl.rp * AIMBEND * (1 - low), roll: lf.bank - (pl.lean || 0) * 0.22 + Math.sin(ph) * 0.03 * amp - stp.s * 0.05 * amp - badStep * 0.16, twist: (lf.chestYaw || 0) * 0.3 + (gun.melee ? -0.5 : HOLD.twist[short ? 1 : 0]) * (1 - 0.6 * low) + Math.sin(ph) * (0.05 * stp.run + 0.09 * stp.spr),
     lf, headPitch: pl.rp * 0.85 - 0.25 * rise - 0.06 * hurt + lf.head[1] - 0.20 * lf.hunch, headYaw: lf.head[0], headRoll: (pl.lean || 0) * -0.1, ankles, toes, kneeHint: fwd, elbowHint: (s) => [cy * (s > 0 ? 0.55 : -0.5), -1, -sy * (s > 0 ? 0.55 : -0.5)],
   };
   const tu = throwU(pl.throwAt, t), rh = rlOn ? reloadHand(rl) : null, th = tu >= 0 ? bodyThrow(tu) : null; if (th) { q.twist += th.turn * 0.45; q.pit -= (1 - th.turn) * 0.10; }                                        // throwing something with the left arm

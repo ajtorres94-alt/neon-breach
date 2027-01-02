@@ -4,7 +4,8 @@
 // Light here is linear. The rest of the game lights its world in display colours and sends everything through one film curve at the very end (client/post.js, TONE). Two things keep the two worlds together:
 //   - a light's strength arrives in the game's units and is turned into linear light (toLinear), so a lamp reaches just as far on a .glb model as on the wall beside it;
 //   - ACES and sRGB are applied here, once, and the result is stored as the value that the final curve will turn back into exactly that colour (untone).
-import { SLOT, poseGLB, jointsOf, mat } from './glb.js';
+import { SLOT, poseGLB, localsOf, worldsOf, jointsOf, mat } from './glb.js';
+import { findRig, poseRifleman } from './kinematics.js';
 import { CLOTH, GUNMAT, TYPE, detailTile } from './detail.js';
 
 export const PBR_GLSL = `
@@ -270,6 +271,8 @@ export function createPBR(r) {
   /**
    * g: a loaded model. o: { at: [x, y, z], yaw, size or matrix (column-major 4x4), clip (name or number), t (seconds), bones: { name: { translation, rotation, scale } }, world (node matrices already worked out), skin: true / false to overrule the material's name, thin, exposure, alpha }
    */
+  /** A character holding a rifle and aiming: see poseRifleman in client/kinematics.js. Returns null for a skeleton without two arms and a spine. The result's world goes into draw, its gun (times the character's own matrix) is where to draw the rifle. */
+  function rifleman(g, o = {}) { const rig = g.rig === undefined ? g.rig = findRig(g) : g.rig; if (!rig) return null; const clip = o.clip == null ? null : typeof o.clip === 'number' ? g.animations[o.clip] : g.animations.find(c => c.name === o.clip); return poseRifleman({ ...o, rig, local: localsOf(g, clip || null, o.t || 0), world: (L) => worldsOf(g, L) }); }
   function draw(g, o = {}) {
     if (!g || !g.ready) return false; ready(); used = 2; let M = o.matrix; if (!M) { const s = o.size || 1, y = (o.yaw || 0) / 2; M = mat.trs(o.at || [0, 0, 0], [0, Math.sin(y), 0, Math.cos(y)], [s, s, s]); }
     const clip = o.clip == null ? null : typeof o.clip === 'number' ? g.animations[o.clip] : g.animations.find(c => c.name === o.clip), world = o.world || (clip || o.bones ? poseGLB(g, clip || null, o.t || 0, o.bones || null) : g.rest); let now = null, done = null; const flames = [8, 9].map(k => { gl.activeTexture(gl.TEXTURE0 + k); return gl.getParameter(gl.TEXTURE_BINDING_2D); });      // these two units belong to the fire pictures (client/gl.js), which are bound once and for all: give them back at the end
@@ -291,5 +294,5 @@ export function createPBR(r) {
     flames.forEach((t, k) => bind(8 + k, t)); gl.activeTexture(gl.TEXTURE0); r.dirty(); return true;
   }
   const PLAIN = { base: [0.8, 0.8, 0.8, 1], metal: 0, rough: 0.8, emit: [0, 0, 0], alpha: 'OPAQUE', kind: '' };
-  return { draw, /** Once a frame, before it starts: keeps the reflections up to date, and costs nothing while no .glb model is on screen. */ tick() { if (env && used > 0) { used--; env.tick(); } }, environment: (urls) => { ready(); return env.use(urls); } };
+  return { draw, rifleman, /** Once a frame, before it starts: keeps the reflections up to date, and costs nothing while no .glb model is on screen. */ tick() { if (env && used > 0) { used--; env.tick(); } }, environment: (urls) => { ready(); return env.use(urls); } };
 }

@@ -102,7 +102,7 @@ export function obWeapon(id, code = EMPTY) {
   for (const p of partsOf(code)) {
     if (!p) continue;
     for (const [k, v] of Object.entries(p.m)) w[k === 'ads' ? 'adsSpread' : k] *= v;
-    if (p.zoom) { w.zoom = p.zoom; w.scoped = !!p.scope; }
+    if (p.zoom) { w.zoom = p.zoom; w.fitted = true; w.scoped = !!p.scope; }
     if (p.pen) w.pen = Math.max(0, w.pen + p.pen);
     for (const k of ['noFlash', 'thermal', 'burn', 'bipod', 'laser', 'light', 'stun', 'shove', 'sense']) if (p[k]) w[k] = p[k];
   }

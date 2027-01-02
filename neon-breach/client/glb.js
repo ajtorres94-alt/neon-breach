@@ -125,12 +125,17 @@ function track(c, t) {
   if (cubic) { const p = at(a), q = at(b), o = at(a, 2), i = at(b, 0), k2 = k * k, k3 = k2 * k, r = p.map((v, j) => (2 * k3 - 3 * k2 + 1) * v + h * (k3 - 2 * k2 + k) * o[j] + (3 * k2 - 2 * k3) * q[j] + h * (k3 - k2) * i[j]); if (n < 4) return r; const l = Math.hypot(...r) || 1; return r.map(v => v / l); }
   return n === 4 ? mix4(at(a), at(b), k) : at(a).map((v, i) => v + (at(b)[i] - v) * k);
 }
-/** Where every node is at t seconds into a clip (null: as it was modelled). over: { node name: { translation, rotation, scale } } to move single bones by hand on top of it. */
-export function poseGLB(g, clip = null, t = 0, over = null) {
+/** What the clip says at t seconds, node by node, each against its parent (null: as it was modelled). Fresh copies, to be changed freely. over: { node name: { translation, rotation, scale } } to move single bones by hand on top of it. */
+export function localsOf(g, clip = null, t = 0, over = null) {
   const L = g.nodes.map(n => ({ translation: n.translation, rotation: n.rotation, scale: n.scale, matrix: n.matrix })); if (clip) { const at = clip.duration > 0 ? ((t % clip.duration) + clip.duration) % clip.duration : 0; for (const c of clip.channels) { L[c.targetNode][c.targetPath] = track(c, at); L[c.targetNode].matrix = null; } }
   if (over) g.nodes.forEach((n, i) => { const o = over[n.name]; if (o) { Object.assign(L[i], o); L[i].matrix = null; } });
+  return L;
+}
+/** From each node's own place to its place in the model. */
+export function worldsOf(g, L) {
   const world = new Array(g.nodes.length), go = (i, up) => { const l = L[i]; world[i] = mat.mul(up, l.matrix || mat.trs(l.translation, l.rotation, l.scale)); for (const k of g.nodes[i].children) go(k, world[i]); }; for (const r of g.roots) go(r, mat.one()); return world.map(w => w || mat.one());
 }
+export const poseGLB = (g, clip, t, over) => worldsOf(g, localsOf(g, clip, t, over));
 /** Joint matrices of a skin in a pose, three rows of four per joint: what the vertex shader multiplies by. */
 export function jointsOf(g, skin, world, out = new Float32Array(skin.joints.length * 12)) { const m = new Float32Array(16); skin.joints.forEach((j, i) => { mat.mul(world[j], skin.inverseBindMatrices.subarray(i * 16, i * 16 + 16), m); for (let r = 0; r < 3; r++) for (let c = 0; c < 4; c++) out[i * 12 + r * 4 + c] = m[c * 4 + r]; }); return out; }
 

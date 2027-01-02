@@ -5,6 +5,7 @@
 // Files per model: .bin (two levels of detail, 20-byte vertices), .c.webp colour, .n.webp object-space normals,
 // .m.webp masks (R = how much the per-zombie tint applies, G = wet/shiny, B = glows).
 
+import { twoBone, aimPitch, share } from './kinematics.js';
 import { RIP, RAKE, fists } from './rip.js';
 import { manner, TREAD } from './manners.js';
 import { LIVE, family } from '../shared/tuning.js';
@@ -30,13 +31,7 @@ export const ypr = (y, p, r = 0) => {
 };
 /** Frame whose y axis runs along d and whose z axis points as close as possible to `side`. */
 const frame = (d, side) => { const y = unit(d); let x = cross(y, side); if (len(x) < 1e-4) x = cross(y, Math.abs(y[1]) < 0.9 ? [0, 1, 0] : [1, 0, 0]); x = unit(x); const z = cross(x, y); return [...x, ...y, ...z]; };
-/** Two-bone IK; also returns the bend direction so that twist stays put when the limb is straight. */
-function ik(a, b, l1, l2, hint) {
-  let d = sub(b, a), dl = len(d) || 1e-4; const reach = (l1 + l2) * 0.999, near = Math.abs(l1 - l2) + 0.02;
-  const u = [d[0] / dl, d[1] / dl, d[2] / dl]; dl = Math.max(near, Math.min(reach, dl));
-  const al = (dl * dl + l1 * l1 - l2 * l2) / (2 * dl), h = Math.sqrt(Math.max(0, l1 * l1 - al * al)); let p = add(hint, u, -dot(hint, u)); p = len(p) < 1e-4 ? [0, 0, 1] : unit(p);
-  return { mid: add(add(a, u, al), p, h), end: add(a, u, dl), bend: p };
-}
+const ik = twoBone;
 
 const zh = (n) => { let h = Math.imul((n | 0) + 0x9e3779b9, 2654435761); h ^= h >>> 15; h = Math.imul(h, 2246822519); h ^= h >>> 13; return (h >>> 0) / 4294967296; };
 const mix = (a, b, k) => a + (b - a) * k, clamp01 = (v) => Math.max(0, Math.min(1, v)), ease = (v) => { v = clamp01(v); return v * v * (3 - 2 * v); };
@@ -293,9 +288,10 @@ export function poseSoldier(J, q) {
   const S = q.S || 1, R = new Array(BONES), T = new Array(BONES), st = new Array(BONES).fill(null), tw = q.twist || 0, L = (n, m) => len(sub(J[n], J[m])) * S;
   const child = (b, p, jb, jp) => { T[b] = add(T[p], app(R[p], sub(J[jb], J[jp])), S); };
   const LF = q.lf || STILL; R[PEL] = ypr(q.yaw, q.pit * (q.lying ? 1 : 0.6), q.roll); T[PEL] = q.hip;
-  R[SPI] = ypr(q.yaw + tw * 0.4, q.pit, q.roll); child(SPI, PEL, 'spine', 'pelvis');
-  R[CHE] = ypr(q.yaw + tw, q.pit * (q.lying ? 1 : 1.25) - (q.lying ? 0 : 0.05), q.roll); child(CHE, SPI, 'chest', 'spine');
-  R[NEC] = ypr(q.yaw + tw * 0.4 + (q.headYaw || 0) * 0.4, (q.pit + q.headPitch) / 2, q.roll); child(NEC, CHE, 'neck', 'chest');
+  const aim = aimPitch(q.aim || 0), low = share(2)[0];                                     // aiming up or down bends the back joint by joint: three tenths in the waist, the rest in the chest. The shoulders, and so the gun and both arms, go with it
+  R[SPI] = ypr(q.yaw + tw * 0.4, q.pit + aim * low, q.roll); child(SPI, PEL, 'spine', 'pelvis');
+  R[CHE] = ypr(q.yaw + tw, q.pit * (q.lying ? 1 : 1.25) - (q.lying ? 0 : 0.05) + aim, q.roll); child(CHE, SPI, 'chest', 'spine');
+  R[NEC] = ypr(q.yaw + tw * 0.4 + (q.headYaw || 0) * 0.4, (q.pit + aim + q.headPitch) / 2, q.roll); child(NEC, CHE, 'neck', 'chest');
   if (LF.chest) st[CHE] = [[0, 0, 1], LF.chest];
   R[HEA] = ypr(q.yaw + (q.headYaw || 0), q.headPitch, q.headRoll || 0); child(HEA, NEC, 'head', 'neck');
   const limb = (ids, root, [ja, jb, jc], target, hint, restHint, endR, maxStretch) => {

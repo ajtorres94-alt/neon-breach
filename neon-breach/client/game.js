@@ -27,6 +27,7 @@ import * as OB from './outbreak.js';
 import { WIND } from '/shared/fire.js';
 import * as PING from './pings.js';
 import { PINGS, WHEEL } from '/shared/pings.js';
+import { WeaponKinematics } from './kinematics.js';
 import { scopeLine, muzzleAdd } from './kits.js';
 import { flashStar } from './flash.js';
 import { throwU, viewThrow, drawThrowHand } from './throwables.js';
@@ -650,7 +651,7 @@ function tryFire(t, pressed, held) {
   audio.play('gun:' + S.cur, { vol: 0.8 * (OB.active() && w.noise < 1 ? 0.5 : 1) }); if (!['revolver', 'launcher'].includes(S.cur)) audio.play('brass', { vol: 0.6, pan: 0.4, delay: 0.34 + Math.random() * 0.2 });
   const kick = w.recoil * (OB.armBroken() ? LIMB.kick : 1) * (ads ? 0.6 : 1) * (w.bipod && S.body.crouch ? w.bipod : 1) * (0.85 + Math.random() * 0.3);
   S.pitch = Math.min(1.5, S.pitch + kick); S.rcAcc += kick; S.yaw += (Math.random() - 0.5) * kick * 0.6;
-  kickGun(w, ads); S.vmKick = Math.min(1, S.vmKick + 0.5 + w.recoil * 10); S.flash = w.noFlash ? 0 : t + 0.05;
+  HELD.triggerRecoil(ads, (0.55 + Math.min(1.3, w.recoil * 16)) / 0.73); S.vmKick = Math.min(1, S.vmKick + 0.5 + w.recoil * 10); S.flash = w.noFlash ? 0 : t + 0.05;
   if (!settings.access.reduceShake) S.shake = Math.min(1, S.shake + w.recoil * 6);
   if (inv.mag <= 0 && inv.reserve > 0) setTimeout(() => { if (S.alive) startReload(); }, 150);
 }
@@ -697,8 +698,8 @@ function updateLocal(dt, t) {
 
   // mouse / stick look, scaled by zoom so ADS aiming feels consistent
   const ads = (ctl && actionDown('ads') || window.__ads) && S.alive && !S.reloadEnd && !OB.isInfected() && wDef.kind !== 'melee';
-  S.adsT = lerp(S.adsT, ads ? 1 : 0, 1 - Math.exp(-dt * 14 / (wDef.aim || 1)));
-  const zoom = lerp(1, wDef.zoom, S.adsT);
+  HELD.adsAlpha = S.adsT; HELD.update(dt, ads, 14 / (wDef.aim || 1)); S.adsT = HELD.adsAlpha;
+  const zoom = aimZoom(wDef);
   if (OB.active()) {                                                                                           // a tap points out what is under the crosshair, holding opens the wheel
     const can = ctl && PING.canPing(), w = S.wheel, dn = can && actionDown('call'); if (can && actionPressed('call')) w.at = t;
     if (dn && w.at && !w.open && t - w.at > 0.22) { w.at = 0; openWheel(); } if (!dn && w.at) { w.at = 0; if (can) PING.tap(); } if (w.open && !dn) closeWheel(can);
@@ -778,9 +779,7 @@ function updateLocal(dt, t) {
     if (S.reloadEnd && t >= S.reloadEnd) finishReload();
     if (S.cur === 'golden' && !S.golden) selectBest();
   }
-  settleGun(dt); S.vmKick = Math.max(0, S.vmKick - dt * 7); S.fovKick = Math.max(0, (S.fovKick || 0) - dt * 6);
-  { let dy = S.yaw - (S.swayYaw ?? S.yaw); if (dy > Math.PI) dy -= Math.PI * 2; else if (dy < -Math.PI) dy += Math.PI * 2; const k = 1 - Math.exp(-dt * 12), cap = (v) => clamp(v / Math.max(dt, 0.004), -6, 6);      // the gun trails behind quick turns
-    S.swX = lerp(S.swX || 0, cap(dy), k); S.swY = lerp(S.swY || 0, cap(S.pitch - (S.swayPitch ?? S.pitch)), k); S.swayYaw = S.yaw; S.swayPitch = S.pitch; }
+  S.vmKick = Math.max(0, S.vmKick - dt * 7); S.fovKick = Math.max(0, (S.fovKick || 0) - dt * 6);
   S.shake = Math.max(0, S.shake - dt * 2.5);
   S.landDip = Math.max(0, S.landDip - dt * 0.6);
 
@@ -810,7 +809,7 @@ function computeCamera(dt, t) {
   const baseH = settings.gfx.fov * Math.PI / 180;
   const baseV = 2 * Math.atan(Math.tan(baseH / 2) / aspect);
   const wDef = wdef(S.cur) || WEAPONS.pistol;
-  const zoom = lerp(1, wDef.zoom, S.adsT);
+  const zoom = aimZoom(wDef, baseV);
   let fov = 2 * Math.atan(Math.tan(baseV / 2) / zoom) * (1 + 0.05 * (S.sprintT || 0) + 0.018 * (S.fovKick || 0));
   const b = S.body;
   if (game.view !== 'match') {
@@ -849,36 +848,28 @@ function computeCamera(dt, t) {
 
 // ------------------------------------------------------------------ rendering
 /** The gun has a lens of its own, longer than the eye's: seen through the wide one, whatever is close stretches towards the corner. */
-const vmFov = (cam) => Math.max(0.5, cam.fov * 0.50 + 0.08), NOKICK = { z: 0, p: 0, y: 0, r: 0 };
-/** Recoil is a blow and three springs: back into the shoulder, up, and a little to one side; each overshoots once and settles. */
-function kickGun(w, ads) { const K = S.rk ||= { z: 0, p: 0, y: 0, r: 0, vz: 0, vp: 0, vy: 0, vr: 0 }, f = (0.55 + Math.min(1.3, w.recoil * 16)) * (ads ? 0.55 : 1), s = Math.random() < 0.5 ? -1 : 1, q = 0.7 + Math.random() * 0.6; K.vz += 1.75 * f; K.vp += 2.3 * f; K.vy += s * 0.55 * f * q; K.vr -= s * 1.5 * f * q; }
-function settleGun(dt) { const K = S.rk; if (!K) return; for (let i = 0, n = Math.max(1, Math.ceil(dt / 0.004)), h = Math.min(0.1, dt) / n; i < n; i++) for (const [k, st, da] of [['z', 520, 27], ['p', 360, 21], ['y', 300, 19], ['r', 330, 17]]) { K['v' + k] += (-st * K[k] - da * K['v' + k]) * h; K[k] += K['v' + k] * h; } K.z = clamp(K.z, -0.02, 0.085); K.p = clamp(K.p, -0.05, 0.26); }
+const vmFov = (cam) => Math.max(0.5, cam.fov * 0.50 + 0.08);
+/** The gun in your hands: hip, sights and recoil (client/kinematics.js). */
+const HELD = new WeaponKinematics();
+/** How much closer the view comes while you aim. Over plain sights and red dots it narrows by 22%; a scope or a fitted sight has a magnification of its own. */
+function aimZoom(w, baseV = 2 * Math.atan(Math.tan(settings.gfx.fov * Math.PI / 360) / (canvas.width / canvas.height))) { const plain = w.zoom < 2 && !w.fitted; return plain ? Math.tan(baseV / 2) / Math.tan(baseV / 2 * (1 - HELD.fovNarrow * S.adsT)) : lerp(1, w.zoom, S.adsT); }
 function drawViewmodel(t, cam) { if (window.__noVm || cam.outside) return;                 // test hook: pictures without the gun
   if (!S.alive || game.view !== 'match' || window.__showcase) return;
   if (OB.active() && (OB.isInfected() || (S.players.get(game.myId) || {}).o && (S.players.get(game.myId).o.st === ST.PINNED || S.players.get(game.myId).o.fl))) { OB.drawViewmodel(R, t, cam); return; }
   const id = S.cur, w = wdef(id), gun = GUNS[id] || MELEE_GUNS[id], kit = OB.active() && !MELEE[id] ? OB.kitOf(id) : null; if (!gun) return;
   if ((w.scoped ?? id === 'sniper') && S.adsT > 0.7) return;                     // scope overlay replaces the model
-  const b = S.body, sp = Math.min(1, Math.hypot(b.vx, b.vz) / 8) * (b.grounded ? 1 : 0.3);
   const bob = settings.access.reduceShake ? 0 : 1;
   const a = S.adsT;
   const line = kit && scopeLine(id, kit, scopeHeights()), ad = line || gun.ads || { y: 0.105, z: -0.03 };
   const pst = gun.meta && gun.grip - gun.fore < 0.1;                  // pistols are held further out, so both hands show
-  let x = lerp(pst ? 0.15 : 0.18, 0, a), y = lerp(pst ? -0.165 : gun.meta ? -0.185 : -0.2, -ad.y, a), z = lerp(pst ? -0.62 : gun.meta ? -0.56 : -0.42, gun.meta && gun.meta.hand ? -0.50 : clamp(-0.3 - ad.z, -0.5, -0.22), a);                     // a straight stock has the wrist up by the cheek: held further out, or the sleeve fills the eye
-  const still = 1 - 0.85 * a; x += Math.cos(S.bob) * 0.015 * sp * bob * still; y += (Math.abs(Math.sin(S.bob)) * 0.017 - 0.006) * sp * bob * still;                       // a lying figure of eight, the gun rolling a little with every step
-  // everything that shoves or swings the gun turns it about the shoulder (a pistol: about the wrist), so the butt stays put and only the muzzle wanders
-  const K = S.rk || NOKICK, ez = bob ? 1 : 0.4, sw = { t: K.p * ez, y: (K.y - clamp(S.swX || 0, -4, 4) * 0.011 * (1 - 0.8 * a)) * ez, r: K.r * ez }; z += K.z * ez;
-  let tilt = 0;
-  if (bob) {                                                        // breathing (slower and smaller when aiming or crouched) and the drag of a quick turn
-    const br = now() * (a > 0.5 ? 1.1 : 1.5), amp = lerp(1, 0.16, a) * (b.crouch ? 0.6 : 1), lag = lerp(1, 0.25, a);
-    x += (Math.sin(br * 0.7) * 0.0022 * amp) + (S.swX || 0) * 0.0045 * lag; y += Math.sin(br) * 0.0034 * amp - (S.swY || 0) * 0.0035 * lag; tilt += Math.sin(br + 0.6) * 0.004 * amp;
-  }
+  HELD.hipPos = pst ? [0.15, -0.165, -0.62] : gun.meta ? [0.18, -0.185, -0.56] : [0.18, -0.2, -0.42]; HELD.adsPos = [0, -ad.y, gun.meta && gun.meta.hand ? -0.50 : clamp(-0.3 - ad.z, -0.5, -0.22)];                     // every gun has its sights at another height. A straight stock has the wrist up by the cheek: held further out, or the sleeve fills the eye
+  // no sway: neither breathing nor steps nor a quick turn move it. Recoil turns it about the shoulder (a pistol: about the wrist), so the butt stays put and only the muzzle climbs
+  const ez = bob ? 1 : 0.4, held = [0, 1, 2].map(i => lerp(HELD.hipPos[i], HELD.adsPos[i], a)), sw = { t: HELD.recoilPitch * ez, y: 0, r: 0 }; let [x, y, z] = held, tilt = 0; z += HELD.recoilZ * ez;
   const tt = now();
-  let rl = null, yawG = 0, rollG = 0, rack = 0; sw.y += Math.sin(S.bob) * 0.012 * sp * bob * still; sw.r += Math.cos(S.bob) * 0.022 * sp * bob * still; sw.t += tilt; tilt = 0;
+  let rl = null, yawG = 0, rollG = 0, rack = 0;
   const e3 = (v) => { v = clamp(v, 0, 1); return v * v * (3 - 2 * v); };
   if (bob && !gun.melee) {                                          // brought up from the hip with the muzzle low and the far side showing, past the line and back onto it, and the action worked
     const d = window.__drawP ?? (tt - (S.switchEnd - 0.3 * (w.swap || 1))) / 0.72; if (d >= 0 && d < 1) { const k = 1 - e3(d / 0.50), over = Math.sin(clamp((d - 0.42) / 0.5, 0, 1) * Math.PI) * 0.055; y -= k * 0.20 - over * 0.16; x += k * 0.05; z += k * 0.05; tilt += over * 0.9 - k * 0.55; rollG += k * 0.75 - over * 0.8; yawG += k * 0.30; rack = d > 0.5 && d < 0.84 ? Math.sin((d - 0.5) / 0.34 * Math.PI) : 0; }
-    // left alone for a while you look it over: turned to one side, then the other
-    if (sp > 0.05 || a > 0.05 || S.vmKick > 0.02 || S.reloadEnd || tt - S.meleeAt < 1) S.idleAt = tt; const u = window.__idleP ?? ((tt - (S.idleAt || tt) - 7) % 16) / 3.2; if (u > 0 && u < 1 && (window.__idleP != null || tt - (S.idleAt || tt) > 7)) { const q = e3(u / 0.2) * (1 - e3((u - 0.82) / 0.18)), side = 1 - 2 * e3((u - 0.44) / 0.14); rollG += q * side * 0.42; yawG += q * (0.20 + side * 0.16); tilt += q * 0.13; x -= q * 0.045; y += q * 0.02; }
   }
   if (S.reloadEnd || window.__reloadP != null) {                    // per-gun reload animation (client/reload.js)
     const prog = clamp(window.__reloadP != null ? window.__reloadP : 1 - (S.reloadEnd - tt) / reloadFor(w), 0, 1);
@@ -1299,6 +1290,7 @@ function drawHud(t) {
 }
 
 function drawReticle(cx, cy, ads, t) {
+  if (ads > 0.7) return;                                            // the sights take over
   const s = settings.sight, col = t - (S.killAt || -9) < 0.35 ? RETICLE.red : RETICLE[s.color] || RETICLE.white, sz = s.size, w = wdef(S.cur), b = S.body;
   const shape = s.shape === 'dot' ? 'cross' : s.shape;
   // dynamic gap (pixels): weapon spread + movement + jumping + recoil, tightened by crouching and aiming

@@ -839,6 +839,7 @@ export function createRenderer(canvas, opts = {}) {
     ok: !!pbr, async load(url) { if (!pbr) throw new Error('.glb models need WebGL 2 with HDR'); const g = await loadGLB(gl, url); boundMesh = null; state.curTex = ''; return g; }, free: (g) => freeGLB(gl, g), /** A file without putting it on the graphics card yet; and doing that. */ read: readGLB, async upload(g) { const q = await uploadGLB(gl, g); boundMesh = null; state.curTex = ''; return q; },
     /** See draw in client/pbr.js. Between beginViewmodel and endViewmodel the place is given in front of the eye, and the model is still lit and mirrored by the world it is in. */
     draw(g, o = {}) { if (!pbr) return false; if (state.inVM) { const s = o.size || 1, y = (o.yaw || 0) / 2, M = o.matrix || mat.trs(o.at || [0, 0, 0], [0, Math.sin(y), 0, Math.cos(y)], [s, s, s]); o = { ...o, matrix: mat.mul(mat.inv(state.view), M) }; } const k = pbr.draw(g, o); gl.useProgram(main.p); return k; },
+    /** A character with a rifle, bent to its aim: rifleman in client/pbr.js. */ rifleman: (g, o) => pbr ? pbr.rifleman(g, o) : null,
     /** Six pictures (+x -x +y -y +z -z) to mirror instead of the street round you; null goes back. */
     environment: (urls) => pbr ? pbr.environment(urls) : null,
   };

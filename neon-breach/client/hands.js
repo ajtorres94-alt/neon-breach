@@ -189,21 +189,22 @@ export function bendWrist(R, w, a, e, col, r0 = 0.0285, r1 = 0.0345, L = 0.085, 
  * Returns { w1, w2 } (output-space wrist centres) so the forearms can be attached.
  */
 export function drawGunHands(R, gun, o) {
+  const put = o.dry ? () => {} : drawHandModel;                       // dry: only work out where the wrists are
   const { M, P, skin, glove, lod = 0, d1 = [0, 0, 0], d2 = [0, 0, 0] } = o, rake = gun.rake ?? 0.38;
   if (gun.melee) {                                                                                       // closed round a handle that runs along z: the thumb towards the tip, the knuckles on the side that lands
     if (!handsReady()) return { w1: P(0, 0, 0), w2: null, c1: P(0, 0, 0), c2: null, a1: null, a2: null };
     const Mh = rotXAfter(M, -Math.PI / 2 + (o.cock || 0)), g = P(0, 0, 0), H = handMeta('fist'), fl = (v) => [-v[0], v[1], v[2]], at = gun.left && !o.one ? P(0, 0, gun.left) : null;
-    drawHandModel(R, 'fist', false, skin, glove, Mh, g, lod); if (at) drawHandModel(R, 'fist', true, skin, glove, Mh, at, lod);
+    put(R, 'fist', false, skin, glove, Mh, g, lod); if (at) put(R, 'fist', true, skin, glove, Mh, at, lod);
     return { w1: xf(Mh, g, H.wrist), w2: at && xf(Mh, at, fl(H.wrist)), c1: g, c2: at, a1: xf(Mh, [0, 0, 0], H.arm), a2: at && xf(Mh, [0, 0, 0], fl(H.arm)) };
   }
   if (handsReady()) {
     const m = gun.meta || {}, h = m.hand || [-0.062, gun.grip + 0.012, rake], Mg = rotXAfter(M, -h[2] + (o.body ? HOLD.turn + (h[2] > 0.5 ? HOLD.stock : 0) : 0)), g = P(d1[0], h[0] + d1[1], h[1] + d1[2]), W = (p) => handMeta(p);
-    drawHandModel(R, 'grip', false, skin, glove, Mg, g, lod);
+    put(R, 'grip', false, skin, glove, Mg, g, lod);
     let pose = 'cup', Mo = M, at, mir = false;
     if (gun.grip - gun.fore < 0.1) { pose = 'support'; Mo = Mg; at = P(d2[0], h[0] + d2[1], h[1] + d2[2]); }                                 // pistols: over the first hand's fingers
     else if (gun.foreV) { pose = 'grip'; mir = true; Mo = rotXAfter(M, 0.08 + (o.body ? HOLD.foreV : 0)); at = P(d2[0], gun.foreY + d2[1], gun.fore + d2[2]); }          // vertical foregrip
     else { Mo = m3(M, o.body ? CUP3 : CUP); at = P(d2[0], (gun.foreY ?? foreBottom(gun) + 0.0315) - (o.body ? 0 : gun.id === 'sniper' ? 0.022 : 0.008) + d2[1], gun.fore + d2[2]); }
-    if (!o.one) drawHandModel(R, pose, mir, skin, glove, Mo, at, lod);                                       // o.one: the other hand is busy with something else
+    if (!o.one) put(R, pose, mir, skin, glove, Mo, at, lod);                                       // o.one: the other hand is busy with something else
     const flip = (v) => (mir ? [-v[0], v[1], v[2]] : v);
     return { w1: xf(Mg, g, W('grip').wrist), w2: xf(Mo, at, flip(W(pose).wrist)), c1: g, c2: at, a1: xf(Mg, [0, 0, 0], W('grip').arm), a2: xf(Mo, [0, 0, 0], flip(W(pose).arm)) };
   }
