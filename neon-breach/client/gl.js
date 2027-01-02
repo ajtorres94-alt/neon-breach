@@ -781,9 +781,10 @@ export function createRenderer(canvas, opts = {}) {
   /** Light for a physically based gun in your hands: the lamps of the street as they are, but not your own torch, which sits beside your eye and would burn it white; and a soft light over your shoulder that goes where you look, so that it can be read in the dark. */
   function holdLight(PU) {
     const C = Float32Array.from(LC), c = state.cam, v = state.view, k = [0.30, 0.85, 0.45], w = [0, 1, 2].map(i => v[i * 4] * k[0] + v[i * 4 + 1] * k[1] + v[i * 4 + 2] * k[2]); 
-    for (let i = 0; i < NLIGHT; i++) {                       // polished steel an arm's length from your eye: no single lamp may light it more than a street lamp two or three metres away would
-      const d = Math.hypot(LP[i * 4] - c[0], LP[i * 4 + 1] - c[1], LP[i * 4 + 2] - c[2]), rad = LP[i * 4 + 3] || 1, top = Math.max(C[i * 3], C[i * 3 + 1], C[i * 3 + 2]), w2 = Math.max(0, 1 - (d / rad) ** 4) ** 2, here = top * 1.5 * w2 / (1 + (LD[i * 4 + 3] > -1 ? 0.016 : 0.13) * d * d), k = d < 0.9 ? 0 : 0.7 * Math.min(1, 0.45 / Math.max(here, 1e-4)); for (let a = 0; a < 3; a++) C[i * 3 + a] *= k;
+    let sum = 0; for (let i = 0; i < NLIGHT; i++) {                       // polished steel an arm's length from your eye: all the lamps together may light it no more than one street lamp a few metres away would
+      const d = Math.hypot(LP[i * 4] - c[0], LP[i * 4 + 1] - c[1], LP[i * 4 + 2] - c[2]), rad = LP[i * 4 + 3] || 1, top = Math.max(C[i * 3], C[i * 3 + 1], C[i * 3 + 2]), w2 = Math.max(0, 1 - (d / rad) ** 4) ** 2; if (d < 0.9) C.fill(0, i * 3, i * 3 + 3); else sum += top * 1.5 * w2 / (1 + (LD[i * 4 + 3] > -1 ? 0.016 : 0.13) * d * d);
     }
+    for (let i = 0, k = 0.7 * Math.min(1, 0.36 / Math.max(sum, 1e-4)); i < C.length; i++) C[i] *= k;
     gl.uniform3fv(PU['uLC[0]'], C); gl.uniform1f(PU.uDynOn, 0); gl.uniform1f(PU.uShadowOn, 0); gl.uniform1f(PU.uFogOn, 0); gl.uniform3fv(PU.uSun, w); gl.uniform1f(PU.uLight, Math.max(0.74, state.theme.light) * (state.dim < 1 ? 0.85 : 1)); gl.uniform1f(PU.uDark, 0.95);
   }
   function uploadLights(off) {

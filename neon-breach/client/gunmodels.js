@@ -58,7 +58,7 @@ export function loadKits() {
 export const scopeHeights = () => kitIndex && (kitIndex.heights ||= Object.fromEntries(Object.entries(kitIndex.parts).filter(([, p]) => p.h).map(([k, p]) => [k, p.h])));
 export function drawKitPart(R, name, at, rot, { scale = 1, low = false } = {}) {
   const p = kitIndex && kitIndex.parts[name]; if (!p) return false;
-  if (!low && usePBR(R)) { const g = pbrModel(R, 'kit:' + name, () => buildGun(name, kitBuf, kitIndex.nv, { body: p.p })); if (g) return drawPBR(R, g, at, Array.from(rot), scale, { body: {} }); }
+  if (usePBR(R)) { const g = pbrModel(R, `kit:${name}${low ? ':mid' : ''}`, () => buildGun(name, kitBuf, kitIndex.nv, { body: low ? p.l : p.p })); if (g) return drawPBR(R, g, at, Array.from(rot), scale, { body: {} }); }
   GROUPS.forEach(([tex, cls, spec, emit], gi) => { const mesh = R.loftMesh(`kit:${name}:${gi}${low ? 'l' : ''}`, () => unpack(kitBuf, kitIndex.nv, low ? p.l : p.p, c => cls.includes(c), c => c)); if (mesh && mesh.count) { R.texture(tex, 1); R.drawBaked(mesh, at[0], at[1], at[2], rot, spec, emit, scale); } });
   R.texture('plain'); return true;
 }
@@ -90,8 +90,8 @@ export const gunReady = (id) => { const f = files.get(id); if (!f && index && !f
 
 // ---- the same guns with physically based materials (client/gunpbr.js, client/pbr.js): what is drawn up close. Until one is ready, or without WebGL 2, the plain drawing below does it
 const pbr = new Map(); let fits = null;
-/** Ready model, or null while it is being made. Keeps the newest forty: fitted parts cut a gun differently each time. */
-function pbrModel(R, key, make) { const had = pbr.get(key); if (had) { had.used = performance.now(); return had.g; } const e = { g: null, used: performance.now() }; pbr.set(key, e); Promise.resolve().then(make).then(g => R.glb.upload(g)).then(g => { e.g = g; }).catch(x => console.warn(`gun ${key}: ${x.message}`)); if (pbr.size > 40) { const old = [...pbr].filter(([, v]) => v.g).sort((a, b) => a[1].used - b[1].used)[0]; if (old) { R.glb.free(old[1].g); pbr.delete(old[0]); } } return null; }
+/** Ready model, or null while it is being made. Keeps the newest sixty: fitted parts cut a gun differently each time. */
+function pbrModel(R, key, make) { const had = pbr.get(key); if (had) { had.used = performance.now(); return had.g; } const e = { g: null, used: performance.now() }; pbr.set(key, e); Promise.resolve().then(make).then(g => R.glb.upload(g)).then(g => { e.g = g; }).catch(x => console.warn(`gun ${key}: ${x.message}`)); if (pbr.size > 60) { const old = [...pbr].filter(([, v]) => v.g).sort((a, b) => a[1].used - b[1].used)[0]; if (old) { R.glb.free(old[1].g); pbr.delete(old[0]); } } return null; }
 /** parts: { name: metres back } or null for those not drawn. */
 function drawPBR(R, g, at, rot, scale, parts, place = null) {
   const M = new Float32Array([rot[0] * scale, rot[1] * scale, rot[2] * scale, 0, rot[3] * scale, rot[4] * scale, rot[5] * scale, 0, rot[6] * scale, rot[7] * scale, rot[8] * scale, 0, at[0], at[1], at[2], 1]);
@@ -130,6 +130,7 @@ export function drawGunModel(R, id, at, rot, { lod = 0, gold = false, scale = 1,
       for (const [name, p, moves, sc = 1] of placed(id, kit)) { if (moves === 'mag' && noMag) continue; const z = p[2] + (moves === 'pump' ? Math.min(pump, index[id].meta.pump || 0) : 0), w = [p[0] * scale, p[1] * scale, z * scale]; drawKitPart(R, name, [0, 1, 2].map(a => at[a] + rot[a] * w[0] + rot[3 + a] * w[1] + rot[6 + a] * w[2]), rot, { scale: scale * sc, low: lod > 0 }); }
     }
   }
+  if (lod === 1 && usePBR(R)) { const g = pbrModel(R, `${id}:mid${gold ? ':gold' : ''}${cut ? ':' + cut.key : ''}`, () => buildGun(id, files.get(id).buf, index[id].nv, { body: index[id].parts.lod1 }, { gold, cut: cut && cut.out })); if (g) return drawPBR(R, g, at, rot, scale, { body: {} }); }      // in a teammate's hands: the same metal and wood on a lighter mesh
   if (lod) return drawGunPart(R, id, 'lod' + lod, at, rot, { gold, scale, cut });
   const ps = index[id].parts, m = index[id].meta, back = (d) => [at[0] + rot[6] * d * scale, at[1] + rot[7] * d * scale, at[2] + rot[8] * d * scale];
   if (usePBR(R)) { const file = !cut && fitted(R, id), g = file ? file.g : own(R, id, gold, cut); if (g) return drawPBR(R, g, at, rot, scale, { body: {}, mov: { z: kick * (m.travel || 0) }, pump: { z: Math.min(pump, m.pump || 0) }, mag: noMag ? null : {} }, file ? file.M : null); }

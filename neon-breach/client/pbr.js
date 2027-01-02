@@ -213,6 +213,9 @@ void main(){
 #endif
   }
   col += (uHas2.x > 0.5 ? texture2D(uEmi, vUV).rgb : vec3(1.0)) * uEmi3; col *= uExposure;
+#ifdef IS_GUN
+  { float l = dot(col, vec3(0.2126, 0.7152, 0.0722)), x = l - 0.28; if (x > 0.0) col *= (0.28 + x / (1.0 + x / 0.26)) / l; }                                   // half a dozen torches on polished steel add up to a glare that hides its shape: highlights bend over softly and stop short of white
+#endif
   vec3 shown = toSRGB(acesFilmic(col)) * uDark * uBright; vec3 o = untone(min(shown, vec3(0.985))) + max(col - 3.0, 0.0) * 0.35;                       // what is brighter than white keeps its surplus, for the glow round it
   if (uFogOn > 0.5) { float f = clamp((dist - uFogRange.x) / (uFogRange.y - uFogRange.x), 0.0, 1.0); o = mix(o, untone(uFog), f * f * (3.0 - 2.0 * f)); }
   gl_FragColor = vec4(min(o, 60.0), b4.a * uAlpha);
@@ -232,7 +235,7 @@ function createEnv(r) {
   const P = r.program('attribute vec2 aP; varying vec2 v; void main(){ v = aP; gl_Position = vec4(aP, 0.0, 1.0); }', `precision highp float; varying vec2 v; uniform mat3 uRot; uniform vec3 uCam; uniform vec3 uSky; uniform vec3 uGnd; uniform float uLight; uniform vec4 uLP[8]; uniform vec3 uLC[8];
     float h(float x){ return fract(sin(x * 127.1) * 43758.5453); }
     void main(){ vec3 d = normalize(uRot * vec3(v, 1.0)); float a = atan(d.x, d.z) * 3.5, roof = 0.16 + 0.22 * mix(h(floor(a)), h(floor(a) + 1.0), smoothstep(0.42, 0.58, fract(a))), wall = 1.0 - smoothstep(roof - 0.03, roof + 0.03, d.y), street = smoothstep(0.02, -0.06, d.y); vec3 c = mix(uGnd * 0.30, uGnd * 0.22 + uSky * 0.04, street) * uLight; float k = wall;
-      vec3 glow = vec3(0.0); for (int i = 0; i < 8; i++) { vec3 q = uLP[i].xyz - uCam; float r = length(q); if (dot(uLC[i], vec3(1.0)) <= 0.0 || r < 0.6) continue; float s = clamp(0.35 / r, 0.02, 0.30), m = dot(d, q / r), w = 1.0 - smoothstep(0.0, 1.0, r / (uLP[i].w * 1.6)); glow += uLC[i] * w * (smoothstep(1.0 - s * s * 1.6, 1.0 - s * s * 0.3, m) * 3.2 + pow(max(m, 0.0), 24.0) * 0.30); glow += uLC[i] * w * street * pow(max(dot(vec3(d.x, -d.y, d.z), q / r), 0.0), 40.0) * 0.35; }
+      vec3 glow = vec3(0.0); for (int i = 0; i < 8; i++) { vec3 q = uLP[i].xyz - uCam; float r = length(q); if (dot(uLC[i], vec3(1.0)) <= 0.0 || r < 0.6) continue; float s = clamp(0.35 / r, 0.02, 0.30), m = dot(d, q / r), w = (1.0 - smoothstep(0.0, 1.0, r / (uLP[i].w * 1.6))) * smoothstep(1.2, 5.0, r); glow += uLC[i] * w * (smoothstep(1.0 - s * s * 1.6, 1.0 - s * s * 0.3, m) * 3.2 + pow(max(m, 0.0), 24.0) * 0.30); glow += uLC[i] * w * street * pow(max(dot(vec3(d.x, -d.y, d.z), q / r), 0.0), 40.0) * 0.35; }
       gl_FragColor = vec4(c * k + glow, k); }`, ['aP']), tri = gl.createBuffer(); gl.bindBuffer(gl.ARRAY_BUFFER, tri); gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1, -1, 3, -1, -1, 3]), gl.STATIC_DRAW);
   return {
     get tex() { return own || tex; }, top: Math.log2(N) - 1, get ready() { return on || !!own; },
