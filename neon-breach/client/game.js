@@ -862,7 +862,7 @@ function drawViewmodel(t, cam) { if (window.__noVm || cam.outside) return;      
   const a = S.adsT;
   const line = kit && scopeLine(id, kit, scopeHeights()), ad = line || gun.ads || { y: 0.105, z: -0.03 };
   const pst = gun.meta && gun.grip - gun.fore < 0.1;                  // pistols are held further out, so both hands show
-  let x = lerp(pst ? 0.15 : 0.18, 0, a), y = lerp(pst ? -0.165 : gun.meta ? -0.185 : -0.2, -ad.y, a), z = lerp(pst ? -0.62 : gun.meta ? -0.56 : -0.42, clamp(-0.3 - ad.z, -0.5, -0.22), a);
+  let x = lerp(pst ? 0.15 : 0.18, 0, a), y = lerp(pst ? -0.165 : gun.meta ? -0.185 : -0.2, -ad.y, a), z = lerp(pst ? -0.62 : gun.meta ? -0.56 : -0.42, gun.meta && gun.meta.hand ? -0.50 : clamp(-0.3 - ad.z, -0.5, -0.22), a);                     // a straight stock has the wrist up by the cheek: held further out, or the sleeve fills the eye
   const still = 1 - 0.85 * a; x += Math.cos(S.bob) * 0.015 * sp * bob * still; y += (Math.abs(Math.sin(S.bob)) * 0.017 - 0.006) * sp * bob * still;                       // a lying figure of eight, the gun rolling a little with every step
   // everything that shoves or swings the gun turns it about the shoulder (a pistol: about the wrist), so the butt stays put and only the muzzle wanders
   const K = S.rk || NOKICK, ez = bob ? 1 : 0.4, sw = { t: K.p * ez, y: (K.y - clamp(S.swX || 0, -4, 4) * 0.011 * (1 - 0.8 * a)) * ez, r: K.r * ez }; z += K.z * ez;
@@ -926,8 +926,8 @@ function drawViewmodel(t, cam) { if (window.__noVm || cam.outside) return;      
   const glove = op.glove || [0.2, 0.18, 0.15], gloveDk = glove.map(c => c * 0.55);
   const d1 = rl ? rl.h1 : [0, 0, 0], d2 = rl ? rl.h2 : [0, 0, 0];
   const thu = OB.active() ? window.__throwP ?? throwU(S.throwAt, tt) : -1, thr = thu >= 0 && thu < 1 ? viewThrow(thu) : null;
-  const { w1, w2, a1, a2 } = drawGunHands(R, gun, { M: gm, P, skin, glove, d1, d2, one: !!thr, cock: gun.melee ? cock(tilt) : 0 });
-  const sleeve = (w, u, dx) => { dx = straighten(u, dx);                                    // a creased sleeve from just behind the wrist towards the elbow; it leaves the wrist the way the forearm does
+  const { w1, w2, a1, a2 } = drawGunHands(R, gun.meta && gun.meta.hand ? { ...gun, meta: { ...gun.meta, hand: [lerp(gun.meta.hand[0], gun.meta.hand[0] - 0.016, a), gun.meta.hand[1], lerp(gun.meta.hand[2], -0.05, a)] } } : gun, { M: gm, P, skin, glove, d1, d2, one: !!thr, cock: gun.melee ? cock(tilt) : 0 });
+  const sleeve = (w, u, dx) => { const right = dx[0] > 0; dx = straighten(u, dx); if (dx[1] > -0.16) dx = [dx[0], -0.16, dx[2]]; if (right && gun.meta && gun.meta.hand && a > 0) dx = [lerp(dx[0], 0.24, a), lerp(dx[1], -0.40, a), lerp(dx[2], 0.40, a)]; if (u[1] > 0.05) { const l = Math.hypot(u[0], 0.05, u[2]) || 1; u = [u[0] / l, 0.05 / l, u[2] / l]; }                                    // a creased sleeve from just behind the wrist towards the elbow; it leaves the wrist the way the forearm does
     R.texture('gloveS'); const { p: s, d } = bendWrist(R, w, u, [w[0] + dx[0], w[1] + dx[1], w[2] + dx[2]], glove.map(c => c * 0.8)), k = SLEEVE / 2 - 0.022;
     const cr = Array.from(G.alignY(new Float32Array(9), d[0], d[1], d[2])); R.texture('fabric', 1); R.drawBaked(sleeveMesh(R, op.suit), s[0] + d[0] * k, s[1] + d[1] * k, s[2] + d[2] * k, cr, 0.04, 0, 1); R.texture('plain');
   };

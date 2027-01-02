@@ -259,7 +259,7 @@ void main(){
     base *= 1.0 - 0.45 * max(damp * 0.7, wet); n = normalize(mix(n, gn, wet * 0.94)); if (soaked > 0.0) n = normalize(n + runs + vec3(rip.x, 0.0, rip.y) * 0.24); float rough = clamp(0.93 - 0.52 * glossy, 0.24, 0.95), metalK = 0.0, dist = length(uCam - vWorld);
     rough = mix(mix(rough, min(rough, 0.42), damp), 0.10 + min(dist * 0.004, 0.12), wet); rough = mix(rough, min(rough, 0.30), soaked * 0.85); if (flesh > 0.0) rough = flesh; vec3 bleed = vec3(0.0);
 #ifdef SKIN
-    if (isEye) rough = 0.07; else if (isHair) rough = mix(0.62, 0.34, soaked); else if (soaked > 0.01) rough = mix(rough, (part > 0.5 && part < 2.5 ? 0.36 : 0.15) + 0.10 * vnoise3(vRest * 23.0).x, soaked * 0.92);                                          // wet through: skin and leather as smooth as the water on them
+    if (isEye) rough = 0.07; else if (isHair) rough = mix(0.62, 0.34, soaked); else if (soaked > 0.01) rough = mix(rough, (part > 0.5 && part < 2.5 ? 0.52 : 0.15) + 0.10 * vnoise3(vRest * 23.0).x, soaked * 0.92);                                          // wet through: skin and leather as smooth as the water on them
 #endif
 #ifdef GUNFX
     metalK = clamp(metal * 0.62, 0.0, 0.92); if (gunRough > 0.0) rough = gunRough;
