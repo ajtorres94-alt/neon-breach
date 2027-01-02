@@ -1091,7 +1091,8 @@ export class Outbreak {
         }
       }
     }
-    const to = best || { x: x0, z: z0, yaw: yaw0 }, ahead = best ? L.hips : 0; a.laid = { t0: this.now, x0, z0, vx: v.x, vz: v.z, x: to.x, z: to.z, hx: to.x - Math.sin(to.yaw) * ahead, hz: to.z - Math.cos(to.yaw) * ahead, yaw: to.yaw }; a.yaw = to.yaw; v.layYaw = to.yaw; return !!best;
+    let tight = null; if (!best && L.hips) for (let k = 0; k < 16 && !tight; k++) { const yaw = yaw0 + (k & 1 ? 1 : -1) * Math.ceil(k / 2) * Math.PI / 8; if (!hitBox(this.around(x0, z0), x0 - Math.sin(yaw) * L.hips, y + 0.3, z0 - Math.cos(yaw) * L.hips, 0.22, 0.45)) tight = { x: x0, z: z0, yaw }; }      // no room to lie flat: at least in front of him, not inside him
+    const to = best || tight || { x: x0, z: z0, yaw: yaw0 }, ahead = best || tight ? L.hips : 0; a.laid = { t0: this.now, x0, z0, vx: v.x, vz: v.z, x: to.x, z: to.z, hx: to.x - Math.sin(to.yaw) * ahead, hz: to.z - Math.cos(to.yaw) * ahead, yaw: to.yaw }; a.yaw = to.yaw; v.layYaw = to.yaw; return !!best;
   }
   /** Called per tick for whoever is pinning someone (entity or player). */
   pinTick(a, dt, t) {

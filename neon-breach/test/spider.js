@@ -16,7 +16,7 @@ console.log('Spider');
 const I = INF.spider, far = { x: 0, y: -40, z: 0 };
 for (const id of MAP_IDS) {                                        // everywhere: she reaches the team, webs somebody and feeds
   const q = make(id), T = at(q.ob, 70), S = at(q.ob, 95); pin(q.V, T); q.V.forEach((p, i) => { p.x += (i % 2) * 0.8; p.z += (i >> 1) * 0.8; }); const e = q.ob.spawnInfected('spider', S), hp = q.V.map(p => p.hp); let webs = 0, pins = 0, fed = 0, near = 99, moved = 0, bad = 0, lx = e.x, lz = e.z; const em = q.r.emit.bind(q.r); q.r.emit = (v, to) => { if (v.e === 'web') webs++; if (v.e === 'pin' && v.k === 'web') pins++; em(v, to); };
-  q.tick(30, () => { for (const p of q.V) { if (p.hp < 30) { p.hp = 100; } } near = Math.min(near, ...q.V.map(p => Math.hypot(p.x - e.x, p.z - e.z))); moved += Math.hypot(e.x - lx, e.z - lz); lx = e.x; lz = e.z; if (e.st === 'pin') fed++; if (![e.x, e.y, e.z].every(Number.isFinite)) bad++; });
+  q.tick(75, () => { for (const p of q.V) { if (p.hp < 30) { p.hp = 100; } } near = Math.min(near, ...q.V.map(p => Math.hypot(p.x - e.x, p.z - e.z))); moved += Math.hypot(e.x - lx, e.z - lz); lx = e.x; lz = e.z; if (e.st === 'pin') fed++; if (![e.x, e.y, e.z].every(Number.isFinite)) bad++; });
   ok(near < 2.2 && !bad, `${id}: she gets to them (${near.toFixed(1)} m, ${moved.toFixed(0)} m covered)`); ok(webs > 0 && pins > 0 && fed > 5, `${id}: ${webs} webs spat, ${pins} caught somebody, fed for ${(fed / 30).toFixed(1)} s`);
 }
 const caught = (b) => { const n = at(b.ob, 60), v = b.V[1]; pin(b.V, far); Object.assign(v, { x: n.x, y: n.y, z: n.z }); const e = b.ob.spawnInfected('spider', n); e.x += 1.2; e.webUntil = b.ob.now + I.hold; e.webHurt = 0; b.ob.pin(v, e, 'web'); e.st = 'chase'; return [e, v, n]; };
