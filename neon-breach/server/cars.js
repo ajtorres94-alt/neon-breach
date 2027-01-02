@@ -1,21 +1,33 @@
 // Cars a Brute can hit (shared/loose.js says which). One blow sends a car sliding and spinning down the street: whoever it runs into goes down, the horde in its way dies,
 // and it stays where it stops, as solid as before. It never comes to rest where it would shut a street: then it is knocked aside, or to pieces.
-import { CARHIT as C, FLING } from '../shared/outbreak.js';
+import { CARHIT as C, CARALARM, FLING } from '../shared/outbreak.js';
 import { carBoxes } from '../shared/loose.js';
 import { hitBox, floorAt, raycast } from '../shared/physics.js';
 const r2 = (v) => Math.round(v * 100) / 100, G = 20;
 
 export class Cars {
-  constructor(ob) { this.ob = ob; this.list = (ob.base.loose || []).map(c => ({ i: c.i, x: c.x, y: c.y, z: c.z, yaw: 0, alongZ: c.alongZ, boxes: c.boxes, fly: null, moved: false, gone: false, paint: c.deco.paint })); this.cut = new Set(); }
+  constructor(ob) { this.ob = ob; this.list = (ob.base.loose || []).map(c => ({ i: c.i, x: c.x, y: c.y, z: c.z, yaw: 0, alongZ: c.alongZ, boxes: c.boxes, fly: null, moved: false, gone: false, paint: c.deco.paint, armed: !!c.alarm, until: 0 })); this.cut = new Set(); }
   fresh() { const ob = this.ob; ob.cells = new Map(); ob.fieldAt = 0; ob.wayFields = []; ob.walls.cut = this.cut; }
   /** The nearest one this Brute could hit from here; towards (ux, uz) if given. */
   near(p, reach = C.reach, ux = 0, uz = 0) {
     let best = null, bd = reach; for (const c of this.list) { if (c.gone || c.fly || Math.abs(c.y - p.y) > 1.5) continue; const a = c.boxes[0], dx = c.x - p.x, dz = c.z - p.z, l = Math.hypot(dx, dz) || 1, d = Math.hypot(Math.max(a.x0, Math.min(a.x1, p.x)) - p.x, Math.max(a.z0, Math.min(a.z1, p.z)) - p.z); if (d < bd && (!ux && !uz || (dx * ux + dz * uz) / l > 0.35)) { bd = d; best = c; } } return best;
   }
+  /** Something hit this car. If its alarm is still on, everything for streets around hears it, once. */
+  alarm(c, by) {
+    if (!c.armed || c.gone) return false; const ob = this.ob, d = ob.director; c.armed = false; c.until = ob.now + CARALARM.secs; const own = d.panics.find(q => q.way === -1);
+    if (!own || own.until < c.until) d.startPanic(CARALARM.secs, 0.4, Math.max(CARALARM.mob, own ? own.mob || 0 : 0)); for (const e of ob.ents) if (e.k === 'common' && e.st === 'idle' && Math.hypot(e.x - c.x, e.z - c.z) < 45 && by && !by.ent) { e.st = 'chase'; e.tgt = by.id; }
+    ob.room.emit({ e: 'caralarm', c: c.i, by: by && !by.ent ? by.id : 0, x: r2(c.x), y: r2(c.y + 0.9), z: r2(c.z) }); return true;
+  }
+  /** A shot or a blow stopped at o + d * T: was that a car? The AI survivors know better than to count. */
+  struck(o, d, T, by) {
+    if (by && by.bot) return; const x = o[0] + d[0] * T, y = o[1] + d[1] * T, z = o[2] + d[2] * T, e = 0.06; for (const c of this.list) if (c.armed && !c.fly && c.boxes.some(b => x > b.x0 - e && x < b.x1 + e && y > b.y0 - e && y < b.y1 + e && z > b.z0 - e && z < b.z1 + e)) return this.alarm(c, by);
+  }
+  blasted(a, r, by) { for (const c of this.list) if (c.armed && !c.gone && Math.abs(c.y - a.y) < 3 && Math.hypot(c.x - a.x, c.z - a.z) < r + 1.2) this.alarm(c, by); }
+  ringing() { return this.list.filter(c => c.until).map(c => [c.i, !c.gone && c.until > this.ob.now ? 1 : 2]); }
   /** Nothing solid between a car and somebody: worth hitting at them. */
   clear(c, t) { const d = Math.hypot(t.x - c.x, t.z - c.z); if (d < 1 || d > C.sight) return false; return !raycast(this.ob.map.boxes.filter(b => !c.boxes.includes(b)), [c.x, c.y + 0.9, c.z], [(t.x - c.x) / d, 0, (t.z - c.z) / d], Math.max(0.1, d - 1)); }
   hit(c, ux, uz, by) {
-    const ob = this.ob, l = Math.hypot(ux, uz) || 1; this.lift(c); c.moved = true;
+    const ob = this.ob, l = Math.hypot(ux, uz) || 1; this.alarm(c, by); this.lift(c); c.moved = true;
     c.fly = { vx: ux / l * C.speed, vz: uz / l * C.speed, vy: C.lift, spin: (Math.random() < 0.5 ? -1 : 1) * (2.5 + Math.random() * 3), by, hit: new Set(), t0: ob.now, bumps: 0 };
     ob.room.emit({ e: 'carhit', i: by ? by.id : 0, c: c.i, x: r2(c.x), y: r2(c.y + 0.8), z: r2(c.z) }); this.fresh();
   }

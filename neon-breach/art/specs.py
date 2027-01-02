@@ -222,6 +222,7 @@ SPECS = {
                    part=0.036, curl=(0.25, 0.4, 0.35), eyeglow=(1.0, 0.5, 0.35), gore=0.25),
 }
 for s in SPECS.values(): s['morphs'].pop('measure-none', None)
+for _n in ('common_a', 'common_b', 'common_c', 'common_d', 'clown', 'cop', 'coach'): SPECS[_n]['crowd'] = True              # many at once: their clothes keep the coarser set of loops
 
 # ---- the six playable survivors, ordinary people (names match OPERATORS in client/settings.js); hands are left off, the game draws them on the gun
 for _s in SPECS.values(): _s['eyeglow'] = (1.0, 0.66, 0.06)             # every infected has the same dull yellow eyes

@@ -165,7 +165,7 @@ export function foreBottom(gun) {
 
 const m3 = (A, B) => { const o = new Array(9); for (let c = 0; c < 3; c++) for (let r = 0; r < 3; r++) o[c * 3 + r] = A[r] * B[c * 3] + A[3 + r] * B[c * 3 + 1] + A[6 + r] * B[c * 3 + 2]; return o; };
 /** The off hand under a handguard, turned (10 degrees further to the right since the fingertips came out through the top) so that the palm sits low on the near side and the forearm drops away towards the elbow instead of sticking out sideways. */
-const cupTurn = (a, b) => { const c = Math.cos(a), s = Math.sin(a), d = Math.cos(b), e = Math.sin(b); return m3([d, 0, -e, 0, 1, 0, e, 0, d], [c, s, 0, -s, c, 0, 0, 0, 1]); }, CUP = cupTurn(0.545, 0.245), CUP3 = cupTurn(0.1, 0.686);
+const cupTurn = (a, b) => { const c = Math.cos(a), s = Math.sin(a), d = Math.cos(b), e = Math.sin(b); return m3([d, 0, -e, 0, 1, 0, e, 0, d], [c, s, 0, -s, c, 0, 0, 0, 1]); }, CUP = cupTurn(0.36, 0.17), CUP3 = cupTurn(0.1, 0.686);
 /** How far a character's hands turn on a gun to meet the forearms (radians), and where the gun hand is from the shoulder (right, up, back). From a search over every gun, looking up, level and down, standing and crouched; test/wrists.js holds the result. */
 export const HOLD = { turn: 0.14, stock: 0.34, foreV: -0.2, long: [-0.079, -0.13, -0.22], short: [-0.092, -0.05, -0.5], twist: [-0.462, -0.399], isShort: (gun) => gun.grip - gun.fore < 0.1 };
 /** The way the forearm d may run from a hand that points back along a: never more than `max` radians off. */
@@ -202,7 +202,7 @@ export function drawGunHands(R, gun, o) {
     let pose = 'cup', Mo = M, at, mir = false;
     if (gun.grip - gun.fore < 0.1) { pose = 'support'; Mo = Mg; at = P(d2[0], h[0] + d2[1], h[1] + d2[2]); }                                 // pistols: over the first hand's fingers
     else if (gun.foreV) { pose = 'grip'; mir = true; Mo = rotXAfter(M, 0.08 + (o.body ? HOLD.foreV : 0)); at = P(d2[0], gun.foreY + d2[1], gun.fore + d2[2]); }          // vertical foregrip
-    else { Mo = m3(M, o.body ? CUP3 : CUP); at = P(d2[0], (gun.foreY ?? foreBottom(gun) + 0.0315) - (o.body ? 0 : gun.id === 'sniper' ? 0.034 : 0.018) + d2[1], gun.fore + d2[2]); }
+    else { Mo = m3(M, o.body ? CUP3 : CUP); at = P(d2[0], (gun.foreY ?? foreBottom(gun) + 0.0315) - (o.body ? 0 : gun.id === 'sniper' ? 0.022 : 0.008) + d2[1], gun.fore + d2[2]); }
     if (!o.one) drawHandModel(R, pose, mir, skin, glove, Mo, at, lod);                                       // o.one: the other hand is busy with something else
     const flip = (v) => (mir ? [-v[0], v[1], v[2]] : v);
     return { w1: xf(Mg, g, W('grip').wrist), w2: xf(Mo, at, flip(W(pose).wrist)), c1: g, c2: at, a1: xf(Mg, [0, 0, 0], W('grip').arm), a2: xf(Mo, [0, 0, 0], flip(W(pose).arm)) };

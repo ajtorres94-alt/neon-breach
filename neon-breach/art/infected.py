@@ -7,6 +7,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import human
 import gear
 import outfits
+import topo
 from specs import SPECS
 
 OUT = os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', 'client', 'models')
@@ -52,6 +53,7 @@ def mod(o, kind, **kw):
     m = o.modifiers.new(kind, kind)
     for k, v in kw.items(): setattr(m, k, v)
     active(o); bpy.ops.object.modifier_apply(modifier=m.name); return o
+FACES = {}
 def mesh_obj(name, v, faces, W=None, region=0):
     """Mesh from the vertices the faces use; W = (n, 17) bone weights -> vertex groups."""
     idx = np.unique(np.concatenate([np.array(f) for f in faces])); mp = -np.ones(len(v), int); mp[idx] = np.arange(len(idx))
@@ -61,7 +63,9 @@ def mesh_obj(name, v, faces, W=None, region=0):
         for b, n in enumerate(BONES):
             g = o.vertex_groups.new(name=n)
             for k in np.nonzero(W[idx, b] > 0.004)[0]: g.add([int(k)], float(W[idx[k], b]), 'REPLACE')
-    o['region'] = region; return o
+    o['region'] = region; o['n0'] = len(idx); FACES[o.name] = [[int(mp[i]) for i in f] for f in faces]
+    if topo.D and len(v) == len(topo.D[0]): topo.stamp(m, idx)
+    return o
 def co(o): a = np.empty(len(o.data.vertices) * 3, np.float32); o.data.vertices.foreach_get('co', a); return a.reshape(-1, 3).astype(float)
 def nor(o): a = np.empty(len(o.data.vertices) * 3, np.float32); o.data.vertices.foreach_get('normal', a); return a.reshape(-1, 3).astype(float)
 def setco(o, v): o.data.vertices.foreach_set('co', v.astype(np.float32).ravel()); o.data.update()
@@ -151,6 +155,7 @@ def build(name, S):
     if S.get('bulk'): hw = np.clip((v[:, 1] / v[bi, 1].max() - 0.84) / 0.05, 0, 1); v[:, [0, 2]] *= (1 + (np.array([S['bulk']]) - 1) * (1 - 0.75 * hw[:, None]))      # wider below the chin
     if S.get('warp'): v = S['warp'](v, joints(v), joints)
     J = joints(v); v = claw(v, J, S.get('curl', (0.45, 0.65, 0.45))); J = joints(v) | {k: J[k] for k in J if k[0] == 'f' and k[1].isdigit()}
+    topo.shapes(len(v), S['scale']); CAGE = {}; CROWD = bool(S.get('crowd')); CARDS = []
     W = bone_weights(len(v)); arm = W[:, 5:11].sum(1); floor = 0.0
     eye = (J['eyeL'] + J['eyeR']) / 2; mouth = v[np.unique(np.concatenate([np.array(f) for f in G['helper-upper-teeth'] + G['helper-lower-teeth']]))].mean(0); H = J['headTop'][1]
     hs = np.linalg.norm(J['eyeL'] - J['eyeR']) / 0.064
@@ -292,12 +297,21 @@ def build(name, S):
         return b
     G0 = S.get('glow'); hi = []
     for key, o in parts.items():
-        n0 = len(o.data.polygons)
-        if key == 'body': mod(o, 'SUBSURF', levels=3, render_levels=3)
+        n0 = len(o.data.polygons); lim = None
+        if key in ('body', 'shirt', 'pants', 'dress', 'boots', 'eyes'):
+            first = key == 'boots' or (CROWD and key in ('shirt', 'pants', 'dress'))
+            if first: cg = topo.coarse(o, dict(FACES=FACES, co=co, wts=wts, BONES=BONES))
+            else: cg = o.copy(); cg.data = o.data.copy(); bpy.context.collection.objects.link(cg)
+            if key == 'eyes' and not CROWD: mod(cg, 'SUBSURF', levels=1, render_levels=1)
+            nc = len(cg.data.vertices)
+            if (first and key != 'boots') or key == 'body': topo.loops(cg, J, S['scale'], key == 'dress')
+            CAGE[key] = cg
+        if key == 'body': mod(o, 'SUBSURF', levels=3, render_levels=3); lim = co(o)[:nc]
         elif key in ('shirt', 'pants', 'dress'):
-            mod(o, 'SUBSURF', levels=2, render_levels=2); p = co(o)
-            drop(o, cuts(key, o, p)); mod(o, 'SOLIDIFY', thickness=0.004, offset=-1, use_rim_only=True)
+            mod(o, 'SUBSURF', levels=2, render_levels=2); p = co(o); lim = p[:nc]
+            drop(o, cuts(key, o, p)); edge = topo.rim(o); mod(o, 'SOLIDIFY', thickness=0.004, offset=-1, use_rim_only=True)
         elif key in ('eyes', 'mouth'): mod(o, 'SUBSURF', levels=2, render_levels=2)
+        if key in CAGE and lim is None: lim = co(CAGE[key])
         p = co(o); n = nor(o); w = wts(o); N = len(p); disp = np.zeros(N); reg = o['region']; spec = np.zeros(N); emit = np.zeros(N); tint = np.ones(N)
         dirt = sst(0.45, 0.75, fbm(p, 7, 4, 60)) * 0.5 + 0.5 * (1 - sst(0.05, 0.5, p[:, 1])) * sst(0.3, 0.6, fbm(p, 14, 3, 61))
         for c, r in lumps:
@@ -397,13 +411,18 @@ def build(name, S):
             k = np.zeros(N)
             for q, r in lumps: k = np.maximum(k, 1 - sst(0.55, 1.0, np.linalg.norm(p - q, axis=1) / r))
             c = lerp(c, np.array(S['lump_col']) * (0.65 + 0.6 * fbm(p, 50, 3, 141))[:, None], 0.92 * k); tint *= 1 - k; spec += 0.45 * k; emit += S.get('lump_glow', 0) * k * sst(0.5, 0.8, fbm(p, 30, 2, 142))
+        if key == 'hair': c = c * .62                                                                           # under the cards: what is seen between the strands
+        if key in CAGE: topo.settle(CAGE[key], lim, p, p + n * disp[:, None], edge if key in ('shirt', 'pants', 'dress') else [], (lambda q, key=key, o=o: cuts(key, o, q)) if key in ('shirt', 'pants', 'dress') else None)
         setco(o, p + n * disp[:, None]); attr(o, 'col', c); attr(o, 'msk', np.stack([tint, spec, emit], 1)); hi.append(o)
 
     # ---------------------------------------------------------------- low-poly: decimate each part to its own budget, unwrap, pack
     poly = S.get('poly', 1.5); B = {'body': 3600, 'shirt': 1500, 'pants': 1300, 'dress': 900, 'boots': 420, 'eyes': 96, 'mouth': 200, 'hair': 1100 if S.get('hair') == 'long' else 620} | S.get('budget', {}); B = {k: int(n * (1 if k in ('eyes', 'mouth') else poly)) for k, n in B.items()}; lows = []
-    for key, o in parts.items():
-        l = o.copy(); l.data = o.data.copy(); bpy.context.collection.objects.link(l); l.name = 'low_' + key
-        if key == 'body':                                                                          # keep the density where people look: face and hands
+    for ki, (key, o) in enumerate(parts.items()):
+        o['key'] = ki
+        if key in CAGE: l = CAGE[key]; l.name = 'low_' + key
+        else: l = o.copy(); l.data = o.data.copy(); bpy.context.collection.objects.link(l); l.name = 'low_' + key
+        if key in CAGE: pass
+        elif key == 'body':                                                                          # keep the density where people look: face and hands
             w = wts(l); g = l.vertex_groups.new(name='dens'); keep = 1 - 0.8 * np.clip(w[:, 4] + 0.6 * (w[:, 7] + w[:, 10]), 0, 1)
             for i in range(len(keep)): g.add([i], float(keep[i]), 'REPLACE')
             tris = sum(len(p.vertices) - 2 for p in l.data.polygons); mod(l, 'DECIMATE', ratio=min(1, B[key] / tris), vertex_group='dens', vertex_group_factor=1.0); l.vertex_groups.remove(l.vertex_groups['dens']); n = len(l.data.polygons); (mod(l, 'DECIMATE', ratio=B[key] / n) if n > B[key] * 1.15 else None)
@@ -417,7 +436,17 @@ def build(name, S):
         k = math.sqrt(a3 / max(a2, 1e-9)); scale = np.full(len(uv), k)
         if key == 'body': hw = wts(l)[:, 4]; hl = np.array([x.vertex_index for x in l.data.loops]); isl = hw[ti].mean(1) > 0.5; scale[lt[isl].ravel()] *= 1.0
         uv *= (scale * {'body': 1.0, 'eyes': 2.2, 'mouth': 1.3, 'hair': 0.95, 'boots': 0.7, 'pants': 0.8, 'shirt': 0.95, 'dress': 0.8}.get(key, 0.8))[:, None]; l.data.uv_layers[0].data.foreach_set('uv', uv.ravel())
-        a = l.data.attributes.new('region', 'INT', 'POINT'); a.data.foreach_set('value', np.full(len(l.data.vertices), o['region'], np.int32)); lows.append(l)
+        a = l.data.attributes.new('region', 'INT', 'POINT'); a.data.foreach_set('value', np.full(len(l.data.vertices), 5 if key == 'eyes' else o['region'], np.int32))
+        a = l.data.attributes.new('part', 'INT', 'POINT'); a.data.foreach_set('value', np.full(len(l.data.vertices), ki, np.int32))
+        fl = np.zeros((len(P), 3)); lw = wts(l)                                                               # how loosely it hangs: from the hips (x), from the head (y)
+        if key == 'dress': fl[:, 0] = sst(J['pelvis'][1] + .02, J['pelvis'][1] - .55 * S['scale'], P[:, 1])
+        if key == 'shirt': fl[:, 0] = .22 * (1 - sst(hem, hem + .14, P[:, 1])) * (lw[:, 5:11].sum(1) < .2)
+        if key == 'hair' and S['hair'] == 'long': fl[:, 1] = .55 * (1 - sst(P[:, 1].min(), eye[1] + .02 * hs, P[:, 1]))
+        if key == 'beard': fl[:, 1] = .35 * sst(mouth[1] - .03 * hs, mouth[1] - .13 * hs, P[:, 1])
+        topo.put(l.data, 'loose', fl); lows.append(l)
+        if key in ('hair', 'beard'):
+            kd = 'beard' if key == 'beard' else S['hair']; n_ = {'short': 620, 'long': 380, 'beard': 300}[kd]; bl = (S.get('kit') or {}).get('beard', {}).get('len', .02)
+            CARDS += topo.cards(kd, P, ti, lw, J, eye, hs, int(n_ * (.42 if CROWD else 1)), S.get('seed', 1), *{'short': (.036, .012 if not CROWD else .017), 'long': (.150, .019 if not CROWD else .027), 'beard': (.012 + bl * .9, .011)}[kd])
     active(lows[0], *lows); bpy.ops.object.join(); low = bpy.context.view_layer.objects.active
     # islands on the face get extra texels, then everything is packed together
     import bmesh
@@ -439,43 +468,76 @@ def build(name, S):
             for q in isl:
                 for lp in q.loops: lp[uvl].uv *= k
     bmesh.update_edit_mesh(low.data); bpy.ops.uv.pack_islands(margin=0.003, rotate=True); bpy.ops.object.mode_set(mode='OBJECT')
+    pairs = []
+    lowp = []
+    for h in hi:
+        k = h['key']
+        if list(parts)[k] not in CAGE and list(parts)[k] not in ('hair', 'beard'): continue                # small hard things: the whole figure's bake is good enough
+        q = low.copy(); q.data = low.data.copy(); bpy.context.collection.objects.link(q); part = np.empty(len(q.data.vertices), np.int32); q.data.attributes['part'].data.foreach_get('value', part); drop(q, part != k); d = h.copy(); d.data = h.data.copy(); bpy.context.collection.objects.link(d); lowp.append((q, d))
     active(hi[0], *hi); bpy.ops.object.join(); high = bpy.context.view_layer.objects.active
     print(f'{name}: high {len(high.data.polygons)} faces, low {len(low.data.polygons)} tris, sculpt {time.time() - t0:.0f}s', flush=True)
 
     # ---------------------------------------------------------------- bake
     m = bpy.data.materials.new('hi'); m.use_nodes = True; nt = m.node_tree; nt.nodes.clear(); at = nt.nodes.new('ShaderNodeAttribute'); em = nt.nodes.new('ShaderNodeEmission'); ou = nt.nodes.new('ShaderNodeOutputMaterial')
     nt.links.new(at.outputs['Color'], em.inputs['Color']); nt.links.new(em.outputs[0], ou.inputs['Surface']); high.data.materials.clear(); high.data.materials.append(m)
+    for _, d in lowp: d.data.materials.clear(); d.data.materials.append(m); d.hide_render = True
     ml = bpy.data.materials.new('lo'); ml.use_nodes = True; im = ml.node_tree.nodes.new('ShaderNodeTexImage'); ml.node_tree.nodes.active = im; low.data.materials.clear(); low.data.materials.append(ml)
+    for q, _ in lowp: q.data.materials.clear(); q.data.materials.append(ml); q.hide_render = True
     for p in (*high.data.polygons,): p.material_index = 0
     sc = bpy.context.scene; bk = sc.render.bake; bk.use_selected_to_active = True; bk.cage_extrusion = 0.012; bk.max_ray_distance = 0.03; bk.margin = 6; bk.normal_space = 'OBJECT'; bk.normal_r, bk.normal_g, bk.normal_b = 'POS_X', 'POS_Y', 'POS_Z'
     sc.world.light_settings.distance = 0.22
-    def bake(kind, layer=None, samples=1):
+    hits = {}                                                                                  # where each part's own sculpt was met: found with the normals, which are never black
+    def bake(kind, layer=None, samples=1, own=True):
         i = bpy.data.images.new('b', SIZE, SIZE, float_buffer=True, is_data=True); im.image = i
         if layer: at.attribute_name = layer
         sc.cycles.samples = samples; active(low, high); bpy.context.view_layer.objects.active = low; bpy.ops.object.bake(type=kind)
-        a = np.empty(SIZE * SIZE * 4, np.float32); i.pixels.foreach_get(a); bpy.data.images.remove(i); return a.reshape(SIZE, SIZE, 4)[::-1, :, :3]
-    col, msk, nrm, ao = bake('EMIT', 'col', 4), bake('EMIT', 'msk', 4), bake('NORMAL', None, 4), bake('AO', None, 24)
-    ao = ao[..., :1]; col = col * (0.32 + 0.68 * ao)
+        a = np.empty(SIZE * SIZE * 4, np.float32); i.pixels.foreach_get(a); a = a.reshape(SIZE, SIZE, 4)
+        if own:
+            high.hide_render = low.hide_render = True
+            if kind == 'AO':
+                for _, d in lowp: d.hide_render = False                                                       # everything shades everything, but each part is measured on its own surface
+            for z, (q, d) in enumerate(lowp):
+                q.hide_render = d.hide_render = False; active(q, d); bpy.context.view_layer.objects.active = q; bpy.ops.object.bake(type=kind); b = np.empty(SIZE * SIZE * 4, np.float32); i.pixels.foreach_get(b); b = b.reshape(SIZE, SIZE, 4); hits.setdefault(z, b[..., :3].sum(2) > .05); k = hits[z]; a[k] = b[k]; q.hide_render = True; d.hide_render = kind != 'AO'
+            for _, d in lowp: d.hide_render = True
+            high.hide_render = low.hide_render = False
+        bpy.data.images.remove(i); return a[::-1, :, :3]
+    nrm, col, msk, ao = bake('NORMAL', None, 4), bake('EMIT', 'col', 4), bake('EMIT', 'msk', 4), bake('AO', None, 24)
+    ao = ao[..., :1]; col = col * (0.90 + 0.10 * ao); msk = np.concatenate([msk, np.clip(ao, .06, 1)], 2)                       # no shadows in the colour: they go in the mask's fourth channel, and only dim the light that comes from everywhere
     from PIL import Image
     os.makedirs(OUT, exist_ok=True); files = {}
-    for ext, a, q in (('c', col, 82), ('n', nrm, 80), ('m', msk, 74)):
-        im8 = Image.fromarray((np.clip(a, 0, 1) * 255 + 0.5).astype(np.uint8)); im8 = im8 if ext != 'm' else im8.resize((SIZE // 2, SIZE // 2), Image.LANCZOS); im8.save(f'{OUT}/{name}.{ext}.webp', quality=q, method=6)
+    for ext, a, q in (('c', col, 88 if clean else 82), ('n', nrm, 88 if clean else 80), ('m', msk, 74)):
+        im8 = Image.fromarray((np.clip(a, 0, 1) * 255 + 0.5).astype(np.uint8)); im8 = im8 if ext != 'm' else im8.resize((SIZE // 2, SIZE // 2), Image.LANCZOS); im8.save(f'{OUT}/{name}.{ext}.webp', quality=q, method=6, **({'alpha_quality': 80, 'exact': True} if ext == 'm' else {}))
 
     # ---------------------------------------------------------------- export (near + far mesh sharing one texture set)
     lods = [low]
-    for ratio in (0.34, 0.11): far = low.copy(); far.data = low.data.copy(); bpy.context.collection.objects.link(far); mod(far, 'DECIMATE', ratio=ratio); mod(far, 'TRIANGULATE'); lods.append(far)
-    lo, hiB = None, None; meta = {'lods': []}; blob = b''; P0 = co(low); lo = P0.min(0) - 1e-4; ext = (P0.max(0) + 1e-4 - lo).max()
+    for q, d in lowp: bpy.data.objects.remove(q); bpy.data.objects.remove(d)
+    full = len(low.data.polygons); src = co(low); reg0 = np.empty(len(src), np.int32); low.data.attributes['region'].data.foreach_get('value', reg0); ok = reg0 != 5; SK = topo.tree(src[ok]); SD = [topo.vec(low.data, f'd{k}')[ok] for k in range(4)]; SL = topo.vec(low.data, 'loose')[ok]; near = CROWD and .62 or .34
+    for ratio in (min(near, 7000 / full), min(.16, 2300 / full)): far = low.copy(); far.data = low.data.copy(); bpy.context.collection.objects.link(far); mod(far, 'DECIMATE', ratio=ratio); mod(far, 'TRIANGULATE'); lods.append(far)
+    lo, hiB = None, None; meta = {'lods': []}; blob = b''; P0 = co(low); lo = P0.min(0) - 1e-4; CP = topo.card_rows(CARDS, 3, 1.9)[0] if CARDS else P0; CQ = topo.card_rows(CARDS)[0] if CARDS else P0; lo = np.minimum(lo, np.minimum(CP.min(0), CQ.min(0)) - 1e-4); ext = (np.maximum(P0.max(0), np.maximum(CP.max(0), CQ.max(0))) + 1e-4 - lo).max()
     for o in lods:
         me = o.data; P = co(o); w = wts(o); reg = np.empty(len(P), np.int32); me.attributes['region'].data.foreach_get('value', reg)
         vi = np.array([l.vertex_index for l in me.loops]); uv = np.empty(len(vi) * 2, np.float32); me.uv_layers[0].data.foreach_get('uv', uv); uv = uv.reshape(-1, 2); uv[:, 1] = 1 - uv[:, 1]
         qp = np.clip(np.round((P - lo) / ext * 65535), 0, 65535).astype(np.uint16); qu = np.clip(np.round(uv * 65535), 0, 65535).astype(np.uint16)
         top = np.argsort(-w, 1)[:, :4]; tw = np.take_along_axis(w, top, 1); tw /= np.maximum(tw.sum(1, keepdims=True), 1e-6); qw = np.floor(tw * 255 + 0.5).astype(int); qw[:, 0] += 255 - qw.sum(1)
         rec = np.zeros(len(vi), dtype=[('p', '<u2', 3), ('r', '<u2'), ('uv', '<u2', 2), ('j', 'u1', 4), ('w', 'u1', 4)]); rec['p'] = qp[vi]; rec['r'] = reg[vi]; rec['uv'] = qu; rec['j'] = top[vi]; rec['w'] = np.clip(qw, 0, 255)[vi]
-        uniq, inv = np.unique(rec, return_inverse=True); loops = np.array([p.loop_indices[:] for p in me.polygons]); idx = inv.ravel()[loops].astype(np.uint16); assert len(uniq) < 65535
+        # the second set of bytes: four face shapes, and how thin (w of the first), how loose from the head (second) and from the hips (third) each vertex is
+        ni = np.array([SK.find(q)[1] for q in P]); ex = np.zeros((len(P), 16)); ey = reg != 5
+        for k, (_, rg, _) in enumerate(topo.SHAPES): ex[:, k * 4:k * 4 + 3] = SD[k][ni] / (rg * S['scale']) * ey[:, None]
+        ex[:, 3] = topo.thin(P, w, J, eye, hs) * (reg == 0); ex[:, 7] = SL[ni, 1]; ex[:, 11] = SL[ni, 0]; ex = np.round(np.clip(ex, -1, 1) * 127).astype(np.int8)
+        rec2 = np.zeros(len(vi), dtype=rec.dtype.descr + [('x', 'i1', 16)]); [rec2.__setitem__(k, rec[k]) for k in rec.dtype.names]; rec2['x'] = ex[vi]; rec = rec2
+        uniq, inv = np.unique(rec, return_inverse=True); loops = np.array([p.loop_indices[:] for p in me.polygons]); idx = inv.ravel()[loops].astype(np.uint32);
+        if CARDS and o is not lods[2]:
+            cp, cu, cw, cf, ct = topo.card_rows(CARDS, *((1, 1.0) if o is low else (3, 1.9))); rc = np.zeros(len(cp), dtype=rec.dtype); tp = np.argsort(-cw, 1)[:, :4]; t4 = np.take_along_axis(cw, tp, 1); t4 /= t4.sum(1, keepdims=True); q4 = np.floor(t4 * 255 + .5).astype(int); q4[:, 0] += 255 - q4.sum(1)
+            rc['p'] = np.clip(np.round((cp - lo) / ext * 65535), 0, 65535); rc['r'] = 6; rc['uv'] = np.round(cu * 65535); rc['j'] = tp; rc['w'] = np.clip(q4, 0, 255); ci = np.array([SK.find(q)[1] for q in cp]); xx = np.zeros((len(cp), 16)); beard = cp[:, 1] < mouth[1] + .03 * hs
+            for k in (0, 1, 2): xx[:, k * 4:k * 4 + 3] = SD[k][ci] / (topo.SHAPES[k][1] * S['scale'])
+            xx[:, 7] = np.clip(SL[ci, 1] + cf * (.5 if S.get('hair') == 'long' else .14), 0, 1); rc['x'] = np.round(np.clip(xx, -1, 1) * 127); idx = np.concatenate([idx, (ct + len(uniq)).astype(np.uint32)]); uniq = np.concatenate([uniq, rc])
+        assert len(uniq) < 65535, len(uniq); idx = idx.astype(np.uint16)
         ib = idx.tobytes(); ib += b'\0' * (-len(ib) % 4); meta['lods'].append({'v': len(blob), 'nv': len(uniq), 'i': len(blob) + len(uniq) * rec.dtype.itemsize, 'ni': int(idx.size)}); blob += uniq.tobytes() + ib
     open(f'{OUT}/{name}.bin', 'wb').write(blob)
-    meta |= {'min': [round(float(x), 5) for x in lo], 'ext': round(float(ext), 5), 'j': {k: [round(float(x), 4) for x in J[k]] for k in ('pelvis', 'spine', 'chest', 'neck', 'head', 'headTop', 'uaL', 'laL', 'haL', 'uaR', 'laR', 'haR', 'thL', 'caL', 'ftL', 'thR', 'caR', 'ftR', 'toeL', 'toeR')}}
+    meta |= {'min': [round(float(x), 5) for x in lo], 'ext': round(float(ext), 5), 'j': {k: [round(float(x), 4) for x in J[k]] for k in ('pelvis', 'spine', 'chest', 'neck', 'head', 'headTop', 'uaL', 'laL', 'haL', 'uaR', 'laR', 'haR', 'thL', 'caL', 'ftL', 'thR', 'caR', 'ftR', 'toeL', 'toeR', 'eyeL', 'eyeR')}, 'f': round(float(S['scale']), 4), 'hs': round(float(hs), 4), 'hair': [round(float(x) * 1.25, 4) for x in S['haircol']] if clean else [.8, .8, .8], 'iris': [round(float(x), 4) for x in S['iris']] if clean else None, 'stride': 36}
+    import fcntl; lk = open(f'{TMP}/models.lock', 'w'); fcntl.flock(lk, fcntl.LOCK_EX)
     fn = f'{OUT}/models.json'; allm = json.load(open(fn)) if os.path.exists(fn) else {}; allm[name] = meta; json.dump(dict(sorted(allm.items())), open(fn, 'w'), separators=(',', ':'))
+    lk.close()
     if os.environ.get('ART_BLEND'): bpy.ops.wm.save_as_mainfile(filepath=f'{TMP}/{name}.blend')
     preview(name, low, col, nrm); print(f'{name}: done {time.time() - t0:.0f}s  tris ' + '/'.join(str(l['ni'] // 3) for l in meta['lods']) + '  ' + ' '.join(f'{e} {os.path.getsize(f"{OUT}/{name}.{e}") // 1024}K' for e in ('bin', 'c.webp', 'n.webp', 'm.webp')), flush=True)
 

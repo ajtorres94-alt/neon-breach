@@ -409,6 +409,7 @@ export class Outbreak {
       if (this.now > (v.clangAt || 0)) { v.clangAt = this.now + 0.09; this.room.emit({ e: 'block', i: v.id, x: at(sh.t)[0], y: at(sh.t)[1], z: at(sh.t)[2] }); } return;
     }
     const u = this.use.hit(o, d, past); if (u) { ends.push(at(u.t)); this.use.damage(u.p, w.dmg * k, p); return; }                 // an oil drum or a fire extinguisher
+    if (past < w.range) this.cars.struck(o, d, past, p);
     ends.push(at(past));
   }
   hitDims(p) { if (p.team === 1 && p.cls && INF[p.cls]) { const I = INF[p.cls].hit || INF[p.cls], z = this.tn(family(p.cls) + 'Size'); return [(I.r + 0.08) * z, (p.cls === 'brute' ? INF.brute.low : I.h) * z]; } return null; }
@@ -1161,7 +1162,7 @@ export class Outbreak {
       if (v.ent) { if (W.stun && !heavy) { v.st = 'stun'; v.stunUntil = t + SURV.shoveStun * W.stun * (k === 'common' ? 1 : 0.7); } if (!heavy) { v.vx = dx / d * W.knock; v.vz = dz / d * W.knock; } this.strike(v, [dx, 0, dz], heavy ? 1 : W.knock * 0.9, [v.x, v.y + (INF[k] || INF.common).h * (W.head ? 0.85 : 0.65), v.z]); this.damageEnt(v, dmg, p, W.id, !!W.head && k === 'common'); }
       else { if (W.stun && !heavy) { v.stunUntil = t + W.stun; this.room.send(v, { t: 'kb', vx: r2(dx / d * W.knock), vy: 2, vz: r2(dz / d * W.knock) }); } this.damagePlayer(v, dmg, p, W.id, false); }
     }
-    let wall = 0; if (!at.length) { const d = dirFromAngles(p.yaw, p.pitch || 0), h = raycast(this.map.boxes, [p.x, eye, p.z], d, W.reach - 0.2); if (h) { wall = 1; at.push([r2(p.x + d[0] * h.t), r2(eye + d[1] * h.t), r2(p.z + d[2] * h.t), 0]); } }
+    let wall = 0; if (!at.length) { const d = dirFromAngles(p.yaw, p.pitch || 0), h = raycast(this.map.boxes, [p.x, eye, p.z], d, W.reach - 0.2); if (h) { wall = 1; this.cars.struck([p.x, eye, p.z], d, h.t, p); at.push([r2(p.x + d[0] * h.t), r2(eye + d[1] * h.t), r2(p.z + d[2] * h.t), 0]); } }
     this.room.emit({ e: 'smack', id: p.id, w: W.id, p: at, wall }); this.noise(p, W.noise);
   }
 
@@ -1587,7 +1588,7 @@ export class Outbreak {
     this.room.emit({ e: 'boom', x: r2(a.x), y: r2(a.y + 0.3), z: r2(a.z), r: radius });
     for (const e of [...this.ents]) { const d = Math.hypot(e.x - a.x, e.z - a.z); if (d < radius && Math.abs(e.y - a.y) < radius) { const k = 1 - d / radius * 0.6; this.strike(e, [e.x - a.x, 0, e.z - a.z], 8 * k, null, 4.5 * k); this.damageEnt(e, dmg * k, owner, 'boom'); } }
     for (const p of this.infectedPlayers()) if (p.alive && !p.ghost && Math.hypot(p.x - a.x, p.z - a.z) < radius && Math.abs(p.y - a.y) < radius) this.damagePlayer(p, dmg * 0.6, owner, 'boom');
-    this.use.caught(a, radius, ownerId);
+    this.use.caught(a, radius, ownerId); this.cars.blasted(a, radius, owner);
   }
 
   // ---------------------------------------------------------------- the police helicopter
@@ -1733,8 +1734,8 @@ export class Outbreak {
     if (full) s.z = packEnts(this.ents.filter(e => e.delay <= t));
     s.oj = this.projs.map(q => [q.id, q.kind, r2(q.x), r2(q.y), r2(q.z)]);
     s.ar = this.areas.map(a => [a.id, a.kind === 'lure' ? (a.boom ? 'pipe' : 'bile') : a.kind, r2(a.x), r2(a.y), r2(a.z), a.r, Math.max(0, Math.round((a.until - t) * 10) / 10)]);
-    const d = this.director, cr = this.cars.state();
-    s.ob = { ...(cr.length ? { cr } : {}),
+    const d = this.director, cr = this.cars.state(), ca = this.cars.ringing();
+    s.ob = { ...(cr.length ? { cr } : {}), ...(ca.length ? { ca } : {}),
       dyn: [...this.closed].join(','), px: this.use.ext.filter(p => p.used).map(p => p.id).join(','), lk: [...this.doors.values()].filter(d => d.locked).map(d => d.id).join(','), cu: this.closeUp ? 1 : 0, ph: d.phase, st: d.started ? 1 : 0, al: this.alarms.map(a => [a.opened ? 2 : a.started ? 1 : 0, a.started && !a.opened ? (a.openAt === Infinity ? -1 : Math.ceil(a.openAt - t)) : 0, a.on.join(''), a.siren ? 1 : 0]), fw: this.finN,
       fn: this.fin ? (this.fin.rescue ? 3 : this.fin.started ? 1 : 0) : -1, fs: d.finale ? d.finale.stage : -1, fl: Math.max(0, Math.ceil((this.fin && this.fin.leaveAt ? this.fin.leaveAt : 0) - t)),
       pr: this.teamFlow ? Math.min(100, Math.round(this.teamFlow.max / (this.base.routeLen || 1) * 100)) : 0, half: this.half, vs: this.room.vsScore || [0, 0], sq: this.room.vsSurvSquad || 0,

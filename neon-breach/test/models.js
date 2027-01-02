@@ -16,9 +16,10 @@ for (const [name, k] of Object.entries(KIND)) {
   const b = fs.readFileSync(new URL(name + '.bin', dir)); bytes += b.length;
   for (const e of ['c', 'n', 'm']) { const f = fs.readFileSync(new URL(`${name}.${e}.webp`, dir)); bytes += f.length; if (f.toString('latin1', 8, 12) !== 'WEBP') no(`${name}.${e} is not webp`); }
   if (m.lods[0].ni / 3 < floorOf(name)) no(`${name}: only ${m.lods[0].ni / 3 | 0} triangles`); if (m.lods.length !== 3) no(name + ': needs 3 levels of detail');
+  if (m.stride !== 36 || !m.j.eyeL || !m.hs || !m.hair) no(name + ': built by an old art/infected.py');
   m.lods.forEach((l, q) => {
     if (l.i + l.ni * 2 > b.length) return no(`${name} lod ${q}: file too short`);
-    for (let i = 0; i < l.nv; i++) { const o = l.v + i * 20; if (b.readUInt16LE(o + 6) > 4) no(`${name}: bad region`); let w = 0; for (let j = 0; j < 4; j++) { if (b[o + 12 + j] > 16) no(`${name}: bad bone`); w += b[o + 16 + j]; } if (w !== 255) no(`${name} lod ${q} vertex ${i}: weights add up to ${w}`); }
+    for (let i = 0; i < l.nv; i++) { const o = l.v + i * 36; if (b.readUInt16LE(o + 6) > 6) no(`${name}: bad region`); let w = 0; for (let j = 0; j < 4; j++) { if (b[o + 12 + j] > 16) no(`${name}: bad bone`); w += b[o + 16 + j]; } if (w !== 255) no(`${name} lod ${q} vertex ${i}: weights add up to ${w}`); }
     for (let i = 0; i < l.ni; i++) if (b.readUInt16LE(l.i + i * 2) >= l.nv) no(`${name}: index out of range`);
   });
   const J = m.j, N = ['pelvis', 'spine', 'chest', 'neck', 'head', 'uaL', 'laL', 'haL', 'uaR', 'laR', 'haR', 'thL', 'caL', 'ftL', 'thR', 'caR', 'ftR'], at = (B, i, v) => [0, 1, 2].map(r => B[i * 12 + r * 4] * v[0] + B[i * 12 + r * 4 + 1] * v[1] + B[i * 12 + r * 4 + 2] * v[2] + B[i * 12 + r * 4 + 3]), D = (a, b) => Math.hypot(a[0] - b[0], a[1] - b[1], a[2] - b[2]);

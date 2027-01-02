@@ -123,8 +123,13 @@ uniform sampler2D uDyn; uniform mat4 uDynVP; uniform float uDynOn;
 uniform sampler2D uFsh; uniform vec4 uFshP; uniform vec3 uFshL;   // the shadows one fire throws: where from + how far; which light it is, and how its flicker shifts them
 float unpackD(vec4 c){ return dot(c, vec4(1.0, 1.0/255.0, 1.0/65025.0, 1.0/16581375.0)); }
 /** Four square views round the fire (x-, x+ over z-, z+), side by side in one picture. */
+#ifdef SKIN
+#define OWN 0.12
+#else
+#define OWN 0.05
+#endif
 float fireSh(vec3 w, vec3 n){ vec3 d = w + n * 0.07 - uFshP.xyz; float x = step(abs(d.z), abs(d.x)), m = mix(abs(d.z), abs(d.x), x); vec2 p = vec2(mix(d.x, d.z, x), d.y) / max(m, 0.01) + uFshL.yz; if (m < 0.35 || abs(p.y) > 0.99 || m > uFshP.w * 0.98) return 1.0;
-  vec2 c = vec2(1.0 - x, step(0.0, mix(d.z, d.x, x))); const float N0 = 0.3; float f = uFshP.w, g = m - 0.05 - 0.012 * m, z = ((f + N0) / (f - N0) - 2.0 * f * N0 / ((f - N0) * g)) * 0.5 + 0.5, s = 0.0, k = 0.0022 + 0.0007 * m;
+  vec2 c = vec2(1.0 - x, step(0.0, mix(d.z, d.x, x))); const float N0 = 0.3; float f = uFshP.w, g = m - OWN - 0.012 * m, z = ((f + N0) / (f - N0) - 2.0 * f * N0 / ((f - N0) * g)) * 0.5 + 0.5, s = 0.0, k = 0.0022 + 0.0007 * m;
   for (int i = -1; i <= 1; i++) for (int j = -1; j <= 1; j++) s += z > unpackD(texture2D(uFsh, (clamp(p * 0.5 + 0.5 + vec2(float(i), float(j)) * k, 0.003, 0.997) + c) * 0.5)) ? 0.0 : 1.0; return s / 9.0; }
 float shadowAt(float ndl){
   vec3 p = vLP.xyz / vLP.w * 0.5 + 0.5;
@@ -140,6 +145,9 @@ float shadowAt(float ndl){
 }
 // shadows of everything that moves (redrawn every frame around the camera): 1 = open, 0 = covered
 float dynAt(vec3 w, vec3 n){
+#ifdef SKIN
+  w += n * 0.04 - normalize(vec3(uDynVP[0].z, uDynVP[1].z, uDynVP[2].z)) * 0.20;                       // a body does not draw the steps of its own shadow on itself
+#endif
   vec4 q = uDynVP * vec4(w + n * 0.035, 1.0); vec3 p = q.xyz * 0.5 + 0.5; vec2 e = min(p.xy, 1.0 - p.xy); if (min(e.x, e.y) <= 0.002 || p.z > 1.0) return 1.0;
   float s = 0.0; for (int i = -1; i <= 1; i++) for (int j = -1; j <= 1; j++) s += p.z - 0.0016 > unpackD(texture2D(uDyn, p.xy + vec2(float(i), float(j)) * 0.0011)) ? 0.0 : 1.0;
   return mix(1.0, s / 9.0, smoothstep(0.0, 0.08, min(e.x, e.y)));
@@ -189,7 +197,11 @@ void main(){
       float flatK = smoothstep(0.75, 0.95, gn.y), sideK = 1.0 - smoothstep(0.3, 0.7, abs(gn.y)), por = uWet > 0.0 ? 1.0 : 0.0; base *= 1.0 - soaked * mix(0.10, 0.20, por);
       if (flatK > 0.0 && por > 0.5) { float q = vnoise3(vWorld * 0.31).x * 0.58 + vnoise3(vec3(vWorld.x * 0.95, 7.0, vWorld.z * 0.95)).x * 0.30 + vnoise3(vWorld * 2.3).x * 0.12 + (0.36 - dot(texture2D(uTex, vUV).rgb, vec3(0.333))) * 0.28; wet = max(wet, smoothstep(0.455, 0.52, q) * flatK * soaked); damp = max(damp, soaked * flatK * 0.9);
         float dr = length(uCam - vWorld); if (wet > 0.05 && dr < 16.0) rip = (ring(vWorld.xz * 3.4, 0.0, uTime2) + ring(vWorld.xz * 2.5 + 3.7, 5.0, uTime2) + ring(vWorld.xz * 5.1 + 1.3, 9.0, uTime2) * 0.7) * smoothstep(16.0, 7.0, dr) * wet; }
+#ifdef SKIN
+      if (sideK > 0.0 && length(uCam - vWorld) < 14.0) { float yy = vRest.y, c1 = vnoise3(vec3(vRest.x * 46.0, yy * 2.2, vRest.z * 46.0)).x, h1 = vnoise3(vec3(vRest.x * 30.0, yy * 4.5 + uTime2 * 1.1, vRest.z * 30.0)).x; vec4 a = vnoise3(vec3(vRest.x * 95.0 + h1 * 1.5, yy * 7.0 + uTime2 * 1.6, vRest.z * 95.0)); runs = (a.yzw - gn * dot(gn, a.yzw)) * vec3(1.0, 0.3, 1.0) * 0.15 * smoothstep(0.46, 0.66, c1) * smoothstep(0.34, 0.62, h1) * sideK * soaked; }      // threads of water running down cheeks and coats, fixed to the body
+#else
       if (sideK > 0.0 && length(uCam - vWorld) < 18.0) { vec4 a = vnoise3(vec3(vWorld.x * 21.0, vWorld.y * 1.3 + uTime2 * 1.9, vWorld.z * 21.0)), b = vnoise3(vec3(vWorld.x * 4.0, vWorld.y * 0.35 + uTime2 * 0.12, vWorld.z * 4.0)); runs = (a.yzw - gn * dot(gn, a.yzw)) * vec3(1.0, 0.25, 1.0) * 0.09 * smoothstep(0.48, 0.70, b.x) * smoothstep(0.35, 0.75, a.x) * sideK * soaked; }
+#endif
     }
   }
 #endif
@@ -221,18 +233,19 @@ void main(){
       float line = smoothstep(0.84, 0.90, hair) * smoothstep(0.52, 0.72, a1.x) + smoothstep(0.87, 0.92, hair2) * smoothstep(0.60, 0.75, a5.x) * 0.7;                                  // scratches: along the barrel, and a few across
       float wear = clamp(edge * smoothstep(0.30, 0.52, patchy + (a3.x - 0.5) * 0.24), 0.0, 1.0) * mix(1.0, 0.25, white), halo = smoothstep(0.6, 2.4, bend) * 0.30 + wear;
       float grime = smoothstep(0.54, 0.74, a5.x * 0.6 + a1.x * 0.4) * dark;
-      vec3 blued = vec3(lumC) * mix(vec3(1.0, 1.0, 1.0), vec3(1.10, 1.0, 0.88), a5.x) * 0.19, nickel = base * vec3(0.66, 0.655, 0.64);
-      base = mix(blued, nickel, white) * (0.80 + 0.36 * a1.x) * (0.90 + 0.20 * mix(a3.x, a2.x, white)); base *= 1.0 - 0.38 * grime;
-      base = mix(base, vec3(0.50, 0.485, 0.46), clamp(wear * 0.86 + line * 0.30 * dark, 0.0, 1.0)); base = mix(base, vec3(0.13, 0.060, 0.026), smoothstep(0.66, 0.78, a1.x) * edge * dark * 0.45);      // bright where it has rubbed through, a little rust beside it
-      n = normalize(n + (a3.yzw * 0.050 * (1.0 - wear) + a1.yzw * 0.016 + vec3(0.0, 1.0, 0.0) * line * 0.10)); metal = mix(0.95, 1.45, max(wear, white)) - grime * 0.4;
-      gunRough = clamp(mix(0.44, 0.30, white) + (a5.x - 0.5) * 0.34 + grime * 0.22 - halo * 0.13 - line * 0.10, 0.17, 0.80);                                                                          // fingers and oil: some of it shines, some does not
+      vec3 blued = vec3(lumC) * mix(vec3(1.0, 1.0, 1.0), vec3(1.08, 1.0, 0.90), a5.x) * 0.115, nickel = base * vec3(0.66, 0.655, 0.64);
+      base = mix(blued, nickel, white) * (0.88 + 0.22 * a1.x) * (0.96 + 0.08 * mix(a3.x, a2.x, white)); base *= 1.0 - 0.30 * grime;
+      base = mix(base, vec3(0.56, 0.545, 0.52), clamp(wear * 0.90 + line * 0.16 * dark, 0.0, 1.0)); base = mix(base, vec3(0.13, 0.060, 0.026), smoothstep(0.66, 0.78, a1.x) * edge * dark * 0.45);      // bright where it has rubbed through, a little rust beside it
+      n = normalize(n + (a3.yzw * 0.014 * (1.0 - wear) + a1.yzw * 0.007 + vec3(0.0, 1.0, 0.0) * line * 0.06)); metal = mix(1.30, 1.48, max(wear, white)) - grime * 0.25;
+      gunRough = clamp(mix(0.35, 0.26, white) + (a5.x - 0.5) * 0.20 + grime * 0.20 - halo * 0.10 - line * 0.06, 0.16, 0.70);                                                                          // fingers and oil: some of it shines, some does not
     } else if (uFinish < 2.5) {
-      float wear = edge * smoothstep(0.40, 0.66, patchy); base *= 0.50 * (0.82 + 0.36 * a3.x) * (0.84 + 0.32 * a1.x); base = mix(base, base * 1.9 + 0.020, wear * 0.75); base *= 1.0 - 0.25 * smoothstep(0.55, 0.75, a5.x);
-      n = normalize(n + a3.yzw * 0.17 * (1.0 - wear)); gunRough = clamp(0.62 + (a5.x - 0.5) * 0.30 - wear * 0.22, 0.34, 0.85);
+      float wear = edge * smoothstep(0.40, 0.66, patchy); base *= 0.50 * (0.94 + 0.12 * a3.x) * (0.91 + 0.18 * a1.x); base = mix(base, base * 1.9 + 0.020, wear * 0.75); base *= 1.0 - 0.25 * smoothstep(0.55, 0.75, a5.x);
+      n = normalize(n + a3.yzw * 0.060 * (1.0 - wear)); metal = 0.0; gunRough = clamp(0.70 + (a5.x - 0.5) * 0.16 - wear * 0.20, 0.45, 0.85);
     } else if (uFinish < 3.5) {
-      float warp = (a5.x - 0.5) * 5.0 + a1.x * 1.2, ring = 0.5 + 0.5 * sin((vObj.y * 1.0 + vObj.x * 0.55) * 760.0 + warp * 3.2 + sin(vObj.z * 30.0) * 1.4), pore = smoothstep(0.62, 0.80, vnoise3(vObj * vec3(1500.0, 1500.0, 70.0)).x), wear = edge * smoothstep(0.42, 0.64, patchy);
-      base *= (0.66 + 0.50 * ring) * (0.84 + 0.30 * a1.x); base *= 1.0 - 0.50 * pore; base = mix(base, base * vec3(1.7, 1.55, 1.35) + 0.015, wear * 0.8); base = mix(base, base * vec3(0.42, 0.36, 0.32), smoothstep(0.60, 0.76, a5.x) * 0.55);
-      n = normalize(n + a2.yzw * 0.035 - vec3(0.0, 1.0, 0.0) * pore * 0.10); gunRough = clamp(0.36 + pore * 0.30 + wear * 0.25 + (a5.x - 0.5) * 0.25, 0.24, 0.80);                          // rings, pores, worn varnish
+      // straight-grained walnut: long fibres, a slow flame across them where the plank was cut through its rings, fine dark pores. Everything runs the length of the gun
+      vec3 w = vObj; float bow = vnoise3(vec3(w.x * 14.0, w.y * 14.0, w.z * 5.0) + 3.0).x, flame = 0.5 + 0.5 * sin((w.y * 210.0 + w.x * 90.0) + bow * 9.0 + w.z * 7.0), fibre = vnoise3(vec3(w.x * 420.0, w.y * 420.0, w.z * 9.0)).x * 0.6 + vnoise3(vec3(w.x * 1100.0, w.y * 1100.0, w.z * 24.0)).x * 0.4; vec4 pv = vnoise3(vec3(w.x * 900.0, w.y * 900.0, w.z * 42.0) + 11.0); float pore = smoothstep(0.66, 0.80, pv.x), wear = edge * smoothstep(0.42, 0.64, patchy);
+      base *= mix(vec3(0.50, 0.42, 0.36), vec3(1.06, 1.0, 0.94), smoothstep(0.10, 0.90, flame * 0.45 + fibre * 0.62)); base *= 1.0 - 0.42 * pore; base = mix(base, base * vec3(1.6, 1.5, 1.35) + 0.012, wear * 0.8); base = mix(base, base * vec3(0.52, 0.46, 0.42), smoothstep(0.62, 0.78, a5.x) * 0.45);
+      n = normalize(n + vec3(pv.y, pv.z, 0.0) * 0.06 + vec3(fibre - 0.5) * vec3(0.10, 0.10, 0.0) - vec3(0.0, 1.0, 0.0) * pore * 0.06); metal = 0.0; gunRough = clamp(0.58 + pore * 0.20 + wear * 0.15 + (a5.x - 0.5) * 0.14, 0.42, 0.82);
     }
     else if (uFinish > 6.5) { float f = pow(1.0 - clamp(dot(n, normalize(uCam - vWorld)), 0.0, 1.0), 1.4); base = mix(vec3(0.010, 0.016, 0.030), vec3(0.10, 0.035, 0.13), f); metal = 1.5; gunRough = 0.10; }
     else if (uFinish > 5.5) { base = base * vec3(1.15, 0.98, 0.72) * (0.72 + 0.5 * a1.x); metal = 1.5; gunRough = 0.28 + 0.3 * a5.x; n = normalize(n + a2.yzw * 0.03); }
@@ -245,15 +258,21 @@ void main(){
     vec3 V = normalize(uCam - vWorld), Ls = normalize(uSun); float ndl = max(dot(n, Ls), 0.0), sh = uShadowOn > 0.5 ? shadowAt(ndl) : 1.0, ds = uDynOn > 0.5 ? dynAt(vWorld, n) : 1.0; sh *= mix(0.25, 1.0, ds);
     base *= 1.0 - 0.45 * max(damp * 0.7, wet); n = normalize(mix(n, gn, wet * 0.94)); if (soaked > 0.0) n = normalize(n + runs + vec3(rip.x, 0.0, rip.y) * 0.24); float rough = clamp(0.93 - 0.52 * glossy, 0.24, 0.95), metalK = 0.0, dist = length(uCam - vWorld);
     rough = mix(mix(rough, min(rough, 0.42), damp), 0.10 + min(dist * 0.004, 0.12), wet); rough = mix(rough, min(rough, 0.30), soaked * 0.85); if (flesh > 0.0) rough = flesh; vec3 bleed = vec3(0.0);
+#ifdef SKIN
+    if (isEye) rough = 0.07; else if (isHair) rough = mix(0.62, 0.34, soaked); else if (soaked > 0.01) rough = mix(rough, (part > 0.5 && part < 2.5 ? 0.36 : 0.15) + 0.10 * vnoise3(vRest * 23.0).x, soaked * 0.92);                                          // wet through: skin and leather as smooth as the water on them
+#endif
 #ifdef GUNFX
     metalK = clamp(metal * 0.62, 0.0, 0.92); if (gunRough > 0.0) rough = gunRough;
 #endif
 #ifdef SKIN
-    { float warm = clamp((base.r - base.b) * 2.6, 0.0, 1.0); bleed = vec3(0.42, 0.13, 0.08) * (0.35 + 0.65 * warm); }
+    { float warm = clamp((base.r - base.b) * 2.6, 0.0, 1.0); bleed = vec3(0.42, 0.13, 0.08) * (0.35 + 0.65 * warm) + vec3(0.30, 0.06, 0.03) * skinT; if (isEye || isHair) bleed = vec3(0.0); }
 #endif
-    vec3 f0 = mix(vec3(0.04), max(base, vec3(0.12)), metalK), alb = base * (1.0 - metalK * 0.8), amb = mix(uGnd, uSky, 0.5 + 0.5 * n.y) * vec3(0.92, 0.97, 1.08) * 0.62 * uLight; float nv = max(dot(n, V), 0.02);
+    vec3 f0 = mix(vec3(0.04), max(base, vec3(0.12)), metalK), alb = base * (1.0 - metalK * 0.8), amb = mix(uGnd, uSky, 0.5 + 0.5 * n.y) * vec3(0.92, 0.97, 1.08) * 0.62 * uLight; float nv = max(dot(n, V), 0.02), shade = 1.0;
+#ifdef SKIN
+    ao = pow(ao, 0.8); amb *= ao; shade = mix(0.25, 1.0, ao) * (isEye ? 2.2 : 1.0);
+#endif
     vec3 col = alb * amb * mix(0.45, 1.0, ds) + alb * uSunCol * uLight * 0.10 * smoothstep(0.12, 0.82, dot(n, Ls) * 0.55 + 0.45);
-    vec3 Rv = reflect(-V, n), env = mix(uGnd * 0.75, uSky * 1.3, smoothstep(-0.2, 0.5, Rv.y)) * 0.62 * uLight + uFog * 2.0 * (1.0 - abs(Rv.y)); col += env * envBrdf(f0, rough, nv) * (0.35 + 0.65 * ds) * mix(1.0, 0.45, wet);
+    vec3 Rv = reflect(-V, n), env = mix(uGnd * 0.75, uSky * 1.3, smoothstep(-0.2, 0.5, Rv.y)) * 0.62 * uLight + uFog * 2.0 * (1.0 - abs(Rv.y)); col += env * envBrdf(f0, rough, nv) * (0.35 + 0.65 * ds) * mix(1.0, 0.45, wet) * shade;
     col += brdf(n, V, Ls, alb, f0, rough, bleed) * uSunCol * vec3(1.06, 1.0, 0.9) * uLight * 1.12 * sh;
     for (int i = 0; i < NL; i++) {
       vec3 lc = uLC[i]; if (lc.x + lc.y + lc.z <= 0.0) continue;
@@ -263,7 +282,7 @@ void main(){
       else { att = 1.5 * w / (1.0 + 0.13 * r * r); cone = abs(float(i) - uFshL.x) < 0.5 ? mix(0.16, 1.0, fireSh(vWorld, n)) : mix(0.3, 1.0, ds); }
       vec3 E = lc * att * cone * 1.32; col += brdf(n, V, l, alb, f0, rough, bleed) * E + alb * E * 0.085;
 #ifdef SKIN
-      col += base * vec3(0.9, 0.22, 0.10) * E * pow(clamp(dot(V, -l), 0.0, 1.0), 4.0) * 0.30 * pow(1.0 - nv, 2.0);       // thin places glow with a lamp behind them
+      if (!isEye) col += base * vec3(0.9, 0.22, 0.10) * E * (pow(clamp(dot(V, -l), 0.0, 1.0), 4.0) * 0.30 * pow(1.0 - nv, 2.0) + skinT * (0.10 + 0.90 * pow(clamp(dot(V, -l) * 0.5 + 0.5, 0.0, 1.0), 3.0)) * clamp(0.45 - 0.55 * dot(n, l), 0.0, 1.0) * 1.1);       // thin places - ears, nose, fingers - glow with a lamp behind them
 #endif
     }
     if (uRim > 0.0) col += (uSky * 0.5 + uSunCol * 0.25) * pow(1.0 - nv, 4.0) * uRim * uLight;
@@ -271,6 +290,7 @@ void main(){
     if (uFinish > 0.5) {                                 // what the gun in your hands reflects: a pale strip of sky overhead, something warm low on the left, the dark street, all of it softer on a rougher spot
       vec3 rr = Rv; float sf = mix(0.10, 0.75, rough), strip = smoothstep(sf, 0.0, abs(rr.y - 0.62 - rr.x * 0.25)) * smoothstep(-0.9, 0.3, rr.x * 0.4 - rr.z), warm = smoothstep(sf + 0.35, 0.0, length(rr - normalize(vec3(-0.80, 0.10, 0.45)))), cool = smoothstep(sf + 0.35, 0.0, length(rr - normalize(vec3(0.85, 0.25, 0.25))));
       vec3 studio = vec3(0.045, 0.046, 0.050) + vec3(1.25, 1.22, 1.16) * strip + vec3(1.20, 0.72, 0.34) * warm * 0.60 + vec3(0.20, 0.27, 0.40) * cool * 0.5; studio *= smoothstep(-0.65, 0.10, rr.y) * 0.85 + 0.15;
+      studio *= uFinish < 1.5 ? mix(0.30, 1.55, smoothstep(-0.055, 0.075, vObj.y + 0.10 * (vnoise3(vObj * 9.0).x - 0.5) * (1.0 - rough))) * mix(0.75, 1.20, smoothstep(0.20, -0.55, vObj.z)) : 1.0;                     // a flat side is never one tone: it mirrors a room that is bright above and dark below
       col += alb * amb * 0.9 + studio * uLight * envBrdf(f0, rough, nv) * 1.25 * (uFinish > 3.5 && uFinish < 5.5 ? 0.35 : 1.0);
       if (uFinish < 3.5 || uFinish > 5.5) { float lc = dot(col, vec3(0.3, 0.59, 0.11)); col = mix(vec3(lc) * vec3(1.05, 1.0, 0.92), col, uFinish < 1.5 ? 0.45 : 0.85) * mix(1.15, 1.45, smoothstep(0.10, 0.45, lumG)); }                                             // steel takes its colour from the light, and this one is yours
     }
@@ -670,7 +690,7 @@ export function createRenderer(canvas, opts = {}) {
 
   function setMap(map, again = false) {
     if (state.mapRef === map && state.groups.length && !again) return;                    // same arena as last match: the baked mesh and shadow map are still valid
-    state.mapRef = map;
+    state.mapRef = map; state.solid = map.boxes;
     for (const g of state.groups) gl.deleteBuffer(g.buf);
     state.groups = [];
     const groups = buildMapMesh(map);
@@ -796,7 +816,7 @@ export function createRenderer(canvas, opts = {}) {
   function drawRain(t, dt, wind, lots) { if (!hdr || !state.raining) return 0; const n = rain.draw({ vp: state.vp, cam: state.cam, t, dt, LP, LC, LD, unit: ROOFU, k: 1, wind, lots, amb: state.theme.fog.map(c => 0.010 + c * 0.16) }); gl.useProgram(main.p); gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA); gl.disable(gl.CULL_FACE); boundMesh = null; return n; }
   // ---- Blender characters: same lighting, their own skinned program (client/models.js)
   let commonRev = 0; const modelRev = new Map();
-  const models = createModels({ gl, ready() { state.onModels && state.onModels(); }, setScenery(car, props, index, big, bigIndex, scene, sceneIndex, ...more) { setCar(car); for (let i = 0; i < more.length; i += 2) setProps(more[i], more[i + 1]); setProps(props, index); setProps(big, bigIndex); setProps(scene, sceneIndex); const m = state.mapRef; if (m) { state.mapRef = null; setMap(m); boundMesh = null; state.curTex = ''; } }, program: (...a) => program(gl, ...a), FS: tn(FS), SH_FS, state, dirty() { boundMesh = null; state.curTex = ''; },
+  const models = createModels({ gl, ground: () => state.solid || null, wet: (x, y, z) => state.raining && rain.roof && rain.roof.at(x, z) < y + 0.3 ? 1 : 0, ready() { state.onModels && state.onModels(); }, setScenery(car, props, index, big, bigIndex, scene, sceneIndex, ...more) { setCar(car); for (let i = 0; i < more.length; i += 2) setProps(more[i], more[i + 1]); setProps(props, index); setProps(big, bigIndex); setProps(scene, sceneIndex); const m = state.mapRef; if (m) { state.mapRef = null; setMap(m); boundMesh = null; state.curTex = ''; } }, program: (...a) => program(gl, ...a), FS: tn(FS), SH_FS, state, dirty() { boundMesh = null; state.curTex = ''; },
     common(MU) {
       if (modelRev.get(MU) === commonRev) return; modelRev.set(MU, commonRev); common(MU, state.dim); gl.uniform1f(MU.uMicro, 0); gl.uniform1f(MU.uOutlineOn, 0); gl.uniform1f(MU.uEmit, 0); gl.uniform1f(MU.uRim, 0.22);
       gl.uniform4fv(MU['uLP[0]'], LP); gl.uniform3fv(MU['uLC[0]'], LC); gl.uniform4fv(MU['uLD[0]'], LD);
@@ -1077,7 +1097,7 @@ void main(){ vec4 c = texture2D(uM, v), m = vec4(0.0); for (int i = 0; i < 12; i
     gl.uniform1f(U.uFogOn, 0); if (hdr) gl.uniform1f(U.uRain, 0); gl.uniform1f(U.uShadowOn, 0); gl.uniform1f(U.uDynOn, 0); fireU(U, true);
     gl.uniform3fv(U.uCam, [0, 0, 0]);
     gl.uniform3fv(U.uSun, [0.35, 0.8, 0.55]);
-    gl.uniform1f(U.uLight, Math.max(1.0, state.theme.light) * (state.dim < 1 ? 0.85 : 1)); gl.uniform1f(U.uDark, 0.95);   // the gun in your hands stays close to its old brightness so it reads against the darker world
+    gl.uniform1f(U.uLight, Math.max(0.74, state.theme.light) * (state.dim < 1 ? 0.85 : 1)); gl.uniform1f(U.uDark, 0.95);   // the gun in your hands stays close to its old brightness so it reads against the darker world
   }
   function endViewmodel() {
     state.inVM = false; gl.uniform1f(U.uRim, 0.12); uploadLights(false);
@@ -1095,7 +1115,7 @@ void main(){ vec4 c = texture2D(uM, v), m = vec4(0.0); for (int i = 0; i < 12; i
     return { x: (cx / cw * 0.5 + 0.5) * canvas.width, y: (1 - (cy / cw * 0.5 + 0.5)) * canvas.height, w: cw };
   }
 
-  return { gl, rain: drawRain, roofAt: (x, z) => rain.roof ? rain.roof.at(x, z) : 0, set lens(v) { state.lens = v; }, setMap, resize, begin, occlude, end, flushCrowd, hdr, viewBasis, set wetK(v) { state.wetK = v; }, lit: { LP, LC, LD }, get post() { return post && post.info; }, character, survivorModel, survivor, models, onModels(f) { state.onModels = f; }, box, rbox, boxRot, limb, tube, sphere, blob, flame, heat, vmFlame, card, haze, viewBasis, texture, rotate, drawMesh, meshes, rboxMesh, capsuleMesh,
+  return { gl, rain: drawRain, ground: () => state.solid || null, wetAt: (x, y, z) => state.raining && rain.roof && rain.roof.at(x, z) < y + 0.3 ? 1 : 0, roofAt: (x, z) => rain.roof ? rain.roof.at(x, z) : 0, set lens(v) { state.lens = v; }, setMap, resize, begin, occlude, end, flushCrowd, hdr, viewBasis, set wetK(v) { state.wetK = v; }, lit: { LP, LC, LD }, get post() { return post && post.info; }, character, survivorModel, survivor, models, onModels(f) { state.onModels = f; }, box, rbox, boxRot, limb, tube, sphere, blob, flame, heat, vmFlame, card, haze, viewBasis, texture, rotate, drawMesh, meshes, rboxMesh, capsuleMesh,
     transparent, lines, style, mark, loftMesh, live, drawBaked, drawStreet, setLights, span, beginViewmodel, endViewmodel, project, state, shadowOk, uploadTextures };
 }
 

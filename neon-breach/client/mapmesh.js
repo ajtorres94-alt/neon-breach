@@ -95,8 +95,10 @@ export function drawProp(R, name, pos, yaw, pitch = 0, shine = 0) {
 }
 
 /** One car on its own, where it is now: same mesh, paint and weathering as the baked ones. */
+/** Which way the nose of a parked car points (front is +z at 0). */
+export const carYaw = (d, turn = 0) => (d.alongZ === false ? Math.PI / 2 : 0) + (hash(d.x, d.z) < 0.5 ? Math.PI : 0) + turn;
 export function drawLooseCar(R, d, pos, turn, tip = 0) {
-  if (!CARS) return false; const h2 = hash(d.z * 3.1, d.x * 1.9), fac = h2 < 0.5 ? GREYS[Math.floor(h2 * 8) % 4] : FACTORY[d.paint || d.mat] || FACTORY.gray, yaw = (d.alongZ === false ? Math.PI / 2 : 0) + (hash(d.x, d.z) < 0.5 ? Math.PI : 0) + turn, M = Float32Array.from(R.rotate(yaw, 0, tip)), C = which(d);
+  if (!CARS) return false; const h2 = hash(d.z * 3.1, d.x * 1.9), fac = h2 < 0.5 ? GREYS[Math.floor(h2 * 8) % 4] : FACTORY[d.paint || d.mat] || FACTORY.gray, yaw = carYaw(d, turn), M = Float32Array.from(R.rotate(yaw, 0, tip)), C = which(d);
   R.texture('plain'); [['carpaint', 1], ['plain', 0], ['carglass', 2]].forEach(([mat, k], c) => { const m = R.loftMesh('loose' + CARS.indexOf(C) + c + (c ? '' : fac), () => carMesh(C, c, fac)); if (m && m.count) R.drawStreet(m, pos, M, mat, k); }); return true;
 }
 

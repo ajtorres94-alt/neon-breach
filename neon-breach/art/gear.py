@@ -7,15 +7,15 @@ import outfits
 
 def clean_skin(p, w, J, eye, mouth, hs, tone, hair, S, fbm, noise, sst, lerp):
     """Living skin: warm cheeks and nose, lips, brows, stubble, optional balaclava and chin strap. Returns colour, spec, displacement."""
-    N = len(p); t = np.array(tone); hd = sst(.35, .7, w[:, 4]); c = t * (.9 + .2 * fbm(p, 14, 3, 1))[:, None] * (.95 + .1 * noise(p, 160, 2))[:, None]; disp = .0005 * (fbm(p, 150, 2, 32) - .5); spec = .2 + .08 * noise(p, 90, 3)
+    N = len(p); t = np.array(tone); hd = sst(.35, .7, w[:, 4]); c = t * (.945 + .11 * fbm(p, 31, 4, 1))[:, None] * (.96 + .08 * noise(p, 330, 2))[:, None]; disp = .0005 * (fbm(p, 150, 2, 32) - .5); spec = .2 + .08 * noise(p, 90, 3)
     D = lambda q, s: np.linalg.norm((p - q) * np.array(s), axis=1) / hs; front = p[:, 2] < eye[2] + .03 * hs
     for sx in (-1, 1): c = lerp(c, t * np.array([1.12, .8, .74]), .4 * hd * (1 - sst(.008, .034, D(eye + np.array([sx * .042, -.04, 0]) * hs, (1, 1, .4)))))
     c = lerp(c, t * np.array([1.1, .8, .74]), .35 * hd * (1 - sst(.005, .022, D(eye + np.array([0, -.035, -.03]) * hs, (1, 1, .5)))))
     if S.get('stubble'): c = lerp(c, np.array(hair) * .8, S['stubble'] * hd * front * (.55 + .45 * noise(p, 500, 5)) * sst(.0, .02, (mouth[1] + .022 * hs - p[:, 1]) + .4 * np.clip(np.abs(p[:, 0]) - .03 * hs, 0, .05)) * sst(-.085, -.055, (p[:, 1] - mouth[1]) / hs))
     lip = hd * front * (1 - sst(.75, 1.05, np.sqrt((p[:, 0] / (.026 * hs)) ** 2 + ((p[:, 1] - mouth[1] + .001 * hs) / (.0095 * hs)) ** 2))) * (p[:, 2] < mouth[2] - .004 * hs); c = lerp(c, t * np.array([.92, .56, .54]), .75 * lip); spec += .15 * lip
-    c = lerp(c, t * .28, .8 * hd * front * (np.abs(p[:, 0]) < .024 * hs) * np.exp(-((p[:, 1] - mouth[1]) / (.0014 * hs)) ** 2) * (p[:, 2] < mouth[2]))
+    c = lerp(c, t * .28, .5 * hd * front * (np.abs(p[:, 0]) < .024 * hs) * np.exp(-((p[:, 1] - mouth[1]) / (.0014 * hs)) ** 2) * (p[:, 2] < mouth[2]))
     for k in ('eyeL', 'eyeR'):
-        e = J[k]; x = (p[:, 0] - e[0]) * np.sign(e[0]) / hs; y = (p[:, 1] - e[1]) / hs; c = lerp(c, t * .72, .5 * hd * front * (1 - sst(.012, .024, np.hypot(x * .8, y * 1.2))))
+        e = J[k]; x = (p[:, 0] - e[0]) * np.sign(e[0]) / hs; y = (p[:, 1] - e[1]) / hs; c = lerp(c, t * np.array([.84, .74, .72]), .30 * hd * front * (1 - sst(.012, .024, np.hypot(x * .8, y * 1.2))))
         c = lerp(c, np.array([.05, .035, .03]), .85 * hd * front * (np.abs(x) < .016) * np.exp(-((np.hypot(x * .62, y) - .0085) / .0014) ** 2) * (y > -.002))      # lash line
         c = lerp(c, np.array(hair) * .8, .85 * hd * front * sst(-.024, -.017, x) * (1 - sst(.014, .026, x)) * np.exp(-((y - .0215 - .1 * (x + .01) * (x < .012)) / .0036) ** 2) * (.65 + .5 * noise(p * np.array([1, .3, 1]), 700, 6)))
     if S.get('mask'):
@@ -55,7 +55,6 @@ def build_kit(S, parts, GEAR, v, W, J, eye, hs, fn):
 
     # ---- cuffs that meet the separately drawn gun hands, and the team armband
     if K.get('cuffs'): shell('cuffs', (arm > .5) & (armT > .8) & (armT < .99), .004, .003, 3, col=K['cuffs'], spec=.12)
-    shell('band', (arm > .5) & (x < 0) & (armT > .24) & (armT < .44), .014, .003, 2, col=(1, 1, 1), tint=1, emit=.3)
     outfits.kit(S, parts, GEAR, v, W, J, eye, hs, fn, shell, solid, box, near)
 
     # ---- headgear, sized from the skull

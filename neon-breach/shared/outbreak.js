@@ -152,6 +152,8 @@ export const FLING = { vanguard: { far: 10, air: 0.72, lie: 0.9 }, brute: { far:
 /** The room it takes to hold somebody down on their back, in metres along the way the one on top faces: from (feet) to (the top of the head), where the victim's hips are, and how wide the one on top is. */
 export const LAID = { rammer: { from: -0.3, to: 1.45, hips: 0.6, r: 0.42 }, lurker: { from: -0.75, to: 1.05, hips: 0, r: 0.34 } };
 /** A car the Brute has hit: speed it leaves at, what it does to whoever it runs into, how it slows down; reach and sight are the Brute's. */
+/** A car with its alarm still on. Shoot it, hit it or blow something up beside it and it howls for `secs`: a horde (mob: how much of a full one) comes to the noise. */
+export const CARALARM = { secs: 24, mob: 0.7, every: 3, most: 4, clear: 18 };
 export const CARHIT = { speed: 18, lift: 4.5, dmg: 100, drag: 9, reach: 2.6, seek: 8, sight: 26, every: 5 };
 export const USABLES = {
   oil: { hp: 18, radius: 5.5, dmg: 420, hurt: 42, fireR: 2.8, burn: 9, heat: 1.4, chain: [0.12, 0.32] },

@@ -11,6 +11,7 @@ import { LIVE, family } from '../shared/tuning.js';
 import { ragPose } from './ragdoll.js';
 import { jumpPose, landing } from './jumps.js';
 import { strike } from './attacks.js';
+import { live, plant, STILL } from './life.js';
 const BONES = 17, PEL = 0, SPI = 1, CHE = 2, NEC = 3, HEA = 4, ARM = [[5, 6, 7], [8, 9, 10]], LEG = [[11, 12, 13], [14, 15, 16]];
 const KINDS = { common: ['common_a', 'common_b', 'common_c', 'common_d'], lurker: ['lurker'], tether: ['tether'], bloater: ['bloater'], spitter: ['spitter'], brute: ['brute'], weeper: ['weeper'], rammer: ['rammer'], crawler: ['crawler'], vanguard: ['vanguard'], spider: ['spider'], clown: ['clown'], cop: ['cop'], coach: ['coach'] };
 
@@ -185,6 +186,7 @@ export function pose(J, e, t, o = {}) {
   if (clb) { pit = -0.16; hipH = standH * 0.86; sway = Math.sin(ph) * 0.05; roll = Math.sin(ph) * 0.1; twist = Math.sin(ph) * 0.18; }
   let sink = 0, lie = 0, face = 1;
   if (body) { const age = t - body.t0; lie = Math.min(1, age / 0.5); lie = lie * lie * (3 - 2 * lie); face = zh(idx + 3) < 0.5 ? 1 : -1; const depth = Math.abs(J.chest[2] - J.pelvis[2]) + (K.wide ? 0.24 : 0.13); hipH = mix(standH * 0.97, depth * S, lie); pit = face * 1.53 * lie; roll = (zh(idx + 6) - 0.5) * 0.3 * lie; twist = 0; sway = 0; if (dead) roll += Math.sin(t * 1.3 + idx) > 0.985 ? 0.03 * Math.sin(t * 30) : 0; sink = age > 9 ? (age - 9) * 0.22 : 0; }
+  const LF = !o.corpse && !dead && e.lf || STILL; if (LF !== STILL && !clb && !air && !hop) { roll += LF.bank; pit += LF.breath * 0.012; if (!prone) hipH += LF.lift * 0.6; if (!prone && !sit && !lurk) pit -= LF.hunch * 0.05; }
   const floor = e.ry - sink, R = new Array(BONES), T = new Array(BONES);                      // R = world rotation of each bone, T = where its rest joint goes
   if (prone) { const back = 0.42 * S; T[PEL] = null; e = { ...e, rx: e.rx - fwd[0] * back, rz: e.rz - fwd[2] * back }; }       // the torso, not the hips, is where the entity stands
   const k1 = body || prone ? 1 : (lurk && !hop) || pin ? 0.8 : hop ? 0.75 : sit ? 0.55 : 0.45, k3 = body ? 1 : prone ? 0.72 : lurk || pin ? 1.12 : hop ? 1.05 : 1.3;                          // the spine curls: hips tilt less than the shoulders
@@ -193,17 +195,19 @@ export function pose(J, e, t, o = {}) {
   R[SPI] = ypr(yaw, pit * (body ? 1 : 0.9), roll * 0.3); child(SPI, PEL, 'spine', 'pelvis');
   const hitTw = (HT ? HT.s * HT.fb * HT.k * 0.95 * (1 - HT.legs) : 0) + (AP ? AP.tw * 0.55 * AP.w : 0);
   R[CHE] = ypr(yaw - twist * 1.4 + hitTw + (body ? 0 : swing * 0.22), pit * k3, -roll * 0.8); child(CHE, SPI, 'chest', 'spine');
+  const lookK = body || prone || sit || hop || clb || stun || e.k === 'brute' ? 0 : 1, lookY = LF.head[0] * 0.85 * lookK, lookP = LF.head[1] * 0.7 * lookK;
   const twitch = body ? 0 : Math.sin(t * 7.3 + idx) > 0.93 ? 0.12 : 0;
   const hp = prone ? 0.12 + swing * 0.2 : (charge || brace) && !MN ? -0.35 : body ? pit + 0.12 * face : sit ? -1.05 : lurk || pin ? -0.12 : air ? -0.2 : stun ? (shot ? -0.05 : 0.45) : (hop ? JP.hd - 0.35 : pit * 0.25 + 0.05), hy = yaw + (body ? (zh(idx + 8) - 0.5) * 1.2 * lie : twitch + Math.sin(t * 0.9 + idx) * 0.09), hr = body ? 0 : (zh(idx + 9) - 0.5) * 0.4 + twitch + (jog ? Math.sin(ph + 0.6) * 0.13 * Math.min(1, amp) : 0);
   const hpH = (AP ? (AP.hd - hp) * AP.w : MN ? (MN.hd - hp) * MN.w : 0) + (HT ? HT.k * (HT.head > 0.5 ? -HT.fb * 1.15 : HT.fb * 0.55) : 0), hrH = HT ? -HT.lr * HT.k * (0.35 + HT.head * 0.7) : 0;                    // hit in the face it snaps back; hit in the chest it whips forward
-  R[NEC] = ypr((yaw + hy) / 2, (pit * k3 + hp + hpH) / 2, (hr + hrH) * 0.5); child(NEC, CHE, 'neck', 'chest');
-  R[HEA] = ypr(hy + hitTw * 0.3, hp + hpH, hr + hrH); child(HEA, NEC, 'head', 'neck');
+  R[NEC] = ypr((yaw + hy) / 2 + lookY * 0.45, (pit * k3 + hp + hpH + lookP) / 2, (hr + hrH) * 0.5); child(NEC, CHE, 'neck', 'chest');
+  R[HEA] = ypr(hy + hitTw * 0.3 + lookY, hp + hpH + lookP, hr + hrH); child(HEA, NEC, 'head', 'neck');
   // ---- limbs: joints from IK, then a frame per bone built the same way at rest and in the pose
   const limb = (ids, root, names, target, hint, l1, l2, restHint, endR) => {
     const [ja, jb, jc] = names, q = ik(root, target, l1, l2, hint), r1 = frame(sub(J[jb], J[ja]), restHint), r2 = frame(sub(J[jc], J[jb]), restHint);
     T[ids[0]] = root; T[ids[1]] = q.mid; T[ids[2]] = q.end;
     R[ids[0]] = mulT(frame(sub(q.mid, root), q.bend), r1); R[ids[1]] = mulT(frame(sub(q.end, q.mid), q.bend), r2); R[ids[2]] = endR || R[ids[1]]; return q;
   };
+  const steps = LF !== STILL && e.steps && !prone && !body && !air && !hop && !clb && !sit ? e.steps : null; if (steps) T[PEL][1] += Math.min(0, steps[0], steps[1]) * 0.9;                            // client/life.js: each foot stands on its own step
   for (let i = 0; i < 2; i++) {
     const s = i ? 1 : -1, sd = i ? 'R' : 'L', f = (stun ? -ph * 1.5 : ph) + i * Math.PI, stp = Math.sin(f), lift = Math.max(0, Math.cos(f)) * (run ? 0.2 : 0.1) * amp;
     const hip = add(T[PEL], app(R[PEL], sub(J['th' + sd], J.pelvis)), S), at = (sideM, fw, y) => [e.rx + right[0] * s * sideM + fwd[0] * fw, floor + ankH + y, e.rz + right[2] * s * sideM + fwd[2] * fw];
@@ -224,6 +228,7 @@ export function pose(J, e, t, o = {}) {
       ank = at(((K.wide ? K.wide * 0.8 : 0.075) + (TR ? TR.apart : 0)) * S, x * lame - 0.05, y); hint = add(add(fwd, right, s * (0.08 + zh(idx + i + 60) * 0.16)), up, 0.35);
     }
     else { const stride = (run ? 0.46 : 0.24) * standH * 1.05, idle = amp < 0.2 ? (zh(idx + 12) - 0.5) * 0.24 * s : 0; ank = at((K.wide || 0.1) * S, stp * stride * Math.min(1, amp) + idle - 0.03, lift + Math.max(0, -stp) * 0.07 * amp); toe = -Math.max(0, -stp) * 0.75 * amp + Math.max(0, stp) * 0.28 * amp; }
+    if (LF !== STILL) { (e.toes ||= [null, null])[i] = [ank[0], floor, ank[2]]; if (steps) ank[1] += steps[i]; }
     const footR = body || prone ? mul(R[PEL], ypr(-s * 0.35, -0.55 * (prone ? 1 : lie))) : ypr(fy, toe);
     limb(LEG[i], hip, ['th' + sd, 'ca' + sd, 'ft' + sd], ank, hint, L('th' + sd, 'ca' + sd), L('ca' + sd, 'ft' + sd), [0, 0, -1], footR);
   }
@@ -260,7 +265,7 @@ export function pose(J, e, t, o = {}) {
     limb(ARM[i], sh, ['ua' + sd, 'la' + sd, 'ha' + sd], hand, hint, l1, l2, [0, 0, 1], mulT(mul(fr, [1, 0, 0, 0, cR, -sR, 0, sR, cR]), rest));
   }
   // ---- skinning matrices: x' = R*(x - rest)*S + T, packed as three vec4 rows per bone
-  const B = pack(J, R, T, S, body && body.hs);
+  const B = pack(J, R, T, S, body && body.hs, LF !== STILL ? { [CHE]: [[0, 0, 1], LF.chest * 1.4] } : null);
   const eye = add(T[HEA], app(R[HEA], sub(J.headTop, J.head)), S * 0.5);
   const look = app(R[HEA], [0, 0, -1]), gaze = (s) => add(T[HEA], app(R[HEA], [s * 0.032 + J.headTop[0] - J.head[0], (J.headTop[1] - J.head[1]) * 0.20, -0.088]), S);
   return { B, T, R, head: eye, look, eyes: [gaze(-1), gaze(1)], hands: [T[7], T[10]], S };
@@ -287,10 +292,11 @@ export function elbowFor(sh, w, a, l1, l2, right, s) {
 export function poseSoldier(J, q) {
   const S = q.S || 1, R = new Array(BONES), T = new Array(BONES), st = new Array(BONES).fill(null), tw = q.twist || 0, L = (n, m) => len(sub(J[n], J[m])) * S;
   const child = (b, p, jb, jp) => { T[b] = add(T[p], app(R[p], sub(J[jb], J[jp])), S); };
-  R[PEL] = ypr(q.yaw, q.pit * (q.lying ? 1 : 0.6), q.roll); T[PEL] = q.hip;
+  const LF = q.lf || STILL; R[PEL] = ypr(q.yaw, q.pit * (q.lying ? 1 : 0.6), q.roll); T[PEL] = q.hip;
   R[SPI] = ypr(q.yaw + tw * 0.4, q.pit, q.roll); child(SPI, PEL, 'spine', 'pelvis');
   R[CHE] = ypr(q.yaw + tw, q.pit * (q.lying ? 1 : 1.25) - (q.lying ? 0 : 0.05), q.roll); child(CHE, SPI, 'chest', 'spine');
-  R[NEC] = ypr(q.yaw + tw * 0.4, (q.pit + q.headPitch) / 2, q.roll); child(NEC, CHE, 'neck', 'chest');
+  R[NEC] = ypr(q.yaw + tw * 0.4 + (q.headYaw || 0) * 0.4, (q.pit + q.headPitch) / 2, q.roll); child(NEC, CHE, 'neck', 'chest');
+  if (LF.chest) st[CHE] = [[0, 0, 1], LF.chest];
   R[HEA] = ypr(q.yaw + (q.headYaw || 0), q.headPitch, q.headRoll || 0); child(HEA, NEC, 'head', 'neck');
   const limb = (ids, root, [ja, jb, jc], target, hint, restHint, endR, maxStretch) => {
     let l1 = L(ja, jb), l2 = L(jb, jc); const need = len(sub(target, root)) / ((l1 + l2) * 0.995), k = Math.max(1, Math.min(maxStretch, need)); l1 *= k; l2 *= k;
@@ -302,7 +308,7 @@ export function poseSoldier(J, q) {
   for (let i = 0; i < 2; i++) {
     const s = i ? 1 : -1, sd = i ? 'R' : 'L', hip = add(T[PEL], app(R[PEL], sub(J['th' + sd], J.pelvis)), S);
     limb(LEG[i], hip, ['th' + sd, 'ca' + sd, 'ft' + sd], q.ankles[i], add(q.kneeHint, right, s * 0.12), [0, 0, -1], q.footR ? q.footR[i] : ypr(q.yaw - s * 0.14, q.toes ? q.toes[i] : 0), 1);
-    const sh = add(T[CHE], app(R[CHE], sub(J['ua' + sd], J.chest)), S); const a = q.arms && q.arms[i]; limb(ARM[i], sh, ['ua' + sd, 'la' + sd, 'ha' + sd], q.wrists[i], a ? elbowFor(sh, q.wrists[i], a, L('ua' + sd, 'la' + sd), L('la' + sd, 'ha' + sd), right, s) : q.elbowHint(s), [0, 0, 1], null, 1.3);
+    const sh = add(T[CHE], app(R[CHE], sub(J['ua' + sd], J.chest)), S); sh[1] += LF.lift + LF.hunch * 0.022; const a = q.arms && q.arms[i]; limb(ARM[i], sh, ['ua' + sd, 'la' + sd, 'ha' + sd], q.wrists[i], a ? elbowFor(sh, q.wrists[i], a, L('ua' + sd, 'la' + sd), L('la' + sd, 'ha' + sd), right, s) : q.elbowHint(s), [0, 0, 1], null, 1.3);
   }
   const NAMES = ['pelvis', 'spine', 'chest', 'neck', 'head', 'uaL', 'laL', 'haL', 'uaR', 'laR', 'haR', 'thL', 'caL', 'ftL', 'thR', 'caR', 'ftR'], B = new Float32Array(BONES * 12);
   for (let b = 0; b < BONES; b++) {
@@ -315,21 +321,31 @@ export function poseSoldier(J, q) {
 
 // ---------------------------------------------------------------- shaders: the world's fragment shader with baked maps swapped in
 const VS = `
-attribute vec4 aP; attribute vec2 aT; attribute vec4 aJ; attribute vec4 aW;
+attribute vec4 aP; attribute vec2 aT; attribute vec4 aJ; attribute vec4 aW; attribute vec4 aF0; attribute vec4 aF1; attribute vec4 aF2; attribute vec4 aF3;
 uniform mat4 uVP; uniform mat4 uLightVP; uniform vec4 uB[${BONES * 3}]; uniform vec4 uQ; uniform vec3 uTints[5];
-uniform vec4 uAlight; varying vec4 vAlight; varying vec3 vRest;
+uniform vec4 uLife[4]; uniform vec3 uPivot[${BONES}]; uniform vec4 uEyeL; uniform vec4 uEyeR; uniform float uFace;
+uniform vec4 uAlight; varying vec4 vAlight; varying vec3 vRest; varying vec4 vLife; varying vec3 vEye;
 varying vec3 vWorld; varying vec2 vUV; varying vec4 vLP; varying vec3 vCol; varying vec3 vR0; varying vec3 vR1; varying vec3 vR2;
 void main(){
-  vec4 p = vec4(aP.xyz * uQ.w + uQ.xyz, 1.0), r0 = vec4(0.0), r1 = vec4(0.0), r2 = vec4(0.0);
-  for (int k = 0; k < 4; k++) { float w = k == 0 ? aW.x : k == 1 ? aW.y : k == 2 ? aW.z : aW.w; int b = int((k == 0 ? aJ.x : k == 1 ? aJ.y : k == 2 ? aJ.z : aJ.w) + 0.5) * 3; r0 += uB[b] * w; r1 += uB[b + 1] * w; r2 += uB[b + 2] * w; }
-  vec4 w = vec4(dot(r0, p), dot(r1, p), dot(r2, p), 1.0);
-  vWorld = w.xyz; vUV = aT; vLP = uLightVP * w; vCol = uTints[int(aP.w * 65535.0 + 0.5)]; vR0 = r0.xyz; vR1 = r1.xyz; vR2 = r2.xyz; vAlight = uAlight; vRest = p.xyz;
+  vec4 face = uLife[0], gaze = uLife[1], hair = uLife[2], coat = uLife[3]; float reg = floor(aP.w * 65535.0 + 0.5), ti = reg < 4.5 ? reg : reg < 5.5 ? 4.0 : 3.0;
+  vec4 p = vec4(aP.xyz * uQ.w + uQ.xyz, 1.0), r0 = vec4(0.0), r1 = vec4(0.0), r2 = vec4(0.0); vec3 rest = p.xyz, full = vec3(0.0); vEye = vec3(0.0);
+  p.xyz += (aF0.xyz * 0.020 * face.x + aF1.xyz * 0.012 * face.y + aF2.xyz * 0.050 * face.z + aF3.xyz * 0.010 * face.w) * uFace;
+  if (reg > 4.5 && reg < 5.5) {                                                       // the eyeball turns in its socket
+    vec3 c = p.x < 0.5 * (uEyeL.x + uEyeR.x) ? uEyeL.xyz : uEyeR.xyz, d = p.xyz - c; float cy = cos(gaze.x), sy = sin(gaze.x), cp = cos(gaze.y), sp = sin(gaze.y);
+    d = vec3(d.x, cp * d.y - sp * d.z, sp * d.y + cp * d.z); d = vec3(cy * d.x + sy * d.z, d.y, -sy * d.x + cy * d.z); p.xyz = c + d; vEye = d;
+  }
+  for (int k = 0; k < 4; k++) { float w = k == 0 ? aW.x : k == 1 ? aW.y : k == 2 ? aW.z : aW.w; int b = int((k == 0 ? aJ.x : k == 1 ? aJ.y : k == 2 ? aJ.z : aJ.w) + 0.5) * 3; vec4 q0 = uB[b], q1 = uB[b + 1], q2 = uB[b + 2]; r0 += q0 * w; r1 += q1 * w; r2 += q2 * w; full += sqrt(q0.xyz * q0.xyz + q1.xyz * q1.xyz + q2.xyz * q2.xyz) * w; }
+  // averaging two turned bones makes everything between them thinner, like a bent straw: so the flesh is measured from the joint it bends round and given its full length back
+  vec3 j = uPivot[int(max(aJ.x, aW.y > 0.02 ? aJ.y : aJ.x) + 0.5)], f = mix(vec3(1.0), clamp(full / max(sqrt(r0.xyz * r0.xyz + r1.xyz * r1.xyz + r2.xyz * r2.xyz), vec3(0.0001)), 1.0, 1.7), 0.9), q = (p.xyz - j) * f + j;
+  vec4 w = vec4(dot(r0.xyz, q) + r0.w, dot(r1.xyz, q) + r1.w, dot(r2.xyz, q) + r2.w, 1.0);
+  float loose = aF1.w * aF1.w, hang = aF2.w * aF2.w; w.xyz += hair.xyz * loose + coat.xyz * hang; w.y += dot(coat.xz, coat.xz) * hang * 1.4;
+  vWorld = w.xyz; vUV = aT; vLP = uLightVP * w; vCol = uTints[int(ti)]; vR0 = r0.xyz * f; vR1 = r1.xyz * f; vR2 = r2.xyz * f; vAlight = uAlight; vRest = rest; vLife = vec4(reg, aF0.w, gaze.z, gaze.w);
   gl_Position = uVP * w;
 }`;
-/** The crowd version: everything a figure needs sits in one row of a float texture, so one draw call covers every figure that shares a mesh. Texels 0-50 bones, 51-55 tints, 56 (burn, glow), 57 on fire (client/blaze.js). */
+/** The crowd version: everything a figure needs sits in one row of a float texture, so one draw call covers every figure that shares a mesh. Texels 0-50 bones, 51-55 tints, 56 (burn, glow), 57 on fire (client/blaze.js), 58-61 face, eyes, hair and coat (client/life.js). */
 const ROW = 64, MAXN = 320, VSI = VS.replace(`uniform vec4 uB[${BONES * 3}]; uniform vec4 uQ; uniform vec3 uTints[5];`, `attribute float aI; uniform sampler2D uCrowd; uniform vec4 uQ; varying vec3 vBurn;
 vec4 tx(float c) { return texture2DLod(uCrowd, vec2((c + 0.5) / ${ROW}.0, (aI + 0.5) / ${MAXN}.0), 0.0); }`)
-  .replace('int b = int(', 'float b = floor(').replace('+ 0.5) * 3;', '+ 0.5) * 3.0;').replace('uB[b] * w', 'tx(b) * w').replace('uB[b + 1] * w', 'tx(b + 1.0) * w').replace('uB[b + 2] * w', 'tx(b + 2.0) * w').replace('vCol = uTints[int(aP.w * 65535.0 + 0.5)];', 'vCol = tx(51.0 + floor(aP.w * 65535.0 + 0.5)).xyz; vBurn = tx(56.0).xyz;').replace('vAlight = uAlight;', 'vAlight = tx(57.0);');
+  .replace('int b = int(', 'float b = floor(').replace('+ 0.5) * 3;', '+ 0.5) * 3.0;').replace('q0 = uB[b]', 'q0 = tx(b)').replace('q1 = uB[b + 1]', 'q1 = tx(b + 1.0)').replace('q2 = uB[b + 2]', 'q2 = tx(b + 2.0)').replace('uniform vec4 uLife[4];', '').replace(/uLife\[(\d)\]/g, (_, k) => `tx(${58 + +k}.0)`).replace('vCol = uTints[int(ti)];', 'vCol = tx(51.0 + ti).xyz; vBurn = tx(56.0).xyz;').replace('vAlight = uAlight;', 'vAlight = tx(57.0);');
 const crowdFS = (fs) => fs.replace('uniform vec3 uBurn;', 'varying vec3 vBurn;').replace(/uBurn/g, 'vBurn');
 /** Fire on the skin itself. vAlight: how strongly it burns, how charred it is, how high the fire has climbed (metres up the body at rest), a seed.
  *  The skin blackens in patches, glows in the cracks, and thin fire runs up over it, thickest along the outline. All of it is fixed to the body, so it moves with every limb. */
@@ -343,14 +359,30 @@ const ALIGHT_FS = `
     float f = vnoise3(vec3(rp.x * 15.0, rp.y * 5.0 - uTime2 * 4.2, rp.z * 15.0) + vAlight.w * 19.0).x * 0.52 + vnoise3(vec3(rp.x * 37.0, rp.y * 13.0 - uTime2 * 9.0, rp.z * 37.0)).x * 0.30 + vnoise3(vec3(rp.x * 5.0, rp.y * 3.0 - uTime2 * 2.0, rp.z * 5.0) + 3.0).x * 0.18;
     f = smoothstep(0.53 - 0.13 * fr, 0.80 - 0.10 * fr, f) * vAlight.x * reach; fireGlow += mix(vec3(1.05, 0.15, 0.012), vec3(2.30, 1.10, 0.27), f) * f * f * 1.15;
   }`;
+/** Hair (region 6) is strips with the strands cut out of them; the eyes of the living (region 5) are painted here: white, iris, a pupil that widens, all under a wet cornea. skinT: how much light comes through; ao: how hidden from the sky. */
+const HAIR_EYE_FS = `vec4 mk4 = texture2D(uMsk, vUV); vec3 tn = texture2D(uNrm, vUV).xyz * 2.0 - 1.0, mk = mk4.rgb, partC = vec3(0.0); float ao = mk4.a, skinT = clamp(vLife.y, 0.0, 1.0), part = floor(vLife.x + 0.5); bool isHair = part > 5.5, isEye = part > 4.5 && part < 5.5;
+  if (isHair) {
+    float kk = floor(vUV.x * 16.0), ac = fract(vUV.x * 16.0), al = vUV.y, far = smoothstep(2.0, 9.0, length(uCam - vWorld)), bend = ac + 0.10 * sin(al * 3.0 + kk);
+    float s1 = vnoise3(vec3(bend * 9.0 + kk * 17.0, al * 1.1, kk * 3.1)).x, s2 = vnoise3(vec3(bend * 38.0 + kk * 7.0, al * 1.7, kk * 5.3)).x, edge = 4.0 * ac * (1.0 - ac);
+    if (s1 * 0.50 + s2 * 0.50 + 0.55 * sqrt(edge) - al * al * (0.42 + 0.25 * s1) - (1.0 - smoothstep(0.0, 0.22, al)) * (0.15 + 0.55 * s2) * (1.0 - far) < mix(0.57, 0.34, far)) discard;
+    partC = vCol * uHairC * 0.85 * (0.55 + 0.90 * mix(s2, 0.5, far)) * mix(0.50, 1.12, smoothstep(0.0, 0.55, al)); mk = vec3(0.0, 0.20 + 0.25 * s2, 0.0); ao = mix(0.35, 0.95, al); skinT = 0.0;
+    tn = normalize(normalize(vRest - uHead) + vec3(s2 - 0.5, 0.0, s1 - 0.5) * 0.55);
+  } else if (isEye) {
+    vec3 q = vRest - (vRest.x < 0.5 * (uEyeL.x + uEyeR.x) ? uEyeL.xyz : uEyeR.xyz); float hs = uEyeL.w, f = length(q.xy) / hs, a = atan(q.y, q.x), lid = smoothstep(0.0125, 0.0045, abs(vEye.y) / hs); tn = normalize(vEye);
+    float ir = 1.0 - smoothstep(0.0057, 0.0062, f), pr = mix(0.0014, 0.0034, vLife.z), fib = vnoise3(vec3(a * 9.0, f * 260.0, 3.0)).x, ring = smoothstep(0.0042, 0.0060, f);
+    vec3 white = vec3(0.66, 0.62, 0.58) * (1.0 - 0.35 * smoothstep(0.006, 0.013, f)); white = mix(white, vec3(0.50, 0.14, 0.11), 0.45 * smoothstep(0.0068, 0.0125, f) * smoothstep(0.52, 0.66, vnoise3(vec3(a * 6.0, f * 420.0, 9.0)).x));
+    vec3 col1 = uIris.rgb * (0.55 + 0.95 * fib) * (1.0 - 0.70 * ring); col1 = mix(col1, uIris.rgb * vec3(1.5, 1.2, 0.8), (1.0 - smoothstep(pr, pr + 0.0016, f)) * 0.4); col1 = mix(col1, vec3(0.004), 1.0 - smoothstep(pr - 0.0003, pr + 0.0003, f));
+    partC = mix(white, col1, ir) * mix(0.45, 1.0, lid); mk.g = 1.0; ao = mix(0.5, 1.0, lid); skinT = 0.0; if (q.z < 0.0) tn = normalize(tn + vec3(q.xy / hs, 0.0) * 30.0 * ir);
+  } else if (skinT > 0.01 && length(uCam - vWorld) < 3.5) { vec4 po = vnoise3(vRest * 820.0), pq = vnoise3(vRest * 310.0); tn = normalize(tn + (po.yzw + pq.yzw) * 0.075); mk.g *= 0.75 + 0.5 * po.x; }                                   // pores
+  `;
 /** Turn the world fragment shader into the character one (same lights, fog and tone-mapping). */
 export function skinFS(fs) {
   const swap = (s, a, b) => { if (!s.includes(a)) throw new Error('models.js: shader changed, missing ' + a); return s.replace(a, b); };
-  fs = swap(fs, 'varying vec3 vNor;', 'varying vec3 vR0; varying vec3 vR1; varying vec3 vR2; varying vec4 vAlight; varying vec3 vRest; uniform sampler2D uNrm; uniform sampler2D uMsk; uniform vec3 uBurn;');
-  fs = swap(fs, 'vec3 n = normalize(vNor);', 'vec3 tn = texture2D(uNrm, vUV).xyz * 2.0 - 1.0, mk = texture2D(uMsk, vUV).rgb; vec3 n = normalize(vec3(dot(vR0, tn), dot(vR1, tn), dot(vR2, tn))); float uSpecM = mk.g * 0.85; float uEmitM = max(max(uEmit, uBurn.z), mk.b * min(1.0, uBurn.y - 2.0 * step(1.9, uBurn.y)));');
-  fs = fs.split('col += vec3(uFlash);').join('col += fireGlow * EYEK * 0.42 + vec3(uFlash) + vec3(1.0, 0.62, 0.04) * smoothstep(0.42, 0.7, mk.b) * step(1.9, uBurn.y) * (uBurn.y - 2.0) * EYEK;'); fs = fs.replace(/uniform vec3 uBurn;/, 'uniform vec3 uBurn;\n#ifdef HDR\n#define EYEK 2.4\n#else\n#define EYEK 0.6\n#endif\n');                    // the eyes of the infected glow yellow (their glow is passed as 2 + g)
+  fs = swap(fs, 'varying vec3 vNor;', 'varying vec3 vR0; varying vec3 vR1; varying vec3 vR2; varying vec4 vAlight; varying vec3 vRest; varying vec4 vLife; varying vec3 vEye; uniform vec4 uEyeL; uniform vec4 uEyeR; uniform vec3 uHead; uniform vec3 uHairC; uniform vec4 uIris; uniform sampler2D uNrm; uniform sampler2D uMsk; uniform vec3 uBurn;');
+  fs = swap(fs, 'vec3 n = normalize(vNor);', HAIR_EYE_FS + 'vec3 n = normalize(vec3(dot(vR0, tn), dot(vR1, tn), dot(vR2, tn))); float uSpecM = mk.g * 0.85; float uEmitM = max(max(uEmit, uBurn.z), mk.b * min(1.0, uBurn.y - 2.0 * step(1.9, uBurn.y)));');
+  fs = fs.split('col += vec3(uFlash);').join('col += fireGlow * EYEK * 0.42 + vec3(uFlash) + vec3(1.0, 0.62, 0.04) * (isEye ? 1.0 : 0.0) * smoothstep(0.42, 0.7, mk.b) * step(1.9, uBurn.y) * (uBurn.y - 2.0) * EYEK;'); fs = fs.replace(/uniform vec3 uBurn;/, 'uniform vec3 uBurn;\n#ifdef HDR\n#define EYEK 2.4\n#else\n#define EYEK 0.6\n#endif\n');                    // the eyes of the infected glow yellow (their glow is passed as 2 + g)
   // the skin of the infected is marked by 4 added to its red (deadSkin): grey most of the colour out of it, darken it, take the wet shine off. Wounds (mask) stay as they are
-  fs = swap(fs, 'texture2D(uTex, vUV).rgb * mix(vCol, uTint, uUseTint);', 'texture2D(uTex, vUV).rgb; { float dead = step(3.0, vCol.r) * mk.r; vec3 tc = vCol - vec3(4.0 * step(3.0, vCol.r), 0.0, 0.0); base *= mix(vec3(1.0), tc, mk.r) * uBurn.x; base = mix(base, mix(vec3(dot(base, vec3(0.30, 0.59, 0.11))), base, DEADC) * DEADL, dead); uSpecM *= 1.0 - 0.45 * dead; }' + ALIGHT_FS);
+  fs = swap(fs, 'texture2D(uTex, vUV).rgb * mix(vCol, uTint, uUseTint);', 'texture2D(uTex, vUV).rgb; { float dead = step(3.0, vCol.r) * mk.r; vec3 tc = vCol - vec3(4.0 * step(3.0, vCol.r), 0.0, 0.0); base *= mix(vec3(1.0), tc, mk.r) * uBurn.x; base = mix(base, mix(vec3(dot(base, vec3(0.30, 0.59, 0.11))), base, DEADC) * DEADL, dead); uSpecM *= 1.0 - 0.45 * dead; } if (isHair || (isEye && uIris.w > 0.5)) base = partC;' + ALIGHT_FS);
   fs = fs.replace('uniform vec3 uBurn;', 'uniform vec3 uBurn; uniform vec2 uDead;\n#define DEADL uDead.x\n#define DEADC uDead.y\n');
   const i = fs.indexOf('void main(){\n  if (uOutlineOn'); if (i < 0) throw new Error('models.js: shader main moved');
   return '#define SKIN\n' + fs.slice(0, i) + fs.slice(i).replace(/uSpec\b/g, 'uSpecM').replace(/uEmit\)/g, 'uEmitM)').replace('max(uEmitM,', 'max(uEmit,');
@@ -374,17 +406,17 @@ const ONE = [1, 1, 1];
 export function createModels(r) {
   const { gl } = r, set = {}; let prog = null, dead = false, index = null, tint = new Float32Array(15);
   const fail = (e) => { if (!dead) console.warn('character models off, using the simple bodies: ' + (e && e.message || e)); dead = true; };
-  try { if (gl.getParameter(gl.MAX_VERTEX_UNIFORM_VECTORS) < 80) throw new Error('too few shader uniforms'); prog = r.program(VS, skinFS(r.FS), ['aP', 'aT', 'aJ', 'aW']); } catch (e) { fail(e); }
+  try { if (gl.getParameter(gl.MAX_VERTEX_UNIFORM_VECTORS) < 110) throw new Error('too few shader uniforms'); prog = r.program(VS, skinFS(r.FS), ['aP', 'aT', 'aJ', 'aW', 'aI', 'aF0', 'aF1', 'aF2', 'aF3']); } catch (e) { fail(e); }
   // the crowd: one float texture, one instance attribute. Without WebGL2 (or float textures) every figure is drawn on its own, as before.
   let crowd = null; const data = new Float32Array(ROW * 4 * MAXN), queue = new Map(); let rows = 0;
   if (prog && gl.texStorage2D && gl.getParameter(gl.MAX_VERTEX_TEXTURE_IMAGE_UNITS) > 5) try {
-    const p = r.program(VSI, crowdFS(skinFS(r.FS)), ['aP', 'aT', 'aJ', 'aW', 'aI']), t = gl.createTexture(), ib = gl.createBuffer();
+    const p = r.program(VSI, crowdFS(skinFS(r.FS)), ['aP', 'aT', 'aJ', 'aW', 'aI', 'aF0', 'aF1', 'aF2', 'aF3']), t = gl.createTexture(), ib = gl.createBuffer();
     gl.activeTexture(gl.TEXTURE5); gl.bindTexture(gl.TEXTURE_2D, t); gl.texStorage2D(gl.TEXTURE_2D, 1, gl.RGBA32F, ROW, MAXN); for (const [a, b] of [[gl.TEXTURE_MIN_FILTER, gl.NEAREST], [gl.TEXTURE_MAG_FILTER, gl.NEAREST], [gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE], [gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE]]) gl.texParameteri(gl.TEXTURE_2D, a, b); gl.activeTexture(gl.TEXTURE0);
     gl.bindBuffer(gl.ARRAY_BUFFER, ib); gl.bufferData(gl.ARRAY_BUFFER, MAXN * 4, gl.DYNAMIC_DRAW); if (gl.getError()) throw new Error('float texture refused'); crowd = { p, t, ib };
   } catch (e) { console.warn('drawing the horde one by one: ' + (e && e.message || e)); }
-  const tex = (url, unit) => new Promise((ok, no) => {
+  const tex = (url, unit, form = gl.RGB) => new Promise((ok, no) => {
     const im = new Image(); im.onerror = () => no(new Error('missing ' + url));
-    im.onload = () => { const t = gl.createTexture(); gl.activeTexture(gl.TEXTURE0 + unit); gl.bindTexture(gl.TEXTURE_2D, t); gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGB, gl.RGB, gl.UNSIGNED_BYTE, im); gl.generateMipmap(gl.TEXTURE_2D);
+    im.onload = () => { const t = gl.createTexture(); gl.activeTexture(gl.TEXTURE0 + unit); gl.bindTexture(gl.TEXTURE_2D, t); gl.texImage2D(gl.TEXTURE_2D, 0, form, form, gl.UNSIGNED_BYTE, im); gl.generateMipmap(gl.TEXTURE_2D);
       gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR); gl.activeTexture(gl.TEXTURE0); r.dirty(); ok(t); };
     im.src = url;
   });
@@ -392,9 +424,9 @@ export function createModels(r) {
     if (set[name] || dead) return; const m = set[name] = { ready: false }, info = index[name];
     try {
       const get = fetch(`/models/${name}.bin`).then(q => { if (!q.ok) throw new Error('missing ' + name); return q.arrayBuffer(); });
-      const [buf, c, n, k] = await Promise.all([get, tex(`/models/${name}.c.webp`, 0), tex(`/models/${name}.n.webp`, 2), tex(`/models/${name}.m.webp`, 3)]);
-      m.lods = info.lods.map(l => { const vb = gl.createBuffer(), ib = gl.createBuffer(); gl.bindBuffer(gl.ARRAY_BUFFER, vb); gl.bufferData(gl.ARRAY_BUFFER, new Uint8Array(buf, l.v, l.nv * 20), gl.STATIC_DRAW); gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, ib); gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, new Uint16Array(buf, l.i, l.ni), gl.STATIC_DRAW); return { vb, ib, n: l.ni }; });
-      r.dirty(); Object.assign(m, { c, n, k, J: info.j, q: [...info.min, info.ext], ready: true });
+      const [buf, c, n, k] = await Promise.all([get, tex(`/models/${name}.c.webp`, 0), tex(`/models/${name}.n.webp`, 2), tex(`/models/${name}.m.webp`, 3, gl.RGBA)]);
+      m.lods = info.lods.map(l => { const vb = gl.createBuffer(), ib = gl.createBuffer(); gl.bindBuffer(gl.ARRAY_BUFFER, vb); gl.bufferData(gl.ARRAY_BUFFER, new Uint8Array(buf, l.v, l.nv * 36), gl.STATIC_DRAW); gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, ib); gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, new Uint16Array(buf, l.i, l.ni), gl.STATIC_DRAW); return { vb, ib, n: l.ni }; });
+      r.dirty(); Object.assign(m, { c, n, k, crowd: /^(common|clown|cop|coach)/.test(name), J: info.j, q: [...info.min, info.ext], piv: new Float32Array(NAMES.flatMap(k => info.j[k])), eyeL: [...info.j.eyeL, info.hs], eyeR: [...info.j.eyeR, info.hs], hc: [(info.j.eyeL[0] + info.j.eyeR[0]) / 2, info.j.eyeL[1] + 0.02 * info.hs, info.j.eyeL[2] + 0.085 * info.hs], hair: info.hair, iris: info.iris ? [...info.iris, 1] : [0, 0, 0, 0], f: info.f, ready: true });
     } catch (e) { m.failed = true; console.warn('model ' + name + ': ' + e.message); }
   }
   /** Start downloading everything (call once, e.g. when the lobby opens). */
@@ -410,7 +442,7 @@ export function createModels(r) {
   // from one thing to the next in a sixth of a second: the bones of the last frame, carried along with the body, melt into the new ones
   const fades = new Map();
   function fade(e, p, t) {
-    const key = e.st * 100 + (e.did ? e.did.k.length + 20 : 0) + (e.near ? 7 : 0) + (e.st < 3 && (e.atk ?? 9) < 0.5 ? 50 : 0); let c = fades.get(e.id); if (!c || t - c.t > 0.4 || t < c.t) { if (fades.size > 80) fades.clear(); fades.set(e.id, c = { key, at: -9, B: null, last: null }); }
+    const key = e.st * 100 + (e.did ? e.did.k.length + 20 : 0) + (e.near ? 7 : 0) + (e.st < 3 && (e.atk ?? 9) < 0.5 ? 50 : 0); let c = fades.get(e.id); if (!c || t - c.t > 0.4 || t < c.t) { if (fades.size > 200) fades.clear(); fades.set(e.id, c = { key, at: -9, B: null, last: null }); }
     const shift = (B, k, out) => { for (let b = 0; b < BONES; b++) for (let r = 0; r < 4; r++) for (let q = 0; q < 3; q++) out[b * 12 + q * 4 + r] = B[b * 12 + q * 4 + r] + (r === 3 ? k * [e.rx, e.ry, e.rz][q] : 0); return out; };
     if (c.key !== key) { c.key = key; c.at = t; c.B = c.last; } const u = (t - c.at) / 0.16;
     if (c.B && u < 1 && !(e.pc && e.pc.n > 0 && e.pc.p === p)) { const k = u * u * (3 - 2 * u), old = shift(c.B, 1, new Float32Array(BONES * 12)); for (let i = 0; i < BONES * 12; i++) p.B[i] = old[i] + (p.B[i] - old[i]) * k; if (e.pc) e.pc.n = 0; }
@@ -423,17 +455,26 @@ export function createModels(r) {
     if (!m || !m.ready) return null; const limbs = e.k === 'spider' ? set.spiderarm : null; if (e.k === 'spider') { if (!limbs || !limbs.ready) return null; m.J2 = limbs.J; }
     // a figure far away is posed less often and carried along in between; a corpse that has settled is never posed again
     const pc = e.pc, cam = r.state.cam; let p;
+    if (!o.corpse && e.id != null && e.st !== 10 && Math.hypot(e.rx - cam[0], e.rz - cam[2]) < 20) {
+      const hunting = e.st === 1 || e.st === 2 || e.st === 7 || e.st === 9, hitting = (e.atk ?? 9) < 0.6 || e.st === 5 || e.st === 8 || e.st === 11;
+      e.lf = live(e.id, t, { x: e.rx, y: e.ry, z: e.rz, yaw: e.ra, size: m.f, sp: e.speed || 0, look: hunting ? e.look : null, mad: true, shout: hitting ? 1 : hunting ? 0.35 : 0, pain: e.hit && t - e.hit.t0 < 0.4 ? 1 : 0, rain: r.wet ? r.wet(e.rx, e.ry + 1.5, e.rz) : 0, busy: true });
+      const at = [e.rx, e.ry, e.rz], foot = (i) => e.toes && e.toes[i] && Math.hypot(e.toes[i][0] - e.rx, e.toes[i][2] - e.rz) < 1.5 ? [e.toes[i][0], 0, e.toes[i][2]] : [at[0], 0, at[2]], F = [foot(0), foot(1)];
+      plant(e.id, t, r.ground ? r.ground() : null, F, e.ry, e.st === 4 || e.st === 13 || e.st === 14 ? 1 : 0); e.steps = [F[0][1], F[1][1]];
+    } else e.lf = e.steps = null;
     if (pc && pc.p && pc.st === e.st && pc.m === m && --pc.n > 0) { p = pc.p; const d = [e.rx - pc.x, e.ry - pc.y, e.rz - pc.z]; if (d[0] || d[1] || d[2]) { for (const Q of [p.B, ...(p.arms || [])]) for (let b = 0; b < BONES; b++) for (let k = 0; k < 3; k++) Q[b * 12 + k * 4 + 3] += d[k]; for (const v of [p.head, ...p.eyes, ...(p.T || p.hands)]) for (let k = 0; k < 3; k++) v[k] += d[k]; } }
     else { p = m.J2 ? poseSpider(m.J, m.J2, e, t, o) : o.corpse && o.corpse.rag ? ragPose(m.J, o.corpse.rag, e, t, () => o.corpse.rag.pose && o.corpse.rag.pose.T ? o.corpse.rag.pose : e.k === 'brute' ? poseApe(m.J, { ...e, st: 0, rear: 0.3 }, t) : pose(m.J, e, t, {}), o.corpse) : e.k === 'brute' && !o.corpse && e.st !== 13 ? poseApe(m.J, e, t) : pose(m.J, e, t, o); if (pc) { const d = Math.hypot(e.rx - cam[0], e.rz - cam[2]); pc.p = p; pc.st = e.st; pc.m = m; pc.n = o.corpse ? ((o.corpse.rag ? o.corpse.rag.done : t - o.corpse.t0 > 0.8) ? 1e9 : 1) : d > 34 ? 4 : d > 24 ? 3 : d > 15 ? 2 : 1; } }
-    if (e.id != null && !o.corpse && !p.arms && e.k !== 'common') fade(e, p, t);
+    if (e.id != null && !o.corpse && !p.arms) fade(e, p, t);
     if (pc) { pc.x = e.rx; pc.y = e.ry; pc.z = e.rz; }
     const D = DRESS[e.k] || {}, pick = (a, k) => a[k % a.length], T = [deadSkin(D.skin || (e.k === 'common' ? pick(Z.skin, idx).map(v => v * 0.88) : ONE)), D.shirt || pick(Z.shirt, idx >> 3), D.pants || pick(Z.pants, idx >> 5), D.hair || pick(Z.hair, idx >> 4), [1, 1, 1]];
     const hot = (o.corpse ? o.corpse.fz : e.fz) || COLD;
-    submit(m, p.B, [e.rx, e.ry, e.rz], T, o.heat ? 1.6 : o.corpse && o.corpse.fire && !o.corpse.fz ? 0.2 : 0.8, o.corpse ? 2 : e.k === 'weeper' && e.st === 6 ? 2.35 : 3, o.ghost ? 0.35 : 1, !!o.batch, o.heat ? 0.75 : 0, hot);
+    submit(m, p.B, [e.rx, e.ry, e.rz], T, o.heat ? 1.6 : o.corpse && o.corpse.fire && !o.corpse.fz ? 0.2 : 0.8, o.corpse ? 2 : e.k === 'weeper' && e.st === 6 ? 2.35 : 3, o.ghost ? 0.35 : 1, !!o.batch, o.heat ? 0.75 : 0, hot, e.lf ? e.lf.B : o.corpse ? GONE : STILL.B);
     if (p.arms) for (const Q of p.arms) submit(limbs, Q, [e.rx, e.ry, e.rz], T, o.heat ? 1.6 : o.corpse && o.corpse.fire && !o.corpse.fz ? 0.2 : 0.8, o.corpse ? 2 : 3, o.ghost ? 0.35 : 1, !!o.batch, o.heat ? 0.75 : 0, hot);
     return p;
   }
-  const lodOf = (m, at) => { const cam = r.state.cam, dist = Math.hypot(at[0] - cam[0], at[1] - cam[1], at[2] - cam[2]), zoom = r.state.fov < 0.7 ? 2 : 1, k = rows > 40 ? 0.7 : 1; return m.lods[Math.min(m.lods.length - 1, dist > 24 * zoom * k ? 2 : dist > 11 * zoom * k ? 1 : 0)]; };
+  const GONE = new Float32Array(16); GONE[0] = 0.35; GONE[2] = 0.45; GONE[6] = 1;                  // the dead: lids half down, mouth open
+  const lodOf = (m, at) => { const cam = r.state.cam, dist = Math.hypot(at[0] - cam[0], at[1] - cam[1], at[2] - cam[2]), zoom = r.state.fov < 0.7 ? 2 : 1, k = (rows > 40 ? 0.7 : 1) * (m.crowd ? 0.75 : 1); return m.lods[Math.min(m.lods.length - 1, dist > 24 * zoom * k ? 2 : dist > 11 * zoom * k ? 1 : 0)]; };
+  /** What belongs to the model rather than to the figure: its joints (bends are measured from them), eyes, hair. */
+  function own(U, m) { gl.uniform4fv(U.uQ, m.q); gl.uniform3fv(U['uPivot[0]'], m.piv); gl.uniform4fv(U.uEyeL, m.eyeL); gl.uniform4fv(U.uEyeR, m.eyeR); gl.uniform1f(U.uFace, m.f); if (U.uHairC) { gl.uniform3fv(U.uHairC, m.hair); gl.uniform4fv(U.uIris, m.iris); gl.uniform3fv(U.uHead, m.hc); } }
   /** Draw everything queued with `batch`: one call per mesh and level of detail. */
   function flush() {
     last = null; if (!rows) return 0; const n = rows; rows = 0; const { p, t, ib } = crowd, U = p.u; let calls = 0;
@@ -443,52 +484,54 @@ export function createModels(r) {
     gl.enableVertexAttribArray(4); gl.vertexAttribDivisor(4, 1);
     last = [...queue.values()];
     for (const q of queue.values()) {
-      gl.uniform4fv(U.uQ, q.m.q); gl.activeTexture(gl.TEXTURE2); gl.bindTexture(gl.TEXTURE_2D, q.m.n); gl.activeTexture(gl.TEXTURE3); gl.bindTexture(gl.TEXTURE_2D, q.m.k); gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, q.m.c);
+      own(U, q.m); gl.activeTexture(gl.TEXTURE2); gl.bindTexture(gl.TEXTURE_2D, q.m.n); gl.activeTexture(gl.TEXTURE3); gl.bindTexture(gl.TEXTURE_2D, q.m.k); gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, q.m.c);
       attribs(q.l); gl.bindBuffer(gl.ARRAY_BUFFER, ib); gl.vertexAttribPointer(4, 1, gl.FLOAT, false, 4, q.at * 4);
       gl.drawElementsInstanced(gl.TRIANGLES, q.l.n, gl.UNSIGNED_SHORT, 0, q.rows.length); r.state.tris += q.l.n / 3 * q.rows.length; calls++;
     }
-    gl.vertexAttribDivisor(4, 0); gl.disableVertexAttribArray(4); queue.clear(); r.dirty(); return calls;
+    gl.vertexAttribDivisor(4, 0); gl.disableVertexAttribArray(4); unface(); queue.clear(); r.dirty(); return calls;
   }
   /** Depth of everything drawn this frame, seen from the light (the moving shadows). */
   let last = null, solo = [], tag = null, dp = null, dpi = null; const tagged = new Map();
   function depth(vp) {
-    dp ||= r.program(VS, r.SH_FS, ['aP', 'aT', 'aJ', 'aW']); gl.useProgram(dp.p); gl.uniformMatrix4fv(dp.u.uVP, false, vp);
-    for (const s of solo) { gl.uniform4fv(dp.u['uB[0]'], s.B); gl.uniform4fv(dp.u.uQ, s.m.q); const l = s.m.lods[Math.min(1, s.m.lods.length - 1)]; attribs(l); gl.drawElements(gl.TRIANGLES, l.n, gl.UNSIGNED_SHORT, 0); }
+    dp ||= r.program(VS, r.SH_FS, ['aP', 'aT', 'aJ', 'aW', 'aI', 'aF0', 'aF1', 'aF2', 'aF3']); gl.useProgram(dp.p); gl.uniformMatrix4fv(dp.u.uVP, false, vp);
+    for (const s of solo) { gl.uniform4fv(dp.u['uB[0]'], s.B); gl.uniform4fv(dp.u['uLife[0]'], s.life); own(dp.u, s.m); const l = s.m.lods[Math.min(1, s.m.lods.length - 1)]; attribs(l); gl.drawElements(gl.TRIANGLES, l.n, gl.UNSIGNED_SHORT, 0); }
     solo = [];
     if (last && crowd) {
-      dpi ||= r.program(VSI, r.SH_FS, ['aP', 'aT', 'aJ', 'aW', 'aI']); gl.useProgram(dpi.p); gl.uniformMatrix4fv(dpi.u.uVP, false, vp); gl.uniform1i(dpi.u.uCrowd, 5); gl.activeTexture(gl.TEXTURE5); gl.bindTexture(gl.TEXTURE_2D, crowd.t); gl.activeTexture(gl.TEXTURE0); gl.enableVertexAttribArray(4); gl.vertexAttribDivisor(4, 1);
-      for (const q of last) { const l = q.m.lods[q.m.lods.length - 1]; gl.uniform4fv(dpi.u.uQ, q.m.q); attribs(l); gl.bindBuffer(gl.ARRAY_BUFFER, crowd.ib); gl.vertexAttribPointer(4, 1, gl.FLOAT, false, 4, q.at * 4); gl.drawElementsInstanced(gl.TRIANGLES, l.n, gl.UNSIGNED_SHORT, 0, q.rows.length); }
+      dpi ||= r.program(VSI, r.SH_FS, ['aP', 'aT', 'aJ', 'aW', 'aI', 'aF0', 'aF1', 'aF2', 'aF3']); gl.useProgram(dpi.p); gl.uniformMatrix4fv(dpi.u.uVP, false, vp); gl.uniform1i(dpi.u.uCrowd, 5); gl.activeTexture(gl.TEXTURE5); gl.bindTexture(gl.TEXTURE_2D, crowd.t); gl.activeTexture(gl.TEXTURE0); gl.enableVertexAttribArray(4); gl.vertexAttribDivisor(4, 1);
+      for (const q of last) { const l = q.m.lods[q.m.lods.length - 1]; own(dpi.u, q.m); attribs(l); gl.bindBuffer(gl.ARRAY_BUFFER, crowd.ib); gl.vertexAttribPointer(4, 1, gl.FLOAT, false, 4, q.at * 4); gl.drawElementsInstanced(gl.TRIANGLES, l.n, gl.UNSIGNED_SHORT, 0, q.rows.length); }
       gl.vertexAttribDivisor(4, 0); gl.disableVertexAttribArray(4);
     }
-    r.dirty();
+    unface(); r.dirty();
   }
   /** Flat shapes of the figures drawn under a tag since the last call: [{ tag, col, a }]. */
   let fp = null;
   function flat(list, vp) {
-    fp ||= r.program(VS, 'precision mediump float; uniform vec4 uC; void main(){ gl_FragColor = uC; }', ['aP', 'aT', 'aJ', 'aW']); gl.useProgram(fp.p); gl.uniformMatrix4fv(fp.u.uVP, false, vp);
-    for (const q of list) { const s = tagged.get(q.tag); if (!s) continue; gl.uniform4f(fp.u.uC, q.col[0] * q.a, q.col[1] * q.a, q.col[2] * q.a, q.a); gl.uniform4fv(fp.u['uB[0]'], s.B); gl.uniform4fv(fp.u.uQ, s.m.q); const l = s.m.lods[Math.min(1, s.m.lods.length - 1)]; attribs(l); gl.drawElements(gl.TRIANGLES, l.n, gl.UNSIGNED_SHORT, 0); }
-    tagged.clear(); r.dirty();
+    fp ||= r.program(VS, 'precision mediump float; uniform vec4 uC; void main(){ gl_FragColor = uC; }', ['aP', 'aT', 'aJ', 'aW', 'aI', 'aF0', 'aF1', 'aF2', 'aF3']); gl.useProgram(fp.p); gl.uniformMatrix4fv(fp.u.uVP, false, vp);
+    for (const q of list) { const s = tagged.get(q.tag); if (!s) continue; gl.uniform4f(fp.u.uC, q.col[0] * q.a, q.col[1] * q.a, q.col[2] * q.a, q.a); gl.uniform4fv(fp.u['uB[0]'], s.B); gl.uniform4fv(fp.u['uLife[0]'], s.life); own(fp.u, s.m); const l = s.m.lods[Math.min(1, s.m.lods.length - 1)]; attribs(l); gl.drawElements(gl.TRIANGLES, l.n, gl.UNSIGNED_SHORT, 0); }
+    tagged.clear(); unface(); r.dirty();
   }
   function attribs(l) {
     gl.bindBuffer(gl.ARRAY_BUFFER, l.vb); for (let i = 0; i < 4; i++) gl.enableVertexAttribArray(i);
-    gl.vertexAttribPointer(0, 4, gl.UNSIGNED_SHORT, true, 20, 0); gl.vertexAttribPointer(1, 2, gl.UNSIGNED_SHORT, true, 20, 8); gl.vertexAttribPointer(2, 4, gl.UNSIGNED_BYTE, false, 20, 12); gl.vertexAttribPointer(3, 4, gl.UNSIGNED_BYTE, true, 20, 16);
+    gl.vertexAttribPointer(0, 4, gl.UNSIGNED_SHORT, true, 36, 0); gl.vertexAttribPointer(1, 2, gl.UNSIGNED_SHORT, true, 36, 8); gl.vertexAttribPointer(2, 4, gl.UNSIGNED_BYTE, false, 36, 12); gl.vertexAttribPointer(3, 4, gl.UNSIGNED_BYTE, true, 36, 16);
+    for (let i = 0; i < 4; i++) { gl.enableVertexAttribArray(5 + i); gl.vertexAttribPointer(5 + i, 4, gl.BYTE, true, 36, 20 + i * 4); }
     gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, l.ib);
   }
+  function unface() { for (let i = 5; i < 9; i++) gl.disableVertexAttribArray(i); }
   /** Rest joints of a survivor model, or null while it is loading. */
   const survivor = (name) => { const m = !dead && index && set['op_' + name.toLowerCase()]; return m && m.ready ? m.J : null; };
-  function soldier(name, q, tc) { const m = set['op_' + name.toLowerCase()], p = poseSoldier(m.J, q); submit(m, p.B, q.hip, [ONE, ONE, ONE, ONE, tc], 0.95, 1, 1); return p; }
-  function submit(m, B, at, T, burn, glow, alpha, batch, heat = 0, hot = COLD) {
+  function soldier(name, q, tc) { const m = set['op_' + name.toLowerCase()], p = poseSoldier(m.J, q); submit(m, p.B, q.hip, [ONE, ONE, ONE, ONE, tc], 0.95, 1, 1, false, 0, COLD, q.lf ? q.lf.B : STILL.B); return p; }
+  function submit(m, B, at, T, burn, glow, alpha, batch, heat = 0, hot = COLD, life = STILL.B) {
     const l = lodOf(m, at), U = prog.u;
     if (batch && crowd && alpha === 1 && rows < MAXN) {
-      const o = rows * ROW * 4; data.set(B, o); T.forEach((c, i) => data.set(c, o + (51 + i) * 4)); data[o + 224] = burn; data[o + 225] = glow; data[o + 226] = heat; data.set(hot, o + 228);
+      const o = rows * ROW * 4; data.set(B, o); T.forEach((c, i) => data.set(c, o + (51 + i) * 4)); data[o + 224] = burn; data[o + 225] = glow; data[o + 226] = heat; data.set(hot, o + 228); data.set(life, o + 232);
       let q = queue.get(l); if (!q) queue.set(l, q = { m, l, rows: [] }); q.rows.push(rows++); return;
     }
-    if (alpha === 1) { const s = { m, B: Float32Array.from(B) }; if (gl.texStorage2D) { solo.push(s); if (solo.length > 24) solo.shift(); } if (tag != null) tagged.set(tag, s); }
+    if (alpha === 1) { const s = { m, B: Float32Array.from(B), life: Float32Array.from(life) }; if (gl.texStorage2D) { solo.push(s); if (solo.length > 24) solo.shift(); } if (tag != null) tagged.set(tag, s); }
     T.forEach((c, i) => tint.set(c, i * 3));
     gl.useProgram(prog.p); r.common(U); gl.uniform2f(U.uDead, LIVE.skinLight, LIVE.skinColour);                                                       // camera, sun, fog and dynamic lights, same as the world
-    gl.uniform4fv(U['uB[0]'], B); gl.uniform4fv(U.uQ, m.q); gl.uniform3fv(U['uTints[0]'], tint); gl.uniform1i(U.uNrm, 2); gl.uniform1i(U.uMsk, 3); gl.uniform3f(U.uBurn, burn, glow, heat); gl.uniform4fv(U.uAlight, hot); gl.uniform1f(U.uAlpha, alpha);
+    gl.uniform4fv(U['uB[0]'], B); gl.uniform4fv(U['uLife[0]'], life); own(U, m); gl.uniform3fv(U['uTints[0]'], tint); gl.uniform1i(U.uNrm, 2); gl.uniform1i(U.uMsk, 3); gl.uniform3f(U.uBurn, burn, glow, heat); gl.uniform4fv(U.uAlight, hot); gl.uniform1f(U.uAlpha, alpha);
     gl.activeTexture(gl.TEXTURE2); gl.bindTexture(gl.TEXTURE_2D, m.n); gl.activeTexture(gl.TEXTURE3); gl.bindTexture(gl.TEXTURE_2D, m.k); gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, m.c);
-    attribs(l); gl.drawElements(gl.TRIANGLES, l.n, gl.UNSIGNED_SHORT, 0); r.state.tris += l.n / 3; r.dirty();
+    attribs(l); gl.drawElements(gl.TRIANGLES, l.n, gl.UNSIGNED_SHORT, 0); r.state.tris += l.n / 3; unface(); r.dirty();
   }
   return { draw, flush, depth, flat, set tag(v) { tag = v; }, survivor, soldier, preload, get info() { return { off: dead, crowd: !!crowd, ready: Object.keys(set).filter(n => set[n].ready), failed: Object.keys(set).filter(n => set[n].failed) }; } };
 }

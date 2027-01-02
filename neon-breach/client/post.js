@@ -84,7 +84,7 @@ void main(){
   vec3 r = pos(uv + vec2(uPx.x, 0.0)) - P, l = P - pos(uv - vec2(uPx.x, 0.0)), u = pos(uv + vec2(0.0, uPx.y)) - P, b = P - pos(uv - vec2(0.0, uPx.y));
   vec3 dx = abs(r.z) < abs(l.z) ? r : l, dy = abs(u.z) < abs(b.z) ? u : b;       // the flatter neighbour, so normals don't smear over silhouettes
   vec3 n = normalize(cross(dy, dx)); if (dot(n, P) > 0.0) n = -n;
-  float rad = min(RADIUS / (P.z * uTan.y) * 0.5, 0.16);                           // radius as a fraction of the screen height
+  float rad = min(RADIUS / (P.z * uTan.y) * 0.5, 0.11);                           // radius as a fraction of the screen height
   float a0 = fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715)))) * 6.2831853, sum = 0.0, asp = uTan.x / uTan.y;
   for (int i = 0; i < N; i++) {
     float k = (float(i) + 0.5) / float(N), a = a0 + k * 6.2831853 * 5.0;
@@ -93,6 +93,7 @@ void main(){
     sum += f * f * f * max((vn - 0.012 - 0.0025 * P.z) / (vv + 0.004), 0.0);
   }
   float vis = max(0.12, 1.0 - sum * 5.0 * 0.6 / (pow(RADIUS, 6.0) * float(N)));
+  vis = mix(1.0, vis, mix(0.30, 1.0, smoothstep(0.7, 2.8, P.z)));                  // a face right in front of you: fourteen samples across half the screen draw bars on it, and its own folds are baked into the model
   o = vec4(mix(vis, 1.0, smoothstep(24.0, 42.0, P.z)), zp, 1.0);
 }`;
 const BLUR_FS = HEAD + `uniform sampler2D uTex; uniform vec2 uDir;

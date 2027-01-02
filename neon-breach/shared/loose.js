@@ -1,5 +1,6 @@
 // The cars a Brute can send flying: a few per chapter, out in the open. Everything else about a parked car stays as shared/campaign.js puts it.
 import { hitBox } from './physics.js';
+import { CARALARM } from './outbreak.js';
 /** What a parked car is made of for everyone who walks or shoots into it. */
 export function carBoxes(x, y, z, alongZ, paint = 'rust') {
   const w = alongZ ? 1.9 : 4.2, d = alongZ ? 4.2 : 1.9, a = alongZ ? 0.85 : 1.1, b = alongZ ? 1.1 : 0.85;
@@ -16,5 +17,7 @@ export function looseCars(map, most = 16) {
     for (const [ux, uz] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) { let ok = true; for (let s = 2.5; s < 8 && ok; s += 0.7) ok = !hitBox(rest, d.x + ux * s, y + 0.35, d.z + uz * s, 0.9, 0.9); if (ok) open++; } if (open < 2) continue;
     d.loose = true; out.push({ i: out.length, x: d.x, y, z: d.z, alongZ: along, boxes, deco: d });
   }
+  // some still have their alarm on: every third one, never on the doorstep of a safe room
+  let k = 0, n = 0; for (const c of out) { if ((map.safe || []).some(s => s.x != null && Math.hypot(s.x - c.x, s.z - c.z) < CARALARM.clear)) continue; if (k++ % CARALARM.every === 1 && n < CARALARM.most) { c.alarm = true; n++; } }
   return out;
 }
