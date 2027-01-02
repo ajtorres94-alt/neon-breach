@@ -167,7 +167,7 @@ const m3 = (A, B) => { const o = new Array(9); for (let c = 0; c < 3; c++) for (
 /** The off hand under a handguard, turned (10 degrees further to the right since the fingertips came out through the top) so that the palm sits low on the near side and the forearm drops away towards the elbow instead of sticking out sideways. */
 const cupTurn = (a, b) => { const c = Math.cos(a), s = Math.sin(a), d = Math.cos(b), e = Math.sin(b); return m3([d, 0, -e, 0, 1, 0, e, 0, d], [c, s, 0, -s, c, 0, 0, 0, 1]); }, CUP = cupTurn(0.36, 0.17), CUP3 = cupTurn(0.1, 0.686);
 /** How far a character's hands turn on a gun to meet the forearms (radians), and where the gun hand is from the shoulder (right, up, back). From a search over every gun, looking up, level and down, standing and crouched; test/wrists.js holds the result. */
-export const HOLD = { turn: 0.14, stock: 0.34, foreV: -0.2, long: [-0.079, -0.13, -0.22], short: [-0.092, -0.05, -0.5], twist: [-0.462, -0.399], isShort: (gun) => gun.grip - gun.fore < 0.1 };
+export const HOLD = { turn: 0.45, stock: 0.34, foreV: -0.2, long: [-0.09, -0.03, -0.30], short: [-0.092, -0.05, -0.5], twist: [-0.462, -0.399], isShort: (gun) => gun.grip - gun.fore < 0.1 };
 /** The way the forearm d may run from a hand that points back along a: never more than `max` radians off. */
 export function straighten(a, d, max = 0.6) {
   const la = Math.hypot(...a) || 1, ld = Math.hypot(...d) || 1, u = a.map(v => v / la), v = d.map(q => q / ld), c = Math.max(-1, Math.min(1, u[0] * v[0] + u[1] * v[1] + u[2] * v[2])), an = Math.acos(c); if (an <= max) return d;

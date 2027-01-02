@@ -230,7 +230,7 @@ export function buildMapMesh(map, probe = null) {
   });
 
   // ---- decor
-  // Windows, doors and shop fronts are planned before anything else is drawn. Every straight piece of trim (belts, cornices, pilasters, joints, downpipes) then cuts itself round them,
+  // Windows, doors and shop fronts are planned before anything else is drawn. Every straight piece of trim (belts, cornices, pilasters) then cuts itself round them,
   // so nothing ever runs across a window. Opening: { ax: the wall faces along x, p: where the wall stands on that axis, s: which way it faces, a0, a1: along the wall, y0, y1 }
   const openings = [], byWall = new Map(), wallKey = (ax, p) => (ax ? 1e6 : 0) + Math.round(p); let plan = false, own = false, kind = 'trim';
   const overlap = (o, q, m = 0) => o.ax === q.ax && o.s === q.s && Math.abs(o.p - q.p) < 0.6 && o.a0 < q.a1 + m && o.a1 > q.a0 - m && o.y0 < q.y1 + m && o.y1 > q.y0 - m;
@@ -358,18 +358,13 @@ export function buildMapMesh(map, probe = null) {
       for (let sg = -1; sg <= 1; sg += 2) for (const yy of [b.y0 + 0.07, b.y1 - 0.07]) strip('plain', alongX ? cx : cx + sg * (T / 2 + 0.02), yy, alongX ? cz + sg * (T / 2 + 0.02) : cz, alongX ? L + 0.02 : 0.05, 0.14, alongX ? 0.05 : L + 0.02, [0.2, 0.2, 0.21], null, 0.1);
       for (const sx of [-1, 1]) for (const sz of [-1, 1]) for (const yy of [b.y0 + 0.08, b.y1 - 0.08]) strip('plain', cx + sx * (w / 2 - 0.08), yy, cz + sz * (d / 2 - 0.08), 0.2, 0.17, 0.2, [0.12, 0.12, 0.13], null, 0.1);
     } else if (WALLISH.has(mat) && Math.max(w, d) >= 1 && h >= 1.8) {
-      // masonry trim: skirting, cornice cap, and vertical panel joints on long faces
+      // masonry trim: skirting and cornice cap
       const cap = Math.min(b.y1, 12) - 0.06;
       for (const [fx, fz] of [[0, 1], [0, -1], [1, 0], [-1, 0]]) {
         const alongX = fz !== 0, L = alongX ? w : d, p0x = cx + fx * w / 2, p0z = cz + fz * d / 2, o = 0.035, sx = alongX ? L : o * 2, sz = alongX ? o * 2 : L;
         if (b.y0 < 0.3) strip(mat, p0x, b.y0 + 0.09, p0z, sx + (alongX ? 0.06 : 0), 0.18, sz + (alongX ? 0 : 0.06), [tone * 0.86, tone * 0.86, tone * 0.88], null, 0.8);
         strip(mat, p0x, cap, p0z, sx + (alongX ? 0.1 : 0), 0.12, sz + (alongX ? 0 : 0.1), [tone * 1.04, tone * 1.04, tone * 1.04], null, 0.8);
         strip(mat, p0x, cap - 0.1, p0z, sx, 0.05, sz, [tone * 0.8, tone * 0.8, tone * 0.82], null, 0.5);
-        const nj = Math.floor(L / 2.4);
-        if (L > 3.6 && h > 2.4) for (let k = 1; k < nj; k++) {
-          const u = -L / 2 + k * (L / nj); if (written(alongX ? cx + u : p0x, alongX ? p0z : cz + u, fx, fz, 0.05, b.y0, b.y0 + 3)) continue;
-          strip('plain', alongX ? cx + u : p0x, b.y0 + h / 2, alongX ? p0z : cz + u, alongX ? 0.035 : 0.03, h - 0.4, alongX ? 0.03 : 0.035, [0.28, 0.28, 0.29], null, 0.1);
-        }
       }
     } else if (mat === 'wood' && Math.max(w, d) >= 1.2 && h >= 0.8) {
       // plank gaps and fence posts
@@ -509,7 +504,7 @@ export function buildMapMesh(map, probe = null) {
         if (d.y0 < 0.5) { const g = Math.max(1, Math.round(len / 4.4)); for (let i = 0; i < g; i++) { const u = (i + 0.5) * len / g, r = h1(i, 0), wide = Math.min(3, len / g - 0.6); if (r > 0.42 && wide > 2 && free(u, wide, 0.05, 2.9)) shop(u, 0, wide, (r - 0.42) / 0.58); else if (r > 0.2 && free(u, 1.4, 0.05, 2.3)) door(u, 0, (r * 7) % 1); else if (free(u, 1.2, 1, 1.5)) window_(u, 1.0, 1.15, 1.5, 0.5 + r); } }
         for (let f = 0; f < Math.floor((H - 3.5) / 3.1 + 0.05); f++) for (let i = 0; i < k; i++) { const u = (i + 0.5) * len / k, y = d.y0 + 3.5 + f * 3.1 + 0.75; if (y + wh > d.y1 - 0.3) continue; if (free(u, w, y, wh)) window_(u, y, w, wh, h1(i, f + 1)); }
       }
-      for (const [o, y, q] of [[0.10, d.y1 - 0.16, 0.3], [0.20, d.y1 - 0.02, 0.14]]) F('stone', len / 2, o, y, len, o * 2, q, TR); if (H > 6) for (const e of [0.12]) if (free(e, 0.12, d.y0 + 4, 1.5)) { const [x, z] = at(e, 0.1); put('metal', U.cyl, [x, d.y0 + H / 2, z], null, [0.055, H, 0.055], [0.36, 0.33, 0.30]); }
+      for (const [o, y, q] of [[0.10, d.y1 - 0.16, 0.3], [0.20, d.y1 - 0.02, 0.14]]) F('stone', len / 2, o, y, len, o * 2, q, TR);
     },
     tree(d) {
       const h = d.h || 5.2, s = d.s || 1, x = d.x, z = d.z, r = hash(x, z), pine = d.type === 'pine';
