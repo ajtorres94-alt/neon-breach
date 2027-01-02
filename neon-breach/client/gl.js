@@ -10,7 +10,8 @@ import { buildTextures } from './textures.js';
 import { createPost, TONE } from './post.js';
 import { createModels } from './models.js';
 import * as G from './geom.js';
-import { buildMapMesh, setCar, setProps } from './mapmesh.js';
+import { buildMapMesh, setCar, setProps, AWNING } from './mapmesh.js';
+import { createRain, ROOF_GLSL } from './rain.js';
 import { noteAtlas, noteMesh } from './notes.js';
 
 // ------------------------------------------------------------------ tiny matrix helpers (column-major)
@@ -96,7 +97,8 @@ uniform vec4 uLP[NL]; uniform vec3 uLC[NL]; uniform vec4 uLD[NL];   // dynamic l
 uniform float uMicro; uniform sampler2D uDet; uniform float uDetOn;
 uniform float uShadowOn; uniform float uShadowTexel; uniform float uShadowQ; uniform float uRim; uniform float uOutlineOn;
 #ifdef HDR
-uniform float uWorld; uniform float uWet; uniform float uCar; uniform float uLaid;                                                 // uWorld: 1 = the map itself; uWet: how much of this material can stand under water
+uniform float uWorld; uniform float uWet; uniform float uCar; uniform float uLaid;
+${ROOF_GLSL}vec2 ring(vec2 p, float s, float t){ vec2 i = floor(p), f = fract(p) - 0.5; float h = fract(sin(dot(i, vec2(127.1, 311.7)) + s) * 43758.5453), k = t * (1.1 + 0.6 * h) + h * 9.0, c = floor(k), u = k - c; vec2 d = f - (vec2(fract(h * 17.0 + c * 0.37), fract(h * 31.0 + c * 0.71)) - 0.5) * 0.5; float r = length(d), w = sin((r - u * 0.42) * 62.0) * smoothstep(0.07, 0.0, abs(r - u * 0.42)) * (1.0 - u); return d / max(r, 0.01) * w; }      // where a drop has just hit the water                                                 // uWorld: 1 = the map itself; uWet: how much of this material can stand under water
 /** One light on one surface: Lambert plus GGX highlight (Smith visibility, Schlick fresnel), in the game's light units. */
 vec3 brdf(vec3 n, vec3 v, vec3 l, vec3 alb, vec3 f0, float rough, vec3 bleed){
   float nl = dot(n, l), nv = max(dot(n, v), 0.02); vec3 h = normalize(l + v); float nh = max(dot(n, h), 0.0), vh = max(dot(v, h), 0.0), a = rough * rough, a2 = a * a;
@@ -179,6 +181,18 @@ void main(){
     vec3 tu = an.x > 0.7 ? vec3(0.0, 0.0, 1.0) : vec3(1.0, 0.0, 0.0), tv = an.y > 0.7 ? vec3(0.0, 0.0, 1.0) : vec3(0.0, 1.0, 0.0);
     n = normalize(n + (tu * g.x + tv * g.y) * uDetOn); glossy = dt.z * 1.5;
   }
+#ifdef HDR
+  float soaked = 0.0; vec3 runs = vec3(0.0); vec2 rip = vec2(0.0);
+  if (uRain > 0.0 && uEmit < 0.5) {                     // out in the rain: darker, smoother, water standing in the hollows with rings in it, and water running down whatever is upright. Nothing of it under a roof
+    soaked = uRain * (1.0 - smoothstep(0.08, 0.26, roofAt(vWorld.xz + gn.xz * 0.38) - vWorld.y));
+    if (soaked > 0.01) {
+      float flatK = smoothstep(0.75, 0.95, gn.y), sideK = 1.0 - smoothstep(0.3, 0.7, abs(gn.y)), por = uWet > 0.0 ? 1.0 : 0.0; base *= 1.0 - soaked * mix(0.10, 0.20, por);
+      if (flatK > 0.0 && por > 0.5) { float q = vnoise3(vWorld * 0.31).x * 0.58 + vnoise3(vec3(vWorld.x * 0.95, 7.0, vWorld.z * 0.95)).x * 0.30 + vnoise3(vWorld * 2.3).x * 0.12 + (0.36 - dot(texture2D(uTex, vUV).rgb, vec3(0.333))) * 0.28; wet = max(wet, smoothstep(0.455, 0.52, q) * flatK * soaked); damp = max(damp, soaked * flatK * 0.9);
+        float dr = length(uCam - vWorld); if (wet > 0.05 && dr < 16.0) rip = (ring(vWorld.xz * 3.4, 0.0, uTime2) + ring(vWorld.xz * 2.5 + 3.7, 5.0, uTime2) + ring(vWorld.xz * 5.1 + 1.3, 9.0, uTime2) * 0.7) * smoothstep(16.0, 7.0, dr) * wet; }
+      if (sideK > 0.0 && length(uCam - vWorld) < 18.0) { vec4 a = vnoise3(vec3(vWorld.x * 21.0, vWorld.y * 1.3 + uTime2 * 1.9, vWorld.z * 21.0)), b = vnoise3(vec3(vWorld.x * 4.0, vWorld.y * 0.35 + uTime2 * 0.12, vWorld.z * 4.0)); runs = (a.yzw - gn * dot(gn, a.yzw)) * vec3(1.0, 0.25, 1.0) * 0.09 * smoothstep(0.48, 0.70, b.x) * smoothstep(0.35, 0.75, a.x) * sideK * soaked; }
+    }
+  }
+#endif
   float flesh = 0.0;
 #ifdef HDR
   if (uSpec > 1.9) {                                    // wet meat (the Tether's tongue): buds and veins that move with it, and spit standing in the hollows. vUV.x runs round it, vUV.y along it
@@ -229,8 +243,8 @@ void main(){
 #ifdef HDR
   {
     vec3 V = normalize(uCam - vWorld), Ls = normalize(uSun); float ndl = max(dot(n, Ls), 0.0), sh = uShadowOn > 0.5 ? shadowAt(ndl) : 1.0, ds = uDynOn > 0.5 ? dynAt(vWorld, n) : 1.0; sh *= mix(0.25, 1.0, ds);
-    base *= 1.0 - 0.45 * max(damp * 0.7, wet); n = normalize(mix(n, gn, wet * 0.94)); float rough = clamp(0.93 - 0.52 * glossy, 0.24, 0.95), metalK = 0.0, dist = length(uCam - vWorld);
-    rough = mix(mix(rough, min(rough, 0.42), damp), 0.10 + min(dist * 0.004, 0.12), wet); if (flesh > 0.0) rough = flesh; vec3 bleed = vec3(0.0);
+    base *= 1.0 - 0.45 * max(damp * 0.7, wet); n = normalize(mix(n, gn, wet * 0.94)); if (soaked > 0.0) n = normalize(n + runs + vec3(rip.x, 0.0, rip.y) * 0.24); float rough = clamp(0.93 - 0.52 * glossy, 0.24, 0.95), metalK = 0.0, dist = length(uCam - vWorld);
+    rough = mix(mix(rough, min(rough, 0.42), damp), 0.10 + min(dist * 0.004, 0.12), wet); rough = mix(rough, min(rough, 0.30), soaked * 0.85); if (flesh > 0.0) rough = flesh; vec3 bleed = vec3(0.0);
 #ifdef GUNFX
     metalK = clamp(metal * 0.62, 0.0, 0.92); if (gunRough > 0.0) rough = gunRough;
 #endif
@@ -767,7 +781,7 @@ export function createRenderer(canvas, opts = {}) {
     gl.uniform1f(U.uLight, t.light * dim); gl.uniform1f(U.uBright, state.bright); gl.uniform1f(U.uDark, 0.8);
     gl.uniform3fv(U.uCam, state.cam); gl.uniform1f(U.uFlash, 0);
     gl.uniform1i(U.uDyn, 7); gl.uniformMatrix4fv(U.uDynVP, false, dyn.vp); gl.uniform1f(U.uDynOn, dyn.ready ? 1 : 0); fireU(U);
-    gl.uniform1f(U.uMist, state.mist || 0); gl.uniform1f(U.uTime2, (state.time || 0) % 600);
+    if (hdr) rain.uniforms(U, ROOFU, state.inVM ? 0 : state.rain); gl.uniform1f(U.uMist, state.mist || 0); gl.uniform1f(U.uTime2, (state.time || 0) % 600);
     gl.uniform1f(U.uFogOn, 1); gl.uniform1f(U.uShadowOn, shadowOk ? 1 : 0); gl.uniform1f(U.uShadowTexel, 1 / SHADOW_SIZE); gl.uniform1f(U.uShadowQ, state.shadowQ);
     gl.uniform1i(U.uTex, 0); gl.uniform1i(U.uShadow, 1); gl.uniformMatrix4fv(U.uVP, false, state.vp); gl.uniformMatrix4fv(U.uLightVP, false, state.lightVP);
   }
@@ -776,6 +790,10 @@ export function createRenderer(canvas, opts = {}) {
     gl.uniform1f(U.uRim, 0.12); gl.uniform1f(U.uOutlineOn, 0); gl.uniform1f(U.uOutline, 0); state.outlineW = 0; state.inVM = false; resetUC();
   }
 
+  // ---- rain (client/rain.js): the map of the roofs stays on unit 14, which the flames only need until their film has arrived
+  const rain = createRain(gl, program, tn), ROOFU = 14; let rainFor = null;
+  /** The falling part of it, inside the blended pass. wind: [x, z] m/s; lots: 0-1 how many drops */
+  function drawRain(t, dt, wind, lots) { if (!hdr || !state.raining) return 0; const n = rain.draw({ vp: state.vp, cam: state.cam, t, dt, LP, LC, LD, unit: ROOFU, k: 1, wind, lots, amb: state.theme.fog.map(c => 0.010 + c * 0.16) }); gl.useProgram(main.p); gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA); gl.disable(gl.CULL_FACE); boundMesh = null; return n; }
   // ---- Blender characters: same lighting, their own skinned program (client/models.js)
   let commonRev = 0; const modelRev = new Map();
   const models = createModels({ gl, ready() { state.onModels && state.onModels(); }, setScenery(car, props, index, big, bigIndex, scene, sceneIndex, ...more) { setCar(car); for (let i = 0; i < more.length; i += 2) setProps(more[i], more[i + 1]); setProps(props, index); setProps(big, bigIndex); setProps(scene, sceneIndex); const m = state.mapRef; if (m) { state.mapRef = null; setMap(m); boundMesh = null; state.curTex = ''; } }, program: (...a) => program(gl, ...a), FS: tn(FS), SH_FS, state, dirty() { boundMesh = null; state.curTex = ''; },
@@ -802,13 +820,13 @@ export function createRenderer(canvas, opts = {}) {
   function occlude() {
     if (!post) return; const v = { near: NEAR, far: FAR, tan: Math.tan(state.fov / 2), aspect: canvas.width / canvas.height }, b = viewBasis(), any = state.fx.ao > 0 || hdr && (state.fx.ssr > 0 || state.fx.air > 0);
     if (!any) return; if (state.fx.ao > 0) post.occlude(v, state.fx.ao);
-    if (hdr) { Object.assign(v, { r: b.r, u: b.u, f: b.f, cam: state.cam, time: (state.time || 0) % 600, LP, LC, LD }); if (state.fx.ssr > 0) post.reflect(v, state.fx.ssr); if (state.fx.air > 0) post.air(v, state.fx.air, state.theme.fog); }
+    if (hdr) { Object.assign(v, { r: b.r, u: b.u, f: b.f, cam: state.cam, time: (state.time || 0) % 600, LP, LC, LD, rain: state.rain * (state.wetK ?? 1) }); if (state.fx.ssr > 0) post.reflect(v, state.fx.ssr); if (state.fx.air > 0) post.air(v, state.fx.air, state.theme.fog); }
     gl.useProgram(main.p); bindDyn();
   }
   /** Finish the frame: bloom, edge smoothing, upscale and sharpen onto the canvas, then the outlines of teammates on top. lines: [{ tag, col: [r,g,b], a }] */
   let flatP = null, maskT = null, maskF = null, maskW = 0, maskH = 0, edgeP = null;
   function end(lines = []) {
-    if (post) { post.end(canvas.width, canvas.height, state.fx, state.theme && state.theme.grade, { list: state.heat || [], near: NEAR, far: FAR, t: performance.now() / 1000 % 600 }); state.heat = null; gl.useProgram(main.p); }
+    if (post) { post.end(canvas.width, canvas.height, state.fx, state.theme && state.theme.grade, { list: state.heat || [], near: NEAR, far: FAR, t: performance.now() / 1000 % 600, lens: state.lens || 0 }); state.heat = null; gl.useProgram(main.p); }
     if (lines.length || markList.length) outlines(lines); markList.length = 0; marks = null;
   }
   /** Each teammate's own shape is drawn flat into a small picture; whatever lies just outside it is the outline. */
@@ -856,7 +874,7 @@ void main(){ vec4 c = texture2D(uM, v), m = vec4(0.0); for (int i = 0; i < 12; i
     // (if the HDR targets can't be made after all, the shaders built for them are no use: start over without them)
     if (post) { try { post.begin(rw, rh, state.fx.samples || 1); } catch (e) { console.warn(e.message + '; post-processing off'); post = null; if (hdr) { let again = false; try { again = !sessionStorage.getItem('nb.nohdr'); sessionStorage.setItem('nb.nohdr', '1'); } catch { /* private window */ } if (again) location.reload(); } } }
     if (!post) { gl.bindFramebuffer(gl.FRAMEBUFFER, null); gl.viewport(0, 0, w, h); }
-    const dim = o.weather === 'rain' ? 0.72 : 1;
+    const dim = o.weather === 'rain' ? 0.72 : 1; state.raining = o.weather === 'rain'; state.rain = state.raining && hdr && texQ !== 'low' ? 1 : 0; if (hdr && o.weather === 'rain') { if (rainFor !== state.mapRef && state.mapRef) { rainFor = state.mapRef; rain.setMap(state.mapRef, AWNING.at, ROOFU); } rain.bind(ROOFU); }
     const proj = M4.perspective(M4.ident(), cam.fov, aspect, NEAR, FAR);
     state.hideCeil = !!cam.orbit || cam.y > 17;
     const view = M4.view(M4.ident(), cam.x, cam.y, cam.z, cam.yaw, cam.pitch, cam.roll || 0);
@@ -1056,14 +1074,14 @@ void main(){ vec4 c = texture2D(uM, v), m = vec4(0.0); for (int i = 0; i < 12; i
     gl.clear(gl.DEPTH_BUFFER_BIT);
     const proj = M4.perspective(M4.ident(), fov, canvas.width / canvas.height, 0.02, 20);
     state.vmP = Float32Array.from(proj); gl.uniformMatrix4fv(U.uVP, false, proj);
-    gl.uniform1f(U.uFogOn, 0); gl.uniform1f(U.uShadowOn, 0); gl.uniform1f(U.uDynOn, 0); fireU(U, true);
+    gl.uniform1f(U.uFogOn, 0); if (hdr) gl.uniform1f(U.uRain, 0); gl.uniform1f(U.uShadowOn, 0); gl.uniform1f(U.uDynOn, 0); fireU(U, true);
     gl.uniform3fv(U.uCam, [0, 0, 0]);
     gl.uniform3fv(U.uSun, [0.35, 0.8, 0.55]);
     gl.uniform1f(U.uLight, Math.max(1.0, state.theme.light) * (state.dim < 1 ? 0.85 : 1)); gl.uniform1f(U.uDark, 0.95);   // the gun in your hands stays close to its old brightness so it reads against the darker world
   }
   function endViewmodel() {
     state.inVM = false; gl.uniform1f(U.uRim, 0.12); uploadLights(false);
-    gl.uniformMatrix4fv(U.uVP, false, state.vp); gl.uniform1f(U.uFogOn, 1); gl.uniform1f(U.uShadowOn, shadowOk ? 1 : 0);
+    gl.uniformMatrix4fv(U.uVP, false, state.vp); gl.uniform1f(U.uFogOn, 1); if (hdr) gl.uniform1f(U.uRain, state.rain); gl.uniform1f(U.uShadowOn, shadowOk ? 1 : 0);
     gl.uniform1f(U.uDynOn, dyn.ready ? 1 : 0); fireU(U); gl.uniform3fv(U.uCam, state.cam); gl.uniform3fv(U.uSun, state.theme.sun); gl.uniform1f(U.uSpec, 0); setCommonLight(); resetUC();
   }
   function setCommonLight() { gl.uniform1f(U.uLight, state.theme.light * state.dim); gl.uniform1f(U.uDark, 0.8); }
@@ -1077,7 +1095,7 @@ void main(){ vec4 c = texture2D(uM, v), m = vec4(0.0); for (int i = 0; i < 12; i
     return { x: (cx / cw * 0.5 + 0.5) * canvas.width, y: (1 - (cy / cw * 0.5 + 0.5)) * canvas.height, w: cw };
   }
 
-  return { gl, setMap, resize, begin, occlude, end, flushCrowd, hdr, viewBasis, set wetK(v) { state.wetK = v; }, lit: { LP, LC, LD }, get post() { return post && post.info; }, character, survivorModel, survivor, models, onModels(f) { state.onModels = f; }, box, rbox, boxRot, limb, tube, sphere, blob, flame, heat, vmFlame, card, haze, viewBasis, texture, rotate, drawMesh, meshes, rboxMesh, capsuleMesh,
+  return { gl, rain: drawRain, roofAt: (x, z) => rain.roof ? rain.roof.at(x, z) : 0, set lens(v) { state.lens = v; }, setMap, resize, begin, occlude, end, flushCrowd, hdr, viewBasis, set wetK(v) { state.wetK = v; }, lit: { LP, LC, LD }, get post() { return post && post.info; }, character, survivorModel, survivor, models, onModels(f) { state.onModels = f; }, box, rbox, boxRot, limb, tube, sphere, blob, flame, heat, vmFlame, card, haze, viewBasis, texture, rotate, drawMesh, meshes, rboxMesh, capsuleMesh,
     transparent, lines, style, mark, loftMesh, live, drawBaked, drawStreet, setLights, span, beginViewmodel, endViewmodel, project, state, shadowOk, uploadTextures };
 }
 

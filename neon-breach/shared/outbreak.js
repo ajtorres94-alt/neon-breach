@@ -93,6 +93,11 @@ export const HITS = { push: 0.045, most: 6, trip: 1.1, tripSpecial: 2.6, steady:
 /** What the special infected and the bosses go over instead of round: things up to `high` metres, no more than `deep` metres across. */
 export const VAULT = { high: 1.45, deep: 2.8, sight: 15 };
 /** A throw: seconds from the key to the moment it leaves the hand, and to the end of the movement. */
+/** Broken limbs (Expert campaign): every blow from a special infected has this chance to break an arm or a leg; being held counts as one blow every `grip` seconds.
+ *  A leg: slower, no sprinting. An arm: the sights wander, the gun kicks and spreads more, and reloading, healing, reviving, throwing and swinging are slow. A medkit mends both. */
+export const LIMB = { chance: 0.10, grip: 2, arm: 1, leg: 2, leg_speed: 0.68, aim: 2.2, kick: 1.6, hands: 1.5, swing: 1.45, blow: 0.6 };
+/** Taking the bar off a rescue room: seconds. */
+export const UNBAR = 1.9;
 export const THROW = { release: 0.36, total: 0.78 };
 export const THROWABLES = ['pipe', 'molotov', 'bile'];
 

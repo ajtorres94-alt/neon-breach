@@ -2,6 +2,7 @@
 // each catches, climbs, wavers, sinks and goes out by itself, and leaves the ground scorched.
 import { burnPlan, WIND } from '/shared/fire.js';
 import { ITEMS } from '/shared/outbreak.js';
+import { NAMES } from './models.js';
 
 const FIRES = new Map(), SCORCH = [], SMOKES = new Map(), ALIGHT = new Map(); let boxes = () => [], gore = null;
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v)), ease = (v) => { v = clamp(v, 0, 1); return v * v * (3 - 2 * v); }, fr = (v) => v - Math.floor(v), h1 = (n) => fr(Math.sin(n * 127.1) * 43758.5453);
@@ -93,10 +94,52 @@ function drift(R, t, dt, cam) {
     const sp = Math.hypot(...q.v) || 1, n = q.v.map(v => v / sp), e = [q.p[0] - cam.x, q.p[1] - cam.y, q.p[2] - cam.z], r = [n[1] * e[2] - n[2] * e[1], n[2] * e[0] - n[0] * e[2], n[0] * e[1] - n[1] * e[0]], l = Math.hypot(...r) || 1, k = (1 - a) * (0.7 + 0.3 * Math.sin(t * 21 + i)); R.card(5, q.p, r.map(v => v / l * q.r * 1.7), n.map(v => v * (q.r * 2 + sp * 0.014)), [1.9 * k + 0.1, (0.85 - 0.55 * a) * k, 0.20 * (1 - a) * k, 1], 0.3);
   }
 }
-/** Flames on somebody who is on fire. b: { id, x, y, z, h: height, w: half width } */
-export function drawAlight(R, b, t, cam) {
-  const d = Math.hypot(b.x - cam.x, b.z - cam.z); if (d > 40) return; const n = d > 20 ? 2 : b.w > 0.6 ? 9 : 5;
-  for (let i = 0; i < n; i++) { const s = h1(b.id % 911 + i * 5.3), a = s * 6.283 + i * 2.4, k = 0.75 + 0.25 * Math.sin(t * (8 + s * 6) + i * 2); R.flame(b.x + Math.cos(a) * b.w * 0.7, b.y + b.h * (0.12 + 0.68 * i / n), b.z + Math.sin(a) * b.w * 0.7, (0.42 + 0.3 * s) * (1 + b.w * 0.5), (0.55 + 0.35 * s) * k * (1 + b.w * 0.4), s, 0.85); }
+// ---------------------------------------------------------------- bodies on fire
+// The fire belongs to the body: the skin burns in its own shader (client/models.js), and the flames here grow out of the limbs as they are posed this frame. Each tongue
+// is born on a limb, moves with it for a moment, then tears off and rises where it was let go, so a burning runner trails fire behind him.
+const LIMBS = [['pelvis', 'pelvis', 'spine', 0.15, 1.1], ['spine', 'spine', 'chest', 0.16, 1.3], ['chest', 'chest', 'neck', 0.17, 1.7], ['head', 'head', 'headTop', 0.10, 1.2], ...['L', 'R'].flatMap(q => [['ua' + q, 'ua' + q, 'la' + q, 0.060, 1.0], ['la' + q, 'la' + q, 'ha' + q, 0.050, 1.1], ['th' + q, 'th' + q, 'ca' + q, 0.085, 0.9], ['ca' + q, 'ca' + q, 'ft' + q, 0.065, 0.7]])], HEAVY = LIMBS.reduce((a, q) => a + q[4], 0);
+const BONE = new Map(NAMES.map((n, i) => [n, i])); let crowded = 1;
+/** A point on a limb, in the world: u along it, 0-1. */
+function onLimb(b, q, u) {
+  const P = b.pc && b.pc.p, J = b.pc && b.pc.m && b.pc.m.J, A = J && J[q[1]], E = J && (J[q[2]] || A); if (!P || !A) return null; const o = BONE.get(q[0]) * 12, B = P.B, r = [0, 1, 2].map(k => A[k] + (E[k] - A[k]) * u);
+  return [[0, 1, 2].map(k => B[o + k * 4] * r[0] + B[o + k * 4 + 1] * r[1] + B[o + k * 4 + 2] * r[2] + B[o + k * 4 + 3]), r[1]];
+}
+/** Keeps count of how each body burns. b: a zombie or its corpse; on: is it burning now. Leaves b.fz for the skin: [how strongly, how charred, how high it has climbed, seed]. */
+export function tendAlight(id, b, on, t) {
+  let f = ALIGHT.get(id); if (!f) { if (!on) { if (!b.fz || !b.fz[1]) b.fz = null; return; } ALIGHT.set(id, f = { k: 0, char: b.fz ? b.fz[1] : 0, front: 0.15, at: t, seed: h1(id % 991), T: [], puff: t, ember: t, v: [0, 0], p: null }); }
+  const dt = clamp(t - f.at, 0, 0.1); f.at = t; f.k = clamp(f.k + (on ? dt / 0.28 : -dt / 0.9), 0, 1); if (on) { f.front = Math.min(9, f.front + dt * 2.6); f.char = Math.min(1, f.char + dt / 3.2); }        // from the feet up in under a second
+  b.fz = [f.k * (0.90 + 0.10 * Math.sin(t * 17 + f.seed * 40)), f.char, f.front, f.seed]; if (!on && f.k <= 0 && !f.T.length) ALIGHT.delete(id);
+}
+export const burningNow = () => ALIGHT.size;
+/** The light of burning bodies: the nearest few, those close together sharing one. L: lights there are already (a burning street needs no more of them). */
+export function alightLights(list, cam, t, L, room) {
+  const out = []; for (const [id, b] of list.filter(q => ALIGHT.has(q[0])).sort((a, c) => Math.hypot(a[1].fx - cam.x, a[1].fz0 - cam.z) - Math.hypot(c[1].fx - cam.x, c[1].fz0 - cam.z))) {
+    const f = ALIGHT.get(id); if (Math.hypot(b.fx - cam.x, b.fz0 - cam.z) > 34) break; const g = out.find(q => Math.hypot(q.x - b.fx, q.z - b.fz0) < 2.6); if (g) { if (g.n < 4) { g.n++; for (let i = 0; i < 3; i++) g.c[i] *= 1.16; } continue; } if (out.length >= room || L.some(q => q.shadow && Math.hypot(q.x - b.fx, q.z - b.fz0) < 2)) continue;
+    const k = f.k * 0.52 * (1 + Math.sin(t * 21 + id) * 0.10 + Math.sin(t * 8.7 + id * 2) * 0.10); out.push({ x: b.fx + Math.sin(t * 7 + id) * 0.05, y: b.fy + 2.35, z: b.fz0, r: 6.2, c: [1.75 * k, 0.72 * k, 0.19 * k], n: 1 });
+  } return out;
+}
+/** Flames on a burning body. b: { pc, rx, ry, rz } (or a corpse: x, y, z), id, r: how wide it is beside an ordinary zombie, n: how many burn at the moment */
+export function drawAlight(R, id, b, t, cam, r = 1, n = 1) {
+  const f = ALIGHT.get(id); if (!f) return; const x = b.rx ?? b.x, y = b.ry ?? b.y, z = b.rz ?? b.z, d = Math.hypot(x - cam.x, z - cam.z), dt = clamp(t - (f.drawn || t), 0, 0.1); f.drawn = t; if (d > 45) { f.T.length = 0; return; }
+  if (f.p && dt > 0) { const k = 1 - Math.exp(-dt * 9); f.v[0] += (clamp((x - f.p[0]) / dt, -9, 9) - f.v[0]) * k; f.v[1] += (clamp((z - f.p[1]) / dt, -9, 9) - f.v[1]) * k; } f.p = [x, z];
+  const down = b.rx === undefined, wr = Math.sqrt(r), many = Math.max(3, Math.min(d < 9 ? 36 : d < 16 ? 22 : d < 26 ? 7 : 4, 340 / n)) * (r > 1.3 ? 1.5 : 1) * (down ? 0.7 : 1), big = d > 26 ? 1.7 : d > 16 ? 1.3 : 1, gx = WIND.x * WIND.k * 0.5, gz = WIND.z * WIND.k * 0.5;
+  const near = (p, by) => { const a = [cam.x - p[0], cam.y - p[1], cam.z - p[2]], l = Math.hypot(...a) || 1; return [p[0] + a[0] / l * by, p[1] + a[1] / l * by, p[2] + a[2] / l * by]; };
+  while (f.k > 0.15 && f.T.length < many * f.k) {                                                                              // new tongues, at any age at first so that they don't pulse together
+    let w = Math.random() * HEAVY, q = LIMBS[0]; for (const s of LIMBS) if ((w -= s[4]) <= 0) { q = s; break; } const u = Math.random(), at = onLimb(b, q, u); if (b.pc && b.pc.p && at && at[1] > f.front) break;
+    const life = 0.34 + Math.random() * 0.34; f.T.push({ q, u, an: Math.random() * 6.283, t0: t - (f.T.length ? 0 : Math.random() * 0.2) - Math.random() * 0.06, life, s: Math.random(), e: Math.random(), p: null, v: null }); if (Math.random() < 0.25) break;
+  }
+  // two broad sheets behind the body: it stands in the fire, dark against it
+  if (f.k > 0.05 && !down) for (let i = 0; i < 2; i++) { const at = onLimb(b, LIMBS[i ? 2 : 0], 0.3); if (!at || at[1] > f.front + 0.1) continue; const p = near(at[0], -0.14 * wr), h = (i ? 0.95 : 0.85) * wr * f.k * (0.9 + 0.12 * Math.sin(t * 9 + id + i * 2)); R.flame(p[0], p[1] - 0.22 * wr, p[2], (i ? 0.78 : 0.70) * r * big, h, f.seed + i * 0.43, 0.72 * f.k, clamp(-f.v[0] * 0.13 + gx * h, -0.6, 0.6), clamp(-f.v[1] * 0.13 + gz * h, -0.6, 0.6), 0.2); }
+  for (let i = f.T.length - 1; i >= 0; i--) {
+    const q = f.T[i], a = (t - q.t0) / q.life; if (a >= 1) { f.T.splice(i, 1); continue; }
+    if (a < 0.72 || !q.p) { const at = onLimb(b, q.q, q.u), rr = q.q[3] * r; if (at) { const o = at[0]; q.p = near([o[0] + Math.cos(q.an) * rr, o[1], o[2] + Math.sin(q.an) * rr], rr + 0.19); q.top = clamp(at[1] / 1.7, 0, 1.1); } else { q.p = [x + Math.cos(q.an) * 0.25 * r, y + (down ? 0.15 : 0.2 + q.u * 1.1 * r), z + Math.sin(q.an) * 0.25 * r]; q.top = 0.5; } q.v = null; }
+    else { q.v ||= [f.v[0] * 0.42, 0.5, f.v[1] * 0.42]; const k = Math.exp(-dt * 3.5); q.v[0] = q.v[0] * k + gx * (1 - k); q.v[2] = q.v[2] * k + gz * (1 - k); q.v[1] += (1.9 - q.v[1]) * (1 - k); for (let c = 0; c < 3; c++) q.p[c] += q.v[c] * dt; }
+    const sz = swell(a), h = (down ? 0.34 + 0.34 * q.e : 0.32 + 0.40 * q.e + 0.28 * q.top) * wr * big * (0.3 + 0.7 * sz), w = (0.30 + 0.24 * q.s) * wr * big * (0.35 + 0.65 * sz), rel = q.v ? [f.v[0] - q.v[0], f.v[1] - q.v[2]] : f.v;
+    R.flame(q.p[0], q.p[1] - 0.05, q.p[2], w, Math.max(0.1, h), 100 + q.s + 0.001 * i, Math.min(1, 0.25 + sz) * (0.35 + 0.65 * f.k), clamp(-rel[0] * 0.10 * (q.v ? 0.3 : 1) + gx * h, -h, h), clamp(-rel[1] * 0.10 * (q.v ? 0.3 : 1) + gz * h, -h, h), a < 0.72 ? a * 0.5 : 0.36 + (a - 0.72) * 2);
+  }
+  if (f.k > 0.1 && d < 24) R.haze(x, y + (down ? 0.3 : 0.95 * wr), z, 1.15 * wr, [1.0, 0.34, 0.06], 0.13 * f.k);
+  if (f.k > 0.3 && d < 32 && t > f.puff) { f.puff = t + 0.13 * Math.max(1, n / 5) * (0.7 + Math.random() * 0.6); const at = onLimb(b, LIMBS[2], 0.8); puff(at ? { x: at[0][0], y: at[0][1] - 0.2, z: at[0][2] } : { x, y: y + 0.4, z }, t, 0, 0.55); }
+  if (f.k > 0.3 && d < 20 && t > f.ember) { f.ember = t + 0.05 * Math.max(1, n / 4); const at = onLimb(b, LIMBS[Math.floor(Math.random() * LIMBS.length)], Math.random()); if (at) spark(at[0][0], at[0][1] - 0.3, at[0][2], t, 0.7); }
 }
 
 // ---------------------------------------------------------------- smoke

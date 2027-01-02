@@ -265,13 +265,18 @@ let spaceNow = 'street';
 /** Where the listener stands: 'street' (long, open echo), 'room' (short and close) or 'tunnel' (long and hard). */
 export function setSpace(k) { if (!buses || !buses.spaces || k === spaceNow) return; spaceNow = k; for (const [n, g] of Object.entries(buses.spaces)) g.gain.setTargetAtTime(n === k ? 1 : 0, ctx.currentTime, 0.18); }
 
-/** Rain ambience on/off (two layers: broadband hiss + low rumble). */
+/** Rain on/off, in four layers: the hiss of it far and wide, drops close by, the patter on a roof over your head, and water running. mixRain says how they stand to each other. */
 export function setRain(on) {
   if (!ctx) return;
   if (on && !rainNodes) {
-    const mk = (type, f, q, gain) => { const src = ctx.createBufferSource(); src.buffer = noiseBuf; src.loop = true; const fl = ctx.createBiquadFilter(); fl.type = type; fl.frequency.value = f; fl.Q.value = q; const g = ctx.createGain(); g.gain.value = gain; src.connect(fl); fl.connect(g); g.connect(buses.sfx); src.start(0, Math.random() * 3); return src; };
-    rainNodes = [mk('bandpass', 4200, 0.35, 0.07), mk('lowpass', 500, 0.5, 0.1)];
-  } else if (!on && rainNodes) { for (const s of rainNodes) { try { s.stop(); } catch (e) { /* already stopped */ } } rainNodes = null; }
+    const mk = (type, f, q, sway = 0) => { const src = ctx.createBufferSource(); src.buffer = noiseBuf; src.loop = true; const fl = ctx.createBiquadFilter(); fl.type = type; fl.frequency.value = f; fl.Q.value = q; const g = ctx.createGain(); g.gain.value = 0.0001; src.connect(fl); fl.connect(g); g.connect(buses.sfx); const L = [src]; if (sway) { const o = ctx.createOscillator(), a = ctx.createGain(); o.frequency.value = sway; a.gain.value = f * 0.25; o.connect(a); a.connect(fl.frequency); o.start(); L.push(o); } src.start(0, Math.random() * 3); return { L, g }; };
+    rainNodes = { hiss: mk('bandpass', 4200, 0.35, 0.07), near: mk('highpass', 6800, 0.4, 0.11), roof: mk('bandpass', 620, 0.7, 0.09), low: mk('lowpass', 320, 0.5), at: 0 }; mixRain(0, 0);
+  } else if (!on && rainNodes) { for (const k of ['hiss', 'near', 'roof', 'low']) for (const s of rainNodes[k].L) { try { s.stop(); } catch (e) { /* already stopped */ } } rainNodes = null; }
+}
+/** under: 0 out in it, 1 under a roof. Under a roof the hiss goes dull and far away, the roof drums, and single drops fall nearby. */
+export function mixRain(under, t) {
+  if (!ctx || !rainNodes) return; const u = under, set = (k, v) => rainNodes[k].g.gain.setTargetAtTime(v, ctx.currentTime, 0.12); set('hiss', 0.085 - 0.065 * u); set('near', 0.030 * (1 - u)); set('roof', 0.018 + 0.095 * u); set('low', 0.10 + 0.03 * u);
+  if (t > rainNodes.at) { rainNodes.at = t + 0.12 + Math.random() * (u > 0.5 ? 0.9 : 0.35); play('drip', { vol: 0.25 + Math.random() * 0.5, pan: Math.random() * 1.6 - 0.8 }); }
 }
 
 // ------------------------------------------------------------------ music
@@ -409,6 +414,11 @@ Object.assign(SOUNDS, {
   rescue: (t, v) => { tone('music', t, 98, 98, 3, 0.3 * v, 'sawtooth', 0, { a: 0.3, lp: 600, send: 0.6, hold: 1 }); tone('music', t + 0.5, 147, 147, 2.5, 0.2 * v, 'sawtooth', 0, { a: 0.3, lp: 800, send: 0.6, hold: 1 }); tone('sfx', t, 60, 60, 3, 0.2 * v, 'sine', 0, { a: 1, hold: 1 }); },
   squeak: (t, v, p) => { for (let i = 0; i < 3; i++) tone('sfx', t + i * 0.27, 720 + (i % 2) * 130, 1250, 0.09, 0.16 * v, 'triangle', p, { a: 0.01, send: 0.3 }); },
   whistle: (t, v, p) => { for (const [d, l] of [[0, 0.12], [0.2, 0.5]]) { tone('sfx', t + d, 2350, 2280, l, 0.1 * v, 'square', p, { a: 0.01, send: 0.4 }); tone('sfx', t + d, 2440, 2390, l, 0.09 * v, 'square', p, { a: 0.01, send: 0.4 }); } },
+  drip: (t, v, p) => { const f = 900 + Math.random() * 1500; tone('sfx', t, f, f * 1.7, 0.035, 0.05 * v, 'sine', p || 0, { a: 0.001, send: 0.35 }); noise('sfx', t, 0.014, 0.05 * v, 'highpass', 4200, 3000, p || 0, { a: 0.0006, send: 0.2 }); },
+  stepwet: (t, v) => { const f = 0.85 + Math.random() * 0.3; noise('sfx', t, 0.09, 0.20 * v, 'lowpass', 620 * f, 160, 0, { a: 0.002 }); noise('sfx', t + 0.006, 0.17, 0.17 * v, 'bandpass', 2600 * f, 900, 0, { a: 0.008, q: 0.7, send: 0.08 }); noise('sfx', t + 0.07, 0.11, 0.07 * v, 'highpass', 5200, 3200, 0, { a: 0.02 }); },
+  barslide: (t, v, p) => { noise('sfx', t, 0.40, 0.30 * v, 'bandpass', 520, 900, p, { a: 0.05, q: 2.2, send: 0.2 }); noise('sfx', t + 0.03, 0.34, 0.10 * v, 'bandpass', 2300, 1700, p, { a: 0.06, q: 1.4 }); for (const d of [0.05, 0.17, 0.30]) tone('sfx', t + d, 210 + d * 130, 170, 0.05, 0.10 * v, 'triangle', p, { a: 0.002 }); },
+  bardrop: (t, v, p) => { for (const [d, k, f] of [[0, 1, 240], [0.16, 0.55, 310], [0.27, 0.3, 275]]) { tone('sfx', t + d, f, f * 0.6, 0.09, 0.42 * v * k, 'triangle', p, { a: 0.001, send: 0.25 }); noise('sfx', t + d, 0.06, 0.34 * v * k, 'lowpass', 1500, 400, p, { a: 0.001, send: 0.2 }); } },
+  bonebreak: (t, v, p) => { for (const d of [0, 0.045, 0.07]) noise('sfx', t + d, 0.035, 0.55 * v, 'bandpass', 2600 - d * 9000, 900, p || 0, { a: 0.0008, q: 1.2, send: 0.12 }); tone('sfx', t, 130, 55, 0.14, 0.5 * v, 'triangle', p || 0, { a: 0.001 }); noise('sfx', t + 0.05, 0.16, 0.22 * v, 'lowpass', 700, 180, p || 0, { a: 0.004 }); },
   door:   (t, v, p) => { noise('sfx', t, 0.5, 0.25 * v, 'lowpass', 600, 200, p, { a: 0.02, send: 0.3 }); clack(t + 0.45, v, p, 1400); },
   molotov:(t, v, p) => { noise('sfx', t, 0.2, 0.5 * v, 'highpass', 3000, 1500, p, { a: 0.001 }); noise('sfx', t + 0.05, 1.5, 0.25 * v, 'lowpass', 1600, 400, p, { a: 0.1, send: 0.4 }); },
 });

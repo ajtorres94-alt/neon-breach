@@ -11,7 +11,7 @@ import {
 import { makeBot, botThink, BOT_NAMES } from './bots.js';
 import { Streaks, UNIT_WIDS } from './streaks.js';
 import { Outbreak } from './outbreak.js';
-import { SURVIVOR_NAMES, DIFFICULTY } from '../shared/outbreak.js';
+import { LIMB, SURVIVOR_NAMES, DIFFICULTY } from '../shared/outbreak.js';
 import { obWeapon, cleanKit, EMPTY } from '../shared/gunsmith.js';
 import { isSide, slotOf, MELEE } from '../shared/weapons.js';
 
@@ -138,7 +138,7 @@ export class Room {
   }
   /** Copy a survivor's body (position, health, items, state) to another player: a joining human replaces a bot, a bot replaces a leaver. */
   takeOver(to, from) {
-    const keys = ['x', 'y', 'z', 'vx', 'vy', 'vz', 'yaw', 'pitch', 'hp', 'tmp', 'downs', 'downHp', 'down', 'dead', 'closet', 'alive', 'kit', 'pills', 'thr', 'found', 'kits', 'wpn', 'maxFlow', 'deadAt', 'bileUntil', 'spawnI', 'startK', 'from', 'way', 'grp', 'kills', 'ck', 'sk', 'int', 'grounded', 'crouch'];
+    const keys = ['x', 'y', 'z', 'vx', 'vy', 'vz', 'yaw', 'pitch', 'hp', 'tmp', 'downs', 'limb', 'downHp', 'down', 'dead', 'closet', 'alive', 'kit', 'pills', 'thr', 'found', 'kits', 'wpn', 'maxFlow', 'deadAt', 'bileUntil', 'spawnI', 'startK', 'from', 'way', 'grp', 'kills', 'ck', 'sk', 'int', 'grounded', 'crouch'];
     for (const k of keys) if (from[k] !== undefined) to[k] = from[k];
     to.owned = new Set(from.owned || ['pistol']); to.team = 0; to.squad = from.squad; to.carryKey = from.carryKey;
     to.pinBy = from.pinBy || null; if (to.pinBy) to.pinBy.pinV = to;
@@ -441,7 +441,7 @@ export class Room {
       this.emit({ e: 'shot', id: p.id, w: wid, o: [r2(origin[0]), r2(origin[1]), r2(origin[2])], ends: [] });
       return;
     }
-    const spread = ads ? w.adsSpread : w.spread;
+    const spread = (ads ? w.adsSpread : w.spread) * (this.ob && p.limb & LIMB.arm ? LIMB.aim : 1) + (this.ob && p.limb & LIMB.arm && ads ? 0.006 : 0);
     const ends = [];
     for (let i = 0; i < w.pellets; i++) {
       let d = dir;

@@ -87,6 +87,7 @@ The horde itself is cheap: every common walks downhill on one **flow field** (a 
 ```
 server/index.js        HTTP static + /api/rooms + WebSocket entry (three public rooms: two Campaign, one Versus)
 server/room.js         lobby, match lifecycle, hitscan; hands Campaign/Versus to the Outbreak
+client/rain.js          rain: drops, splashes and runoff on the graphics card, and the map of the roofs that keeps it all out of dry places
 server/pings.js        pings: what may be pointed out, who hears it, what the AI teammates do about it (shared/pings.js, client/pings.js)
 server/outbreak.js     Outbreak rules: survivors (downs, revives, items, closets, safe rooms), infected AI + abilities, pins, projectiles, chapters, Versus halves
 server/director.js     the AI Director (intensity, pacing, spawns, bosses, items, crescendo, finale)

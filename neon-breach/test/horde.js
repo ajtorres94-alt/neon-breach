@@ -76,7 +76,7 @@ for (const [diff, n] of [['easy', 3], ['normal', 2], ['hard', 1], ['expert', 0]]
   for (let i = 0; i < 6 && !v.dead; i++) { ob.goDown(v, null, 'common'); if (!v.dead) { k++; v.down = false; v.hp = 30; } } ok(k === n && v.dead, `${diff}: goes down ${k} time(s), the next one is death`);
 }
 { const { ob, tick, V, me } = make('blackout'), v = V.find(p => p !== me), nd = onWay(ob, 60, 3); V.forEach((q, i) => put(q, nd.x + i * 0.4, nd.z)); ob.die(v, null, 'common'); tick(SURV.closetWait - 2); ok(v.dead && !v.closet, 'the dead wait first'); tick(4);
-  ok(v.alive && v.closet && ob.flowOf(v.closet.out.x, 0, v.closet.out.z) > 60, 'then stand in a closet further along the route'); const c = v.closet; Object.assign(me, { x: c.out.x, y: 0, z: c.out.z, yaw: Math.atan2(-(c.x - c.out.x), -(c.z - c.out.z)) }); ob.onUse(me, 1); tick(0.5); ok(!v.closet && v.alive && !ob.closed.has(c.door), 'a teammate opens the door and they are back');
+  ok(v.alive && v.closet && ob.flowOf(v.closet.out.x, 0, v.closet.out.z) > 60, 'then stand in a closet further along the route'); const c = v.closet; Object.assign(me, { x: c.out.x, y: 0, z: c.out.z, yaw: Math.atan2(-(c.x - c.out.x), -(c.z - c.out.z)) }); ob.onUse(me, 1); tick(0.6); ok(v.closet && me.use && me.use.kind === 'unbar', 'the bar takes a moment'); ob.onUse(me, 0); tick(0.1); ok(!me.use && v.closet, 'letting go of the key stops it'); ob.onUse(me, 1); tick(2.2); ok(!v.closet && v.alive && !ob.closed.has(c.door), 'a teammate opens the door and they are back');
   ok(ob.base.closets.length >= 4, `${ob.base.closets.length} closets in the chapter`); }
 
 console.log(fails ? `\n${fails} FAILED` : '\nHorde OK'); process.exit(fails ? 1 : 0);

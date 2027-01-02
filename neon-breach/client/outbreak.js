@@ -4,7 +4,7 @@ import { roomOf } from '/shared/maps.js';
 import { bodiesOf } from './gorescape.js';
 import { drawHeli, heliAt, heliBeam } from './heli.js';
 import { drawUsables, drawBeacons, beaconLights, flips, resetUsables } from './usables.js';
-import { HELI, INF, ITEMS, SURV, ST, KIND_IDS, SPECIALS, isCommon, unpackEnts, HUD_CUT, THROW } from '/shared/outbreak.js';
+import { LIMB, HELI, INF, ITEMS, SURV, ST, KIND_IDS, SPECIALS, isCommon, unpackEnts, HUD_CUT, THROW } from '/shared/outbreak.js';
 import { WEAPONS, MODES } from '/shared/weapons.js';
 import { P, raycast, dirFromAngles } from '/shared/physics.js';
 import { drawInfected, drawCorpse, drawBody, drawObItem, drawDyn, drawPanel, drawClaws } from './infected.js';
@@ -12,7 +12,7 @@ import { actionDown, actionPressed, input } from './input.js';
 import { settings, OPERATORS } from './settings.js';
 import * as audio from './audio.js';
 import { noteAt } from './notes.js';
-import { initBlaze, clearBlaze, addBlaze, fireLight, drawBlaze, drawAlight, drawSmoke, smokeAt } from './blaze.js';
+import { initBlaze, clearBlaze, addBlaze, fireLight, drawBlaze, drawAlight, tendAlight, alightLights, drawSmoke, smokeAt } from './blaze.js';
 import { drawThrowable, tumble } from './throwables.js';
 import { apeTurns } from './models.js';
 import { newRag } from './ragdoll.js';
@@ -41,7 +41,7 @@ export const OB = {
   heli: null, falls: new Map(), light: true, beam: true,
   ents: new Map(), corpses: [], oj: new Map(), ar: [], st: null, dynKey: '',
   splats: [], me: null, msgUntil: 0, chapterMsg: null, groanAt: 0, cueAt: {}, tension: 0, hordeAt: -99, bruteOn: false, weeperNear: 0,
-  ghost: false, cls: null, nospawn: '', leap: null, useHeld: false, healHeld: false, lastAtk: new Map(), blows: new Map(), plain: new Set(), swat: new Map(), ripAt: new Map(), tongues: new Map(), licks: new Map(), pounds: new Map(), did: new Map(), winds: new Map(), threw: new Map(), upAt: new Map(), uses: new Map(), pinned: new Map(), cries: new Map(), vomits: [], bileT: 0, stam: SURV.stamina, stamAt: 0, winded: false, sprinting: false, doorK: new Map(), dealt: [],
+  ghost: false, cls: null, nospawn: '', leap: null, useHeld: false, healHeld: false, lastAtk: new Map(), blows: new Map(), plain: new Set(), swat: new Map(), ripAt: new Map(), tongues: new Map(), licks: new Map(), pounds: new Map(), did: new Map(), winds: new Map(), threw: new Map(), upAt: new Map(), uses: new Map(), pinned: new Map(), cries: new Map(), vomits: [], bileT: 0, stam: SURV.stamina, stamAt: 0, winded: false, sprinting: false, doorK: new Map(), bars: new Map(), dealt: [],
 };
 
 export function init(ctx) { C = ctx; buildDom(); window.__ob = OB; }
@@ -83,7 +83,7 @@ function syncDyn(key) {
 
 export function onMatch(m) {
   OB.ents.clear(); OB.corpses = []; OB.oj.clear(); OB.heli = null; OB.falls.clear(); resetUsables(); resetCars(); OB.blows.clear(); OB.plain.clear(); OB.swat.clear(); OB.ripAt.clear(); OB.tongues.clear(); OB.licks.clear(); OB.pinned.clear(); OB.pounds.clear(); OB.did.clear(); OB.winds.clear(); OB.threw.clear(); OB.upAt.clear(); OB.cries.clear(); OB.ar = []; clearBlaze(); initBlaze(() => C.game.map.boxes, C.gore); OB.dynKey = '__'; OB.chapterMsg = null; OB.ghost = false; OB.cls = null; OB.tension = 0; OB.bruteOn = false;
-  loadThrow(); OB.stam = SURV.stamina; OB.winded = OB.sprinting = false; OB.doorK.clear(); OB.dealt = []; OB.found = new Set(); OB.kits = {}; if (MODES[m.mode] && MODES[m.mode].outbreak) { loadKits(); loadMelee(); } sendKit();
+  loadThrow(); OB.stam = SURV.stamina; OB.winded = OB.sprinting = false; OB.doorK.clear(); OB.bars.clear(); OB.dealt = []; OB.found = new Set(); OB.kits = {}; if (MODES[m.mode] && MODES[m.mode].outbreak) { loadKits(); loadMelee(); } sendKit();
   OB.info = m.ob || {}; document.body.classList.toggle('outbreak', !!(MODES[m.mode] && MODES[m.mode].outbreak));
   if (MODES[m.mode] && MODES[m.mode].outbreak) { audio.setMusic('dread'); C.banner(`CHAPTER ${OB.info.chapter || ''} · ${(OB.info.name || '').toUpperCase()}`, '#e8e2d0', 3200); }
 }
@@ -126,7 +126,7 @@ export function onSnapshot(s) {
       let e = OB.ents.get(id);
       if (!e) { e = { id, k: KIND_IDS[ki], rx: x, ry: y, rz: zz, ra: a, walk: Math.random() * 6, speed: 0, seed: (id * 0.6180339) % 1, born: t, pc: {}, vis: true, visAt: 0 }; OB.ents.set(id, e); }
       if (Math.hypot(x - e.rx, zz - e.rz) > 8) { e.rx = x; e.ry = y; e.rz = zz; }
-      e.tx = x; e.ty = y; e.tz = zz; e.ta = a; e.st = st; e.hp = hp; e.pin = pin; e.rage = rage; e.seenAt = t;
+      e.tx = x; e.ty = y; e.tz = zz; e.ta = a; e.st = st; e.hp = hp; e.pin = pin; e.hot = e.k === 'weeper' && rage > 9; e.rage = e.hot ? (rage - 10) * 1.8 : rage; e.seenAt = t;
     }
     for (const id of [...OB.ents.keys()]) if (!seen.has(id)) OB.ents.delete(id);
   }
@@ -176,6 +176,11 @@ export function update(dt, t) {
   for (let i = OB.corpses.length - 1; i >= 0; i--) if (t - OB.corpses[i].t0 > 13.5) OB.corpses.splice(i, 1);
   const set = C.game.map && C.game.map.safe, shut = new Set((OB.dynKey || '').split(','));
   if (set) for (const d of set) { const v = OB.doorK.get(d.id) ?? (shut.has(d.id) ? 0 : 1); OB.doorK.set(d.id, clamp(v + (shut.has(d.id) ? -1 : 1) * dt * 3.2, 0, 1)); }
+  for (const c of (C.game.map && C.game.map.closets) || []) {                                                        // the bars of the rescue rooms
+    const shutNow = shut.has(c.door), by = [...S().players.values()].find(p => p.o && p.o.ud === c.door); let q = OB.bars.get(c.door); if (!q) OB.bars.set(c.door, q = { k: shutNow ? 0 : 1, open: shutNow ? 0 : 1 });
+    const was = q.k; q.k = !shutNow ? Math.min(1, q.k + dt * 2.5) : by ? Math.min(0.995, Math.max(q.k, q.k + (by.o.u / 100 - q.k) * Math.min(1, dt * 16))) : Math.max(0, q.k - dt * 4); if (shutNow) q.open = 0; else if (q.k > 0.86) q.open = Math.min(1, q.open + dt * 1.9);
+    for (const [at, n, v] of [[0.14, 'barslide', 0.8], [0.46, 'barslide', 1], [0.97, 'bardrop', 1]]) if (was < at && q.k >= at) audio.play(n, C.spatial(c.out.x, (c.y || 0) + 1, c.out.z, v));
+  }
   ambientAudio(t);
 }
 
@@ -187,7 +192,7 @@ export function onEvent(ev) {
     case 'zd': {
       const e = OB.ents.get(ev.i), p = s.players.get(ev.i);
       const yaw = e ? e.ra : p ? p.ra : 0;
-      OB.corpses.push({ k: KIND_IDS[ev.k] || 'common', x: ev.x, y: ev.y, z: ev.z, yaw, seed: e ? e.seed : 0.5, t0: t, hs: ev.hs, fire: ev.w === 1, rag: ev.k !== KIND_IDS.indexOf('spider') ? newRag({ pose: e && e.pc && e.pc.p && t - (e.visT || 0) < 0.5 ? e.pc.p : null, v: e ? [e.pvx || 0, 0, e.pvz || 0] : [0, 0, 0], h: ev.h, hs: ev.hs, fire: ev.w === 1, k: KIND_IDS[ev.k] || 'common', boxes: C.game.map.boxes, x: ev.x, y: ev.y, z: ev.z, t }) : null });
+      OB.corpses.push({ k: KIND_IDS[ev.k] || 'common', x: ev.x, y: ev.y, z: ev.z, yaw, seed: e ? e.seed : 0.5, t0: t, hs: ev.hs, fire: ev.w === 1, bid: ev.w === 1 || e && e.lit ? ev.i : undefined, fz: e && e.fz || null, out: t + 3.5 + Math.random() * 4, rag: ev.k !== KIND_IDS.indexOf('spider') ? newRag({ pose: e && e.pc && e.pc.p && t - (e.visT || 0) < 0.5 ? e.pc.p : null, v: e ? [e.pvx || 0, 0, e.pvz || 0] : [0, 0, 0], h: ev.h, hs: ev.hs, fire: ev.w === 1, k: KIND_IDS[ev.k] || 'common', boxes: C.game.map.boxes, x: ev.x, y: ev.y, z: ev.z, t }) : null });
       if (OB.corpses.length > 70) OB.corpses.shift();
       OB.ents.delete(ev.i);
       C.spark([ev.x, ev.y + (ev.hs ? 1.55 : 1.1), ev.z], ev.hs ? 14 : 7, [0.5, 0.04, 0.04], ev.hs ? 4 : 3);
@@ -216,6 +221,7 @@ export function onEvent(ev) {
     case 'pills': if (ev.id === myId) C.toast('+50 TEMPORARY HEALTH', '#7dffb0'); audio.play('pills', ev.id === myId ? {} : { vol: 0.4 }); return true;
     case 'usestart': if (ev.v === myId && ev.id !== myId) C.toast(`${who1(s.players.get(ev.id))} IS REVIVING YOU`, '#8ef'); return true;
     case 'usecancel': return true;
+    case 'limb': { const me = ev.id === myId, n = ev.k === LIMB.arm ? 'ARM' : 'LEG', p = s.players.get(ev.id); audio.play('bonebreak', me ? {} : p ? sp(p.rx, p.ry + 1, p.rz, 1) : {}); if (me) { C.toast(`YOUR ${n} IS BROKEN · A MEDKIT MENDS IT`, '#ff6a5a'); s.shake = 1; } else if (s.team === 0) C.toast(`${who1(p)} HAS A BROKEN ${n}`, '#ff9a7a'); return true; }
     case 'biled': if (ev.id === myId) { OB.bileT = t; audio.play('bile'); } return true;
     case 'vomit': { OB.did.set(ev.i, { k: 'vomit', t0: t }); const e = ent(ev.i); OB.vomits.push({ x: ev.x, y: ev.y, z: ev.z, a: ev.a, t }); voice(ev.i, 'bloater', e, 1.2); return true; }
     case 'pop': {                                                          // nothing is left of him but what flies
@@ -301,9 +307,9 @@ export function moveOpts(t, want, dt) {
   const hp = s.hp + (o.tp || 0);
   // sprint: five seconds' worth of stamina, back after a breather; run it dry and it takes a second's worth to go again
   if (OB.stam <= 0) OB.winded = true; else if (OB.stam >= SURV.staminaMin) OB.winded = false;
-  const go = !!want && !o.lk && !OB.winded && OB.stam > 0 && o.st === ST.OK; OB.sprinting = go;
+  const lame = o.lb & LIMB.leg, go = !!want && !lame && !o.lk && !OB.winded && OB.stam > 0 && o.st === ST.OK; OB.sprinting = go;
   if (go) { OB.stam = Math.max(0, OB.stam - dt); OB.stamAt = t; } else if (t - OB.stamAt > SURV.staminaWait) OB.stam = Math.min(SURV.stamina, OB.stam + dt * SURV.stamina / SURV.staminaBack);
-  return { speed: (hp < SURV.limpBelow ? SURV.limp : SURV.run) * weapon(s.cur).move * (go ? SURV.sprint : 1), sprinting: go, lock: !!o.lk, crouchSpeed: SURV.walkCrouch };
+  return { speed: (hp < SURV.limpBelow ? SURV.limp : SURV.run) * (lame ? LIMB.leg_speed : 1) * weapon(s.cur).move * (go ? SURV.sprint : 1), sprinting: go, lock: !!o.lk, crouchSpeed: SURV.walkCrouch };
 }
 /** Follow the server position while locked (pinned, downed, being dragged, reviving). */
 export function followServer(dt) {
@@ -347,8 +353,14 @@ export function actions(t, ctl, eye) {
 
 // ------------------------------------------------------------------ lights
 const LAMP = 1.1;                      // lamps and flashlights: 10% brighter than before, against darker surroundings
+/** Who is on fire, the living and the bodies: a corpse goes on burning for some seconds and stays charred. */
+function tendFires(t) {
+  let n = 0; for (const e of OB.ents.values()) { e.lit = e.k === 'weeper' ? !!e.hot : !!(e.rage & 4); if (e.lit) n++; if (e.lit || e.fz) tendAlight(e.id, e, e.lit, t); }
+  for (const c of OB.corpses) if (c.bid !== undefined) { const on = t < c.out; if (on) n++; tendAlight(c.bid, c, on, t); } OB.hotN = n;
+}
 export function extraLights(cam, t) {
-  const out = [], s = S(); if (third()) { const b = S().body, a = S().yaw + (S().outA || 0); out.push({ x: b.x + Math.sin(a) * 1.3, y: b.y + 2.3, z: b.z + Math.cos(a) * 1.3, r: 7.5, c: [0.95, 0.84, 0.68] }); }               // so that you can see what is being done to you if (OB.heli) { const q = heliBeam(OB.heli, t, s.body); if (Math.hypot(q.at[0] - cam.x, q.at[2] - cam.z) < 34) out.push({ x: q.o[0], y: q.o[1], z: q.o[2], r: 44, c: [3.0, 3.15, 3.5], dir: q.dir, cone: 0.965 }); }
+  const out = [], s = S(); if (third()) { const b = S().body, a = S().yaw + (S().outA || 0); out.push({ x: b.x + Math.sin(a) * 1.3, y: b.y + 2.3, z: b.z + Math.cos(a) * 1.3, r: 7.5, c: [0.95, 0.84, 0.68] }); }               // so that you can see what is being done to you
+  if (OB.heli) { const q = heliBeam(OB.heli, t, s.body); if (Math.hypot(q.at[0] - cam.x, q.at[2] - cam.z) < 34) out.push({ x: q.o[0], y: q.o[1], z: q.o[2], r: 44, c: [3.0, 3.15, 3.5], dir: q.dir, cone: 0.965 }); }
   for (const f of OB.falls.values()) if (Math.hypot(f.x - cam.x, f.z - cam.z) < 26 && out.length < 2) { const k = 0.8 + 0.2 * Math.sin(t * 17 + f.x); out.push({ x: f.x + 0.35, y: C.game.map.pickups[f.id].y + 0.35, z: f.z, r: 8, c: [1.25 * k, 0.16 * k, 0.09 * k] }); }
   if (s.team === 0 && s.alive && OB.light) { const f = dirFromAngles(s.yaw, s.pitch), L = (weapon(s.cur).light || 1) * LAMP; out.push({ x: cam.x + Math.cos(s.yaw) * 0.25, y: cam.y - 0.12, z: cam.z - Math.sin(s.yaw) * 0.25, r: 28 * (L > LAMP ? 1.35 : 1), c: [1.35 * L, 1.28 * L, 1.1 * L], dir: f, cone: L > LAMP ? 0.8 : 0.87 }); }
   if (isGhost()) out.push({ x: cam.x, y: cam.y + 0.6, z: cam.z, r: 26, c: [0.62, 0.5, 0.46] });                                        // a ghost sees in the dark, so it can pick its spot; nobody else sees this light
@@ -357,6 +369,7 @@ export function extraLights(cam, t) {
   if (out.length < 5) out.push(...beaconLights(C.game.map, cam, t, 5 - out.length > 1 ? 2 : 1));
   for (const a of OB.ar) if (a[1] === 'acid' && out.length < 5 && Math.hypot(a[2] - cam.x, a[4] - cam.z) < 26) { const k = Math.min(1, a[6]) * (0.85 + 0.15 * Math.sin(t * 6 + a[0])); out.push({ x: a[2], y: a[3] + 0.5, z: a[4], r: 6, c: [0.30 * k, 0.52 * k, 0.05 * k] }); }
   for (const a of OB.ar) if (a[1] === 'fire' && out.length < 5) { const l = fireLight(a, t); if (l) out.push(l); }
+  tendFires(t); if (out.length < 5) out.push(...alightLights([...[...OB.ents.values()].map(e => [e.id, (e.fx = e.rx, e.fy = e.ry, e.fz0 = e.rz, e)]), ...OB.corpses.filter(c => c.bid !== undefined).map(c => [c.bid, (c.fx = c.x, c.fy = c.y - 0.6, c.fz0 = c.z, c)])], cam, t, out, 5 - out.length));
   for (const q of OB.oj.values()) if (q.k === 'molotov' && out.length < 5) out.push({ x: q.rx, y: q.ry, z: q.rz, r: 5, c: [1.1, 0.5, 0.14] });
   return out;
 }
@@ -426,7 +439,7 @@ export function drawWorld(R, t, cam) {
   // closed dynamic pieces, the alarm panel, the radio
   if (map && map.props) drawUsables(R, map, OB.st, cam, t);
   drawCars(R, map, cam, Math.min(0.1, Math.max(0, t - (OB.carT || t)))); OB.carT = t;
-  if (map && map.dyn) for (const d of map.dyn) { if (d.kind === 'oil' || d.kind === 'table' || d.kind === 'tableup') continue; if (d.kind === 'safedoor') { const q = map.safe.find(x => x.id === d.id), z = roomOf(map, q), b = d.box, ax = b.x1 - b.x0 > b.z1 - b.z0; drawDyn(R, { ...d, open: OB.doorK.get(d.id) ?? 0, locked: ((OB.st || {}).lk || '').split(',').includes(d.id), into: Math.sign(ax ? (z.z0 + z.z1) / 2 - q.z : (z.x0 + z.x1) / 2 - q.x) || 1 }, t); } else if (map.boxes.includes(d.box)) drawDyn(R, d, t); }
+  if (map && map.dyn) for (const d of map.dyn) { if (d.kind === 'oil' || d.kind === 'table' || d.kind === 'tableup') continue; if (d.kind === 'safedoor') { const q = map.safe.find(x => x.id === d.id), z = roomOf(map, q), b = d.box, ax = b.x1 - b.x0 > b.z1 - b.z0; drawDyn(R, { ...d, open: OB.doorK.get(d.id) ?? 0, locked: ((OB.st || {}).lk || '').split(',').includes(d.id), into: Math.sign(ax ? (z.z0 + z.z1) / 2 - q.z : (z.x0 + z.x1) / 2 - q.x) || 1 }, t); } else if (d.kind === 'closet') { if (Math.hypot(d.box.x0 - cam.x, d.box.z0 - cam.z) < 60) { const q = OB.bars.get(d.id) || { k: 0, open: 0 }, c = map.closets.find(c => c.door === d.id), b = d.box; drawDyn(R, { ...d, bar: q.k, open: q.open, out: c ? Math.sign(b.x1 - b.x0 > b.z1 - b.z0 ? c.out.z - (b.z0 + b.z1) / 2 : c.out.x - (b.x0 + b.x1) / 2) || 1 : 1 }, t); } } else if (map.boxes.includes(d.box)) drawDyn(R, d, t); }
   const st = OB.st || {};
   if (map && map.crescendos) map.crescendos.forEach((c, i) => {
     const a = (st.al || [])[i] || [0, 0, '', 0], near = (q) => Math.hypot(q.x - cam.x, q.z - cam.z) < 50, on = (k) => a[0] === 2 || a[2].includes(k);
@@ -488,7 +501,7 @@ export function drawTransparent(R, t, cam) {
     if (k === 'pipe') R.sphere(x, y + 0.12, z, 0.25 + Math.sin(t * (6 + (6 - left) * 3)) * 0.05, 0.25, 0.25, [1, 0.2, 0.1], 1, Math.sin(t * (6 + (6 - left) * 3)) > 0 ? 0.5 : 0.1);
   }
   drawBlaze(R, OB.ar, t, cam); OB.blind = drawSmoke(R, OB.ar, t, cam);
-  for (const e of OB.ents.values()) if (e.k !== 'weeper' && e.rage & 4 && e.vis !== false) drawAlight(R, { id: e.id, x: e.rx, y: e.ry, z: e.rz, h: (INF[e.k] || INF.common).low || (INF[e.k] || INF.common).h, w: (INF[e.k] || INF.common).r }, t, cam);
+  { const N = OB.hotN || 1; for (const e of OB.ents.values()) if (e.fz && e.vis !== false) drawAlight(R, e.id, e, t, cam, (INF[e.k] || INF.common).r / INF.common.r, N); for (const c of OB.corpses) if (c.fz && c.bid !== undefined) drawAlight(R, c.bid, c, t, cam, (INF[c.k] || INF.common).r / INF.common.r, N); }
   for (const o of OB.oj.values()) if (o.k === 'molotov' && o.M) { const q = [o.rx + o.M[3] * 0.19, o.ry + o.M[4] * 0.19, o.rz + o.M[5] * 0.19]; R.flame(q[0], q[1] - 0.05, q[2], 0.2, 0.34, 0.3, 1); R.haze(...q, 0.45, [1, 0.45, 0.1], 0.35); }
   // webs: whoever is stuck stands in a tangle of strands tied to the ground and the nearest walls, with a sheet of it round the legs
   for (const e of OB.ents.values()) { if (e.k !== 'spider' || !e.pin) continue; const v = s.players.get(e.pin); if (!v) continue; const me = e.pin === C.game.myId; web(R, me ? s.body.x : v.rx, me ? s.body.y : v.ry, me ? s.body.z : v.rz, e.pin, t, me); }
@@ -527,7 +540,7 @@ function flesh(id, k) {
 }
 /** Your own body is seen from behind: pinned by a Lurker, a Tether or a Rammer. */
 const OUTSIDE = new Set(['lurker', 'tether', 'rammer']);
-export const third = () => { const s = S(), o = OB.me; if (!active() || s.team !== 0 || !s.alive || !o) return false; if (o.st !== ST.PINNED) return false; const q = o.pb && (OB.ents.get(o.pb) || s.players.get(o.pb)), k = q && (q.k || q.o && KIND_IDS[q.o.cl]); return OUTSIDE.has(k); };
+export const third = () => { const s = S(), o = OB.me; if (!active() || s.team !== 0 || !s.alive || !o) return false; if (o.uk === 'b') return true; if (o.st !== ST.PINNED) return false; const q = o.pb && (OB.ents.get(o.pb) || s.players.get(o.pb)), k = q && (q.k || q.o && KIND_IDS[q.o.cl]); return OUTSIDE.has(k); };
 /** Flat on your back with your own eyes (the Brute, the Vanguard, a car): 0 standing, 1 down. */
 export const floored = () => { const o = OB.me; return o && o.fl && !third() ? 1 : 0; };
 /** Which infected have a voice of their own: <kind>_idle and <kind>_atk (art/sounds.py). */
@@ -548,9 +561,10 @@ function heldNow() {
 export function survivorPose(pl, t) {
   if (!pl.o) return null;
   const lowNow = pl.o.st === ST.DOWN || pl.o.st === ST.PINNED || !!pl.o.fl, was0 = OB.upAt.get(pl.id); if (lowNow) OB.upAt.set(pl.id, t); const rise = lowNow || was0 == null ? 0 : Math.max(0, 1 - (t - was0) / 0.55); if (!lowNow && was0 != null && !rise) OB.upAt.delete(pl.id);
-  const life = pl.al && pl.o.st === ST.OK ? (pl.hp || 0) + (pl.o.tp || 0) : 100, step = pl.step || track(pl, t, life < 40);
+  const life = pl.al && pl.o.st === ST.OK ? (pl.hp || 0) + (pl.o.tp || 0) : 100, step = pl.step || track(pl, t, life < 40 || !!(pl.o.lb & LIMB.leg));
   if (pl.o.st === ST.DOWN) { const by = [...S().players.values()].find(q => q.o && q.o.ut === pl.id && q.o.u != null && q.id !== pl.id); return { al: false, deadAt: t - 3, death: { type: 'back', push: [Math.sin(pl.ra), Math.cos(pl.ra)], t0: t - 3, hs: false }, pin: { how: by ? 'helped' : 'down', u: 1, yaw: pl.ra, p: by ? by.o.u / 100 : 0 } }; }
   if (pl.al && pl.o.st === ST.OK && pl.o.u != null && (pl.o.uk === 'r' || pl.o.uk === 'h')) { const q = pl.o.ut !== pl.id && S().players.get(pl.o.ut), d = q ? [q.rx - pl.rx, q.rz - pl.rz] : null, use = OB.uses.get(pl.id) || t; if (!OB.uses.has(pl.id)) OB.uses.set(pl.id, t); return { speed: 0, step, pin: { how: pl.o.uk === 'r' ? 'help' : 'heal', u: t - use, yaw: d && Math.hypot(...d) > 0.1 ? Math.atan2(-d[0], -d[1]) : pl.ra } }; } OB.uses.delete(pl.id);
+  if (pl.al && pl.o.st === ST.OK && pl.o.uk === 'b' && OB.bars.has(pl.o.ud)) { const m = C.game.map, c = m.closets.find(c => c.door === pl.o.ud), b = m.dyn.find(d => d.id === c.door).box; return { speed: 0, step, pin: { how: 'bar', u: 1, p: OB.bars.get(c.door).k, yaw: Math.atan2(c.out.x - (b.x0 + b.x1) / 2, c.out.z - (b.z0 + b.z1) / 2) } }; }
   if (pl.o.fl) return { al: false, deadAt: t - 3, death: { type: 'back', push: [Math.sin(pl.id), Math.cos(pl.id)], t0: t - (pl.o.fl === 1 ? 0.45 : 3) } };
   if (pl.o.st !== ST.PINNED) { if (OB.pinned.has(pl.id)) OB.pinned.delete(pl.id); return { step, rise }; }
   const by = holder(pl.id), kind = by && kindOf(by), me = pl.id === C.game.myId, x = me ? S().body.x : pl.rx, z = me ? S().body.z : pl.rz;
@@ -576,6 +590,9 @@ export function drawViewmodel(R, t, cam) {
 export const itemColor = (k) => k.startsWith('part') ? (wanted(partOf(k)) && (performance.now() / 1000) % 0.9 < 0.22 ? [1, 1, 1] : SLOT_COLORS[partOf(k).key]) : k === 'medkit' || k === 'pills' ? [0.45, 1, 0.55] : k === 'ammo' ? [1, 0.82, 0.3] : ['pipe', 'molotov', 'bile'].includes(k) ? [1, 0.55, 0.25] : [0.85, 0.93, 1];
 /** What you carry, as small pictures (no words): only shown while you have it. */
 const svg = (c, d) => `<svg viewBox="0 0 24 24" width="17" height="17" fill="${c}" aria-hidden="true">${d}</svg>`;
+const BROKEN = { 1: 'BROKEN ARM', 2: 'BROKEN LEG', 3: 'BROKEN ARM + LEG' };
+/** Is this player's own arm broken? */
+export const armBroken = () => active() && !!((OB.me || {}).lb & LIMB.arm);
 const ICON = {
   kit: svg('#ff5d73', '<path d="M8 6V4h8v2h5v14H3V6zm2 0h4V5.6h-4zM10.7 9v2.7H8v2.6h2.7V17h2.6v-2.7H16v-2.6h-2.7V9z" fill-rule="evenodd"/>'),
   pills: svg('#7dffb0', '<path d="M7 3h10v4H7zM6 8h12v13H6zm2.5 4v5h7v-5z" fill-rule="evenodd"/>'),
@@ -624,7 +641,7 @@ export function drawHud(h, W, H, t) {
   if (o.u != null) {
     h.lineWidth = 7; h.strokeStyle = 'rgba(0,0,0,0.5)'; h.beginPath(); h.arc(cx, cy + 70, 30, 0, 7); h.stroke();
     h.strokeStyle = o.uk === 'h' ? '#ff6b80' : '#7fe0ff'; h.beginPath(); h.arc(cx, cy + 70, 30, -Math.PI / 2, -Math.PI / 2 + o.u / 100 * Math.PI * 2); h.stroke();
-    h.font = '700 13px system-ui'; h.textAlign = 'center'; h.fillStyle = '#fff'; h.fillText(o.uk === 'h' ? 'HEALING' : (o.ut === C.game.myId ? 'BEING REVIVED' : 'REVIVING'), cx, cy + 122);
+    h.font = '700 13px system-ui'; h.textAlign = 'center'; h.fillStyle = '#fff'; h.fillText(o.uk === 'h' ? 'HEALING' : o.uk === 'b' ? 'TAKING THE BAR OFF' : (o.ut === C.game.myId ? 'BEING REVIVED' : 'REVIVING'), cx, cy + 122);
   }
   // being revived by someone else
   const rev = [...s.players.values()].find(p => p.o && p.o.ut === C.game.myId && p.o.u != null && p.id !== C.game.myId);
@@ -726,7 +743,7 @@ function usePrompt() {
       const Z = roomOf(map, d), inside = b.x > Z.x0 && b.x < Z.x1 && b.z > Z.z0 && b.z < Z.z1, shut = map.boxes.includes(b0), lk = ((OB.st || {}).lk || '').split(',').includes(d.id);
       return lk ? `HOLD ${key('use')}TO UNLOCK${inside ? '' : ' (3 SECONDS FROM OUTSIDE)'}` : `${key('use')}${shut ? 'OPEN' : 'CLOSE'}${inside ? ' · HOLD TO LOCK' : ''}`;
     } }
-  for (const c of map.closets || []) if (map.boxes.includes((map.dyn.find(d => d.id === c.door) || {}).box) && Math.hypot(c.out.x - b.x, c.out.z - b.z) < 2.6) return `${key('use')}OPEN THE DOOR`;
+  for (const c of map.closets || []) if (map.boxes.includes((map.dyn.find(d => d.id === c.door) || {}).box) && Math.hypot(c.out.x - b.x, c.out.z - b.z) < 2.6) return `${key('use')}HOLD: TAKE THE BAR OFF`;
   const fx = -Math.sin(s.yaw), fz = -Math.cos(s.yaw); let table = '';
   for (const p of map.props || []) if (p.kind === 'table') {
     const h = map.dyn.find(d => d.id === p.id).box, w = map.dyn.find(d => d.id === p.id + 'b').box, up = map.boxes.includes(w), q = up ? w : h; if (!up && !map.boxes.includes(h)) continue;
@@ -742,7 +759,7 @@ function usePrompt() {
   const pt = best && (bs < 0.6 || benchNear() < 0) && partOf(best); OB.promptCol = pt ? slotCss(pt.key) : null; if (pt) return `${key('use')}TAKE ${pt.p.name.toUpperCase()} · ${pt.label.toUpperCase()}`;
   if (!(best && bs < 0.6) && benchNear() >= 0) return `${key('use')}GUNSMITH'S BENCH`;
   if (best) { const n = WEAPONS[best] || MELEE[best] ? (WEAPONS[best] || MELEE[best]).name : (ITEMS[best] || {}).name || best.toUpperCase(); return `${key('use')}${best === 'ammo' ? 'REFILL AMMO' : 'PICK UP ' + n}`; }
-  if (o.it && o.it.includes('k') && s.hp < 99) return '';
+  if (o.it && o.it.includes('k') && (s.hp < 99 || o.lb)) return '';
   return '';
 }
 
@@ -796,7 +813,7 @@ export function updateHUD(t) {
     const bw = o2.bw && !down;
     const hv = down ? o2.dh / SURV.downHp * 100 : hp, col = down ? '#ff4040' : hv > 39 ? '#4cd964' : hv > 24 ? '#ffb020' : '#ff4040';
     const far = !dead && !closet && map.starts.length > 1 && (o2.wy ?? -1) !== (o.wy ?? -1) ? `<em class="far">${o2.wy != null ? placeOf(o2.wy) : map.meetName}</em>` : '';                 // on another way in: where
-    const badge = dead ? 'DEAD' : closet ? 'CLOSET' : down ? 'DOWN' : o2.st === ST.PINNED ? 'PINNED' : bw ? 'B&W' : '';
+    const badge = dead ? 'DEAD' : closet ? 'CLOSET' : down ? 'DOWN' : o2.st === ST.PINNED ? 'PINNED' : bw ? 'B&W' : o2.lb ? BROKEN[o2.lb] : '';
     const items = `${o2.it && o2.it.includes('k') ? '<i class="it kit"></i>' : ''}${o2.it && o2.it.includes('p') ? '<i class="it pil"></i>' : ''}${o2.it && /[pmb]$/.test(o2.it) ? '<i class="it thr"></i>' : ''}`;
     return `<div class="mate ${dead ? 'dead' : o2.st === ST.PINNED ? 'held' : ''}"><div class="nm">${esc(p.name)}${p.bot ? ' <em>BOT</em>' : ''}${badge ? ` <b class="bd">${badge}</b>` : ''}${far}<span class="its">${items}<span>${dead ? '' : Math.round(down ? o2.dh : hp + tmp)}</span></span></div><div class="bar"><i style="width:${dead ? 0 : clamp(hv, 0, 100)}%;background:${col}"></i>${!down && tmp ? `<s style="left:${clamp(hp, 0, 100)}%;width:${clamp(tmp, 0, 100 - hp)}%"></s>` : ''}</div></div>`;
   }).join('');
@@ -805,7 +822,7 @@ export function updateHUD(t) {
   if (s.team === 0) {
     const it = o.it || '', th = (it.match(/[pmb]$/) || [''])[0], thN = { p: 'PIPE BOMB', m: 'MOLOTOV', b: 'BILE JAR' }[th] || '';
     const k = (a) => { const n = keyHint(a); return n ? `<kbd>${esc(n)}</kbd>` : ''; };
-    setH('ob-items', `${it.includes('k') ? `<span class="on" title="Medkit">${k('heal')}${ICON.kit}</span>` : ''}${it.includes('p') ? `<span class="on" title="Pills">${k('pills')}${ICON.pills}</span>` : ''}${th ? `<span class="on" title="${thN}">${k('throwi')}${ICON[th]}</span>` : ''}${cut >= 1 ? '' : `<span class="on">${k('melee')}SHOVE</span><span class="${OB.light ? 'on' : ''}">${k('light')}LIGHT</span>${weapon(s.cur).laser ? `<span class="${OB.beam ? 'on' : ''}">${k('beam')}LASER</span>` : ''}`}`);
+    setH('ob-items', `${o.lb ? `<span class="broken">${BROKEN[o.lb]}</span>` : ''}${it.includes('k') ? `<span class="on" title="Medkit">${k('heal')}${ICON.kit}</span>` : ''}${it.includes('p') ? `<span class="on" title="Pills">${k('pills')}${ICON.pills}</span>` : ''}${th ? `<span class="on" title="${thN}">${k('throwi')}${ICON[th]}</span>` : ''}${cut >= 1 ? '' : `<span class="on">${k('melee')}SHOVE</span><span class="${OB.light ? 'on' : ''}">${k('light')}LIGHT</span>${weapon(s.cur).laser ? `<span class="${OB.beam ? 'on' : ''}">${k('beam')}LASER</span>` : ''}`}`);
   } else setH('ob-items', '');
   // the note you are standing in front of, in plain type
   { const q = s.alive && !OB.ghost && map.notes ? noteAt(map, s.body.x, s.body.y + 1.5, s.body.z, s.yaw) : null, near = q && t - (s.killAt || -9) > 1 && (!ringing || q.kind === 'note'); setH('ob-read', near ? `<p class="${q.kind}">${esc(q.text)}</p>` : ''); }

@@ -45,7 +45,7 @@ const GAIT = {
   common: { hunch: 0.3 }, lurker: { hunch: 0.5, prowl: true }, tether: { hunch: 0.2 }, bloater: { hunch: 0.02, wide: 0.2, out: 0.3 }, spitter: { hunch: 0.34 }, brute: { hunch: 0.42, wide: 0.24, out: 0.34 }, weeper: { hunch: 0.22 }, rammer: { hunch: 0.36, wide: 0.19, out: 0.3 }, crawler: { hunch: 0.3, prone: true }, vanguard: { hunch: 0.2, wide: 0.2, out: 0.3, guard: true },
 };
 
-const NAMES = ['pelvis', 'spine', 'chest', 'neck', 'head', 'uaL', 'laL', 'haL', 'uaR', 'laR', 'haR', 'thL', 'caL', 'ftL', 'thR', 'caR', 'ftR'];
+export const NAMES = ['pelvis', 'spine', 'chest', 'neck', 'head', 'uaL', 'laL', 'haL', 'uaR', 'laR', 'haR', 'thL', 'caL', 'ftL', 'thR', 'caR', 'ftR'];
 /** Skinning matrices: x' = R*(x - rest)*S + T, packed as three vec4 rows per bone. */
 function pack(J, R, T, S, headless, st) {
   const B = new Float32Array(BONES * 12);
@@ -317,27 +317,40 @@ export function poseSoldier(J, q) {
 const VS = `
 attribute vec4 aP; attribute vec2 aT; attribute vec4 aJ; attribute vec4 aW;
 uniform mat4 uVP; uniform mat4 uLightVP; uniform vec4 uB[${BONES * 3}]; uniform vec4 uQ; uniform vec3 uTints[5];
+uniform vec4 uAlight; varying vec4 vAlight; varying vec3 vRest;
 varying vec3 vWorld; varying vec2 vUV; varying vec4 vLP; varying vec3 vCol; varying vec3 vR0; varying vec3 vR1; varying vec3 vR2;
 void main(){
   vec4 p = vec4(aP.xyz * uQ.w + uQ.xyz, 1.0), r0 = vec4(0.0), r1 = vec4(0.0), r2 = vec4(0.0);
   for (int k = 0; k < 4; k++) { float w = k == 0 ? aW.x : k == 1 ? aW.y : k == 2 ? aW.z : aW.w; int b = int((k == 0 ? aJ.x : k == 1 ? aJ.y : k == 2 ? aJ.z : aJ.w) + 0.5) * 3; r0 += uB[b] * w; r1 += uB[b + 1] * w; r2 += uB[b + 2] * w; }
   vec4 w = vec4(dot(r0, p), dot(r1, p), dot(r2, p), 1.0);
-  vWorld = w.xyz; vUV = aT; vLP = uLightVP * w; vCol = uTints[int(aP.w * 65535.0 + 0.5)]; vR0 = r0.xyz; vR1 = r1.xyz; vR2 = r2.xyz;
+  vWorld = w.xyz; vUV = aT; vLP = uLightVP * w; vCol = uTints[int(aP.w * 65535.0 + 0.5)]; vR0 = r0.xyz; vR1 = r1.xyz; vR2 = r2.xyz; vAlight = uAlight; vRest = p.xyz;
   gl_Position = uVP * w;
 }`;
-/** The crowd version: everything a figure needs sits in one row of a float texture, so one draw call covers every figure that shares a mesh. Texels 0-50 bones, 51-55 tints, 56 (burn, glow). */
+/** The crowd version: everything a figure needs sits in one row of a float texture, so one draw call covers every figure that shares a mesh. Texels 0-50 bones, 51-55 tints, 56 (burn, glow), 57 on fire (client/blaze.js). */
 const ROW = 64, MAXN = 320, VSI = VS.replace(`uniform vec4 uB[${BONES * 3}]; uniform vec4 uQ; uniform vec3 uTints[5];`, `attribute float aI; uniform sampler2D uCrowd; uniform vec4 uQ; varying vec3 vBurn;
 vec4 tx(float c) { return texture2DLod(uCrowd, vec2((c + 0.5) / ${ROW}.0, (aI + 0.5) / ${MAXN}.0), 0.0); }`)
-  .replace('int b = int(', 'float b = floor(').replace('+ 0.5) * 3;', '+ 0.5) * 3.0;').replace('uB[b] * w', 'tx(b) * w').replace('uB[b + 1] * w', 'tx(b + 1.0) * w').replace('uB[b + 2] * w', 'tx(b + 2.0) * w').replace('vCol = uTints[int(aP.w * 65535.0 + 0.5)];', 'vCol = tx(51.0 + floor(aP.w * 65535.0 + 0.5)).xyz; vBurn = tx(56.0).xyz;');
+  .replace('int b = int(', 'float b = floor(').replace('+ 0.5) * 3;', '+ 0.5) * 3.0;').replace('uB[b] * w', 'tx(b) * w').replace('uB[b + 1] * w', 'tx(b + 1.0) * w').replace('uB[b + 2] * w', 'tx(b + 2.0) * w').replace('vCol = uTints[int(aP.w * 65535.0 + 0.5)];', 'vCol = tx(51.0 + floor(aP.w * 65535.0 + 0.5)).xyz; vBurn = tx(56.0).xyz;').replace('vAlight = uAlight;', 'vAlight = tx(57.0);');
 const crowdFS = (fs) => fs.replace('uniform vec3 uBurn;', 'varying vec3 vBurn;').replace(/uBurn/g, 'vBurn');
+/** Fire on the skin itself. vAlight: how strongly it burns, how charred it is, how high the fire has climbed (metres up the body at rest), a seed.
+ *  The skin blackens in patches, glows in the cracks, and thin fire runs up over it, thickest along the outline. All of it is fixed to the body, so it moves with every limb. */
+const ALIGHT_FS = `
+  vec3 fireGlow = vec3(0.0);
+  if (vAlight.x + vAlight.y > 0.01) {
+    vec3 rp = vRest; float c1 = vnoise3(rp * 6.5 + vAlight.w * 31.0).x, c2 = vnoise3(rp * 24.0 + 5.0).x, reach = smoothstep(0.0, 0.30, vAlight.z - rp.y + (c1 - 0.5) * 0.7);
+    float ch = smoothstep(0.0, 0.30, vAlight.y * reach * 1.25 - c1 * 0.62 - c2 * 0.22), fr = 1.0 - abs(dot(n, normalize(uCam - vWorld)));
+    base = mix(base, vec3(0.030, 0.024, 0.021) * (0.45 + 1.1 * c2), ch * 0.94); uSpecM *= 1.0 - 0.5 * ch;
+    float cr = 1.0 - abs(2.0 * vnoise3(rp * 41.0 + vAlight.w * 7.0).x - 1.0); cr *= cr; cr *= cr; fireGlow += vec3(1.30, 0.20, 0.022) * cr * cr * ch * smoothstep(0.42, 0.72, c1 * 0.5 + vnoise3(rp * 11.0 + 2.0).x * 0.5) * (0.10 + 0.90 * vAlight.x) * (0.55 + 0.9 * vnoise3(vec3(rp.xz * 5.0, uTime2 * 1.7)).x) * 1.3;
+    float f = vnoise3(vec3(rp.x * 15.0, rp.y * 5.0 - uTime2 * 4.2, rp.z * 15.0) + vAlight.w * 19.0).x * 0.52 + vnoise3(vec3(rp.x * 37.0, rp.y * 13.0 - uTime2 * 9.0, rp.z * 37.0)).x * 0.30 + vnoise3(vec3(rp.x * 5.0, rp.y * 3.0 - uTime2 * 2.0, rp.z * 5.0) + 3.0).x * 0.18;
+    f = smoothstep(0.53 - 0.13 * fr, 0.80 - 0.10 * fr, f) * vAlight.x * reach; fireGlow += mix(vec3(1.05, 0.15, 0.012), vec3(2.30, 1.10, 0.27), f) * f * f * 1.15;
+  }`;
 /** Turn the world fragment shader into the character one (same lights, fog and tone-mapping). */
 export function skinFS(fs) {
   const swap = (s, a, b) => { if (!s.includes(a)) throw new Error('models.js: shader changed, missing ' + a); return s.replace(a, b); };
-  fs = swap(fs, 'varying vec3 vNor;', 'varying vec3 vR0; varying vec3 vR1; varying vec3 vR2; uniform sampler2D uNrm; uniform sampler2D uMsk; uniform vec3 uBurn;');
+  fs = swap(fs, 'varying vec3 vNor;', 'varying vec3 vR0; varying vec3 vR1; varying vec3 vR2; varying vec4 vAlight; varying vec3 vRest; uniform sampler2D uNrm; uniform sampler2D uMsk; uniform vec3 uBurn;');
   fs = swap(fs, 'vec3 n = normalize(vNor);', 'vec3 tn = texture2D(uNrm, vUV).xyz * 2.0 - 1.0, mk = texture2D(uMsk, vUV).rgb; vec3 n = normalize(vec3(dot(vR0, tn), dot(vR1, tn), dot(vR2, tn))); float uSpecM = mk.g * 0.85; float uEmitM = max(max(uEmit, uBurn.z), mk.b * min(1.0, uBurn.y - 2.0 * step(1.9, uBurn.y)));');
-  fs = fs.split('col += vec3(uFlash);').join('col += vec3(uFlash) + vec3(1.0, 0.62, 0.04) * smoothstep(0.42, 0.7, mk.b) * step(1.9, uBurn.y) * (uBurn.y - 2.0) * EYEK;'); fs = fs.replace(/uniform vec3 uBurn;/, 'uniform vec3 uBurn;\n#ifdef HDR\n#define EYEK 2.4\n#else\n#define EYEK 0.6\n#endif\n');                    // the eyes of the infected glow yellow (their glow is passed as 2 + g)
+  fs = fs.split('col += vec3(uFlash);').join('col += fireGlow * EYEK * 0.42 + vec3(uFlash) + vec3(1.0, 0.62, 0.04) * smoothstep(0.42, 0.7, mk.b) * step(1.9, uBurn.y) * (uBurn.y - 2.0) * EYEK;'); fs = fs.replace(/uniform vec3 uBurn;/, 'uniform vec3 uBurn;\n#ifdef HDR\n#define EYEK 2.4\n#else\n#define EYEK 0.6\n#endif\n');                    // the eyes of the infected glow yellow (their glow is passed as 2 + g)
   // the skin of the infected is marked by 4 added to its red (deadSkin): grey most of the colour out of it, darken it, take the wet shine off. Wounds (mask) stay as they are
-  fs = swap(fs, 'texture2D(uTex, vUV).rgb * mix(vCol, uTint, uUseTint);', 'texture2D(uTex, vUV).rgb; { float dead = step(3.0, vCol.r) * mk.r; vec3 tc = vCol - vec3(4.0 * step(3.0, vCol.r), 0.0, 0.0); base *= mix(vec3(1.0), tc, mk.r) * uBurn.x; base = mix(base, mix(vec3(dot(base, vec3(0.30, 0.59, 0.11))), base, DEADC) * DEADL, dead); uSpecM *= 1.0 - 0.45 * dead; }');
+  fs = swap(fs, 'texture2D(uTex, vUV).rgb * mix(vCol, uTint, uUseTint);', 'texture2D(uTex, vUV).rgb; { float dead = step(3.0, vCol.r) * mk.r; vec3 tc = vCol - vec3(4.0 * step(3.0, vCol.r), 0.0, 0.0); base *= mix(vec3(1.0), tc, mk.r) * uBurn.x; base = mix(base, mix(vec3(dot(base, vec3(0.30, 0.59, 0.11))), base, DEADC) * DEADL, dead); uSpecM *= 1.0 - 0.45 * dead; }' + ALIGHT_FS);
   fs = fs.replace('uniform vec3 uBurn;', 'uniform vec3 uBurn; uniform vec2 uDead;\n#define DEADL uDead.x\n#define DEADC uDead.y\n');
   const i = fs.indexOf('void main(){\n  if (uOutlineOn'); if (i < 0) throw new Error('models.js: shader main moved');
   return '#define SKIN\n' + fs.slice(0, i) + fs.slice(i).replace(/uSpec\b/g, 'uSpecM').replace(/uEmit\)/g, 'uEmitM)').replace('max(uEmitM,', 'max(uEmit,');
@@ -403,6 +416,7 @@ export function createModels(r) {
     if (c.B && u < 1 && !(e.pc && e.pc.n > 0 && e.pc.p === p)) { const k = u * u * (3 - 2 * u), old = shift(c.B, 1, new Float32Array(BONES * 12)); for (let i = 0; i < BONES * 12; i++) p.B[i] = old[i] + (p.B[i] - old[i]) * k; if (e.pc) e.pc.n = 0; }
     c.t = t; c.last = shift(p.B, -1, c.last && c.last !== c.B ? c.last : new Float32Array(BONES * 12));
   }
+  const COLD = [0, 0, 0, 0];
   function draw(e, t, o = {}) {
     if (dead || !index) return null;
     const idx = Math.floor((e.seed || 0.5) * 9973), list = KINDS[e.k] || KINDS.common, m = set[list[(idx >> 2) % list.length]];
@@ -414,8 +428,9 @@ export function createModels(r) {
     if (e.id != null && !o.corpse && !p.arms && e.k !== 'common') fade(e, p, t);
     if (pc) { pc.x = e.rx; pc.y = e.ry; pc.z = e.rz; }
     const D = DRESS[e.k] || {}, pick = (a, k) => a[k % a.length], T = [deadSkin(D.skin || (e.k === 'common' ? pick(Z.skin, idx).map(v => v * 0.88) : ONE)), D.shirt || pick(Z.shirt, idx >> 3), D.pants || pick(Z.pants, idx >> 5), D.hair || pick(Z.hair, idx >> 4), [1, 1, 1]];
-    submit(m, p.B, [e.rx, e.ry, e.rz], T, o.heat ? 1.6 : o.corpse && o.corpse.fire ? 0.2 : 0.8, o.corpse ? 2 : e.k === 'weeper' && e.st === 6 ? 2.35 : 3, o.ghost ? 0.35 : 1, !!o.batch, o.heat ? 0.75 : 0);
-    if (p.arms) for (const Q of p.arms) submit(limbs, Q, [e.rx, e.ry, e.rz], T, o.heat ? 1.6 : o.corpse && o.corpse.fire ? 0.2 : 0.8, o.corpse ? 2 : 3, o.ghost ? 0.35 : 1, !!o.batch, o.heat ? 0.75 : 0);
+    const hot = (o.corpse ? o.corpse.fz : e.fz) || COLD;
+    submit(m, p.B, [e.rx, e.ry, e.rz], T, o.heat ? 1.6 : o.corpse && o.corpse.fire && !o.corpse.fz ? 0.2 : 0.8, o.corpse ? 2 : e.k === 'weeper' && e.st === 6 ? 2.35 : 3, o.ghost ? 0.35 : 1, !!o.batch, o.heat ? 0.75 : 0, hot);
+    if (p.arms) for (const Q of p.arms) submit(limbs, Q, [e.rx, e.ry, e.rz], T, o.heat ? 1.6 : o.corpse && o.corpse.fire && !o.corpse.fz ? 0.2 : 0.8, o.corpse ? 2 : 3, o.ghost ? 0.35 : 1, !!o.batch, o.heat ? 0.75 : 0, hot);
     return p;
   }
   const lodOf = (m, at) => { const cam = r.state.cam, dist = Math.hypot(at[0] - cam[0], at[1] - cam[1], at[2] - cam[2]), zoom = r.state.fov < 0.7 ? 2 : 1, k = rows > 40 ? 0.7 : 1; return m.lods[Math.min(m.lods.length - 1, dist > 24 * zoom * k ? 2 : dist > 11 * zoom * k ? 1 : 0)]; };
@@ -462,16 +477,16 @@ export function createModels(r) {
   /** Rest joints of a survivor model, or null while it is loading. */
   const survivor = (name) => { const m = !dead && index && set['op_' + name.toLowerCase()]; return m && m.ready ? m.J : null; };
   function soldier(name, q, tc) { const m = set['op_' + name.toLowerCase()], p = poseSoldier(m.J, q); submit(m, p.B, q.hip, [ONE, ONE, ONE, ONE, tc], 0.95, 1, 1); return p; }
-  function submit(m, B, at, T, burn, glow, alpha, batch, heat = 0) {
+  function submit(m, B, at, T, burn, glow, alpha, batch, heat = 0, hot = COLD) {
     const l = lodOf(m, at), U = prog.u;
     if (batch && crowd && alpha === 1 && rows < MAXN) {
-      const o = rows * ROW * 4; data.set(B, o); T.forEach((c, i) => data.set(c, o + (51 + i) * 4)); data[o + 224] = burn; data[o + 225] = glow; data[o + 226] = heat;
+      const o = rows * ROW * 4; data.set(B, o); T.forEach((c, i) => data.set(c, o + (51 + i) * 4)); data[o + 224] = burn; data[o + 225] = glow; data[o + 226] = heat; data.set(hot, o + 228);
       let q = queue.get(l); if (!q) queue.set(l, q = { m, l, rows: [] }); q.rows.push(rows++); return;
     }
     if (alpha === 1) { const s = { m, B: Float32Array.from(B) }; if (gl.texStorage2D) { solo.push(s); if (solo.length > 24) solo.shift(); } if (tag != null) tagged.set(tag, s); }
     T.forEach((c, i) => tint.set(c, i * 3));
     gl.useProgram(prog.p); r.common(U); gl.uniform2f(U.uDead, LIVE.skinLight, LIVE.skinColour);                                                       // camera, sun, fog and dynamic lights, same as the world
-    gl.uniform4fv(U['uB[0]'], B); gl.uniform4fv(U.uQ, m.q); gl.uniform3fv(U['uTints[0]'], tint); gl.uniform1i(U.uNrm, 2); gl.uniform1i(U.uMsk, 3); gl.uniform3f(U.uBurn, burn, glow, heat); gl.uniform1f(U.uAlpha, alpha);
+    gl.uniform4fv(U['uB[0]'], B); gl.uniform4fv(U.uQ, m.q); gl.uniform3fv(U['uTints[0]'], tint); gl.uniform1i(U.uNrm, 2); gl.uniform1i(U.uMsk, 3); gl.uniform3f(U.uBurn, burn, glow, heat); gl.uniform4fv(U.uAlight, hot); gl.uniform1f(U.uAlpha, alpha);
     gl.activeTexture(gl.TEXTURE2); gl.bindTexture(gl.TEXTURE_2D, m.n); gl.activeTexture(gl.TEXTURE3); gl.bindTexture(gl.TEXTURE_2D, m.k); gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, m.c);
     attribs(l); gl.drawElements(gl.TRIANGLES, l.n, gl.UNSIGNED_SHORT, 0); r.state.tris += l.n / 3; r.dirty();
   }

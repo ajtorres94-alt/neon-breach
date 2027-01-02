@@ -24,13 +24,14 @@ import { input, bindCanvas, beginFrame, endFrame, actionDown, actionPressed, pad
 import * as audio from './audio.js';
 import { boardHTML, esc } from './board.js';
 import * as OB from './outbreak.js';
+import { WIND } from '/shared/fire.js';
 import * as PING from './pings.js';
 import { PINGS, WHEEL } from '/shared/pings.js';
 import { scopeLine, muzzleAdd } from './kits.js';
 import { flashStar } from './flash.js';
 import { throwU, viewThrow, drawThrowHand } from './throwables.js';
 import { scopeHeights, loadKits, gunReady, meleeReady } from './gunmodels.js';
-import { INF, ST } from '/shared/outbreak.js';
+import { LIMB, INF, ST } from '/shared/outbreak.js';
 
 const $ = (id) => document.getElementById(id);
 const hex = (h) => [parseInt(h.slice(1, 3), 16) / 255, parseInt(h.slice(3, 5), 16) / 255, parseInt(h.slice(5, 7), 16) / 255];
@@ -67,7 +68,7 @@ const S = {
   pk: '', pkKinds: [], minesWorld: [], flags: null, tokens: [], goldenW: null, hill: -2,
   tracers: [], sparks: [], booms: [], hitMark: 0, hitKind: '', dmgInd: [], shake: 0, landDip: 0,
   bob: 0, stepDist: 0, wasGrounded: true, vyPrev: 0,
-  rain: null, weather: 'clear', lastSend: 0, wantShot: false, time: 0, spotted: new Map(),
+  weather: 'clear', lastSend: 0, wantShot: false, time: 0, spotted: new Map(),
   uiPrev: {}, boardAt: 0, endAt: 0, lastTick: 0, lastPhase: '',
   calls: [], wheel: { open: false, x: 0, y: 0, sel: -1, shown: -2 },
 };
@@ -222,14 +223,12 @@ function onMatch(m) {
   setMapById(m.map);
   setTeamNames(m.settings.teamNames);
   game.mode = m.mode; game.match = m.settings; S.weather = game.map && game.map.rain ? 'rain' : m.settings.weather || 'clear';
-  S.roofs = game.map && game.map.rain ? game.map.boxes.filter(b => b.y0 > 2 && b.y1 - b.y0 < 0.9 && (b.x1 - b.x0) * (b.z1 - b.z0) > 12) : [];
   S.pkKinds = m.pk || []; S.tracers = []; S.sparks = []; S.booms = []; S.dmgInd = [];
   S.calls = []; PING.clearPings(); closeWheel(false); resetStreaks();
   S.flags = null; S.tokens = []; S.teamScore = [0, 0]; S.inv = { pistol: { mag: WEAPONS.pistol.mag, reserve: Infinity } };
   S.cur = 'pistol'; S.spotted.clear();
   S.cams = m.cams || []; S.camOff = 0; S.camInit = false; S.camAlert = []; S.exposed = false;
   $('h-feed').innerHTML = '';
-  buildRain();
   game.view = 'match'; game.paused = false; game.emit('view', 'match');
   audio.setMusic('match'); audio.setRain(S.weather === 'rain');
   OB.onMatch(m);
@@ -489,14 +488,6 @@ function spark(p, n, col, speed) {
   if (S.sparks.length > 500) S.sparks.splice(0, S.sparks.length - 500);
 }
 
-function buildRain() {
-  S.rain = new Float32Array(500 * 6);
-  for (let i = 0; i < 500; i++) {
-    const o = i * 6, x = (Math.random() - 0.5) * 40, z = (Math.random() - 0.5) * 40, y = Math.random() * 18;
-    S.rain[o] = x; S.rain[o + 1] = y; S.rain[o + 2] = z;
-  }
-}
-
 /** Choose how a killed player falls: thrown by blasts, dropped to the knees by blades, knocked back by headshots and heavy guns, crumpled otherwise. */
 function pickDeath(v, ev, t) {
   const atk = ev.a && S.players.get(ev.a);
@@ -613,10 +604,12 @@ function cycleWeapon(dir) {
   const o = owned(); if (o.length < 2) return;
   const i = o.indexOf(S.cur); selectWeapon(o[(i + dir + o.length) % o.length]);
 }
+/** Seconds to reload, with the arms as they are. */
+const reloadFor = (w) => w.reload * (OB.armBroken() ? LIMB.hands : 1);
 function startReload() {
   const w = wdef(S.cur), inv = S.inv[S.cur];
   if (!inv || S.reloadEnd || inv.mag >= w.mag || inv.reserve <= 0) return;
-  if (OB.active()) send({ t: 'rl' }); S.reloadEnd = now() + w.reload; S.rlCues = new Set(); if (audio.hasSample('reload')) audio.play('reload');
+  if (OB.active()) send({ t: 'rl' }); S.reloadEnd = now() + reloadFor(w); S.rlCues = new Set(); if (audio.hasSample('reload')) audio.play('reload');
 }
 function finishReload() {
   const w = wdef(S.cur), inv = S.inv[S.cur];
@@ -643,7 +636,7 @@ function tryFire(t, pressed, held) {
   const want = w.auto ? held : pressed;
   if (!want) return;
   if (w.kind === 'melee') {
-    if (t - S.lastShot < 1 / w.rate) return; S.lastShot = t; S.swingAt = t; S.swingN = (S.swingN || 0) + 1;
+    if (t - S.lastShot < 1 / w.rate * (OB.armBroken() ? LIMB.swing : 1)) return; S.lastShot = t; S.swingAt = t; S.swingN = (S.swingN || 0) + 1;
     send({ t: 'swing', w: S.cur }); audio.play('melee', { vol: w.rate < 1 ? 1 : 0.75 }); return;
   }
   if (S.reloadEnd) return;
@@ -654,7 +647,7 @@ function tryFire(t, pressed, held) {
   const o = eyePos(), d = dirFromAngles(S.yaw, S.pitch);
   send({ t: 'fire', w: S.cur, o, d, ad: ads });
   audio.play('gun:' + S.cur, { vol: 0.8 * (OB.active() && w.noise < 1 ? 0.5 : 1) }); if (!['revolver', 'launcher'].includes(S.cur)) audio.play('brass', { vol: 0.6, pan: 0.4, delay: 0.34 + Math.random() * 0.2 });
-  const kick = w.recoil * (ads ? 0.6 : 1) * (w.bipod && S.body.crouch ? w.bipod : 1) * (0.85 + Math.random() * 0.3);
+  const kick = w.recoil * (OB.armBroken() ? LIMB.kick : 1) * (ads ? 0.6 : 1) * (w.bipod && S.body.crouch ? w.bipod : 1) * (0.85 + Math.random() * 0.3);
   S.pitch = Math.min(1.5, S.pitch + kick); S.rcAcc += kick; S.yaw += (Math.random() - 0.5) * kick * 0.6;
   S.vmKick = Math.min(1, S.vmKick + 0.5 + w.recoil * 10); S.flash = w.noFlash ? 0 : t + 0.05;
   if (!settings.access.reduceShake) S.shake = Math.min(1, S.shake + w.recoil * 6);
@@ -724,6 +717,9 @@ function updateLocal(dt, t) {
     // recoil recovery
     const rec = Math.min(S.rcAcc, S.rcAcc * dt * 5 + dt * 0.02); S.pitch -= rec; S.rcAcc -= rec;
   }
+  if (OB.armBroken() && S.alive && S.phase === 'play') {                                                      // a broken arm cannot hold the sights still
+    const k = actionDown('ads') ? 1 : 0.6, w = [(Math.sin(t * 1.9) + 0.55 * Math.sin(t * 4.3 + 1)) * 0.011 * k, (Math.sin(t * 2.6 + 2) + 0.5 * Math.sin(t * 5.1)) * 0.008 * k], p = S.hurtSway || w; S.yaw += w[0] - p[0]; S.pitch = clamp(S.pitch + w[1] - p[1], -1.5, 1.5); S.hurtSway = w;
+  } else S.hurtSway = null;
   if (S.yaw > Math.PI) S.yaw -= Math.PI * 2; else if (S.yaw < -Math.PI) S.yaw += Math.PI * 2;
 
   // movement
@@ -748,7 +744,7 @@ function updateLocal(dt, t) {
     if (!wasG && b.grounded && vy0 < -5) { audio.play('land', { vol: clamp(-vy0 / 14, 0.2, 1) }); S.landDip = clamp(-vy0 / 40, 0.05, 0.25); }
     if (wasG && !b.grounded && b.vy > 3) audio.play('jump');
     const sp = Math.hypot(b.vx, b.vz);
-    if (b.grounded && sp > 1) { S.stepDist += sp * dt; if (S.stepDist > (b.crouch ? 2.8 : S.sprintT > 0.5 ? 2.6 : 2.2)) { S.stepDist = 0; audio.play(OB.active() && OB.indoors() ? 'stepin' : 'step', { vol: b.crouch ? 0.3 : 1 }); } S.bob += sp * dt * 1.7; }
+    if (b.grounded && sp > 1) { S.stepDist += sp * dt; if (S.stepDist > (b.crouch ? 2.8 : S.sprintT > 0.5 ? 2.6 : 2.2)) { S.stepDist = 0; audio.play(S.weather === 'rain' && R.roofAt(b.x, b.z) < b.y + 0.3 ? 'stepwet' : OB.active() && OB.indoors() ? 'stepin' : 'step', { vol: b.crouch ? 0.3 : 1 }); } S.bob += sp * dt * 1.7; }
     const leanT = ctl ? (actionDown('leanR') ? 1 : 0) - (actionDown('leanL') ? 1 : 0) : 0;
     S.lean = leanT; S.leanVis = lerp(S.leanVis, S.lean, 1 - Math.exp(-dt * 14));
     const obEye = OB.active() ? OB.eyeHeight() : null;
@@ -851,7 +847,7 @@ function computeCamera(dt, t) {
 }
 
 // ------------------------------------------------------------------ rendering
-function drawViewmodel(t, cam) { if (window.__noVm) return;                 // test hook: pictures without the gun
+function drawViewmodel(t, cam) { if (window.__noVm || cam.outside) return;                 // test hook: pictures without the gun
   if (!S.alive || game.view !== 'match' || window.__showcase) return;
   if (OB.active() && (OB.isInfected() || (S.players.get(game.myId) || {}).o && (S.players.get(game.myId).o.st === ST.PINNED || S.players.get(game.myId).o.fl))) { OB.drawViewmodel(R, t, cam); return; }
   const id = S.cur, w = wdef(id), gun = GUNS[id] || MELEE_GUNS[id], kit = OB.active() && !MELEE[id] ? OB.kitOf(id) : null; if (!gun) return;
@@ -878,7 +874,7 @@ function drawViewmodel(t, cam) { if (window.__noVm) return;                 // t
     if (sp > 0.05 || a > 0.05 || S.vmKick > 0.02 || S.reloadEnd || tt - S.meleeAt < 1) S.idleAt = tt; const u = window.__idleP ?? ((tt - (S.idleAt || tt) - 7) % 16) / 3.2; if (u > 0 && u < 1 && (window.__idleP != null || tt - (S.idleAt || tt) > 7)) { const q = e3(u / 0.2) * (1 - e3((u - 0.82) / 0.18)), side = 1 - 2 * e3((u - 0.44) / 0.14); rollG += q * side * 0.42; yawG += q * (0.20 + side * 0.16); tilt += q * 0.13; x -= q * 0.045; y += q * 0.02; }
   }
   if (S.reloadEnd || window.__reloadP != null) {                    // per-gun reload animation (client/reload.js)
-    const prog = clamp(window.__reloadP != null ? window.__reloadP : 1 - (S.reloadEnd - tt) / w.reload, 0, 1);
+    const prog = clamp(window.__reloadP != null ? window.__reloadP : 1 - (S.reloadEnd - tt) / reloadFor(w), 0, 1);
     rl = reloadPose(id, gun, w, prog);
     if (rl) {
       x += rl.g[0]; y += rl.g[1]; z += rl.g[2]; if (gun.meta) { const up = Math.min(1, 2.5 * Math.sin(prog * Math.PI)); y += 0.075 * up; x -= 0.05 * up; } tilt += rl.g[3]; yawG += rl.g[4]; rollG += rl.g[5];
@@ -1163,21 +1159,13 @@ function drawTransparent(t, cam) {
     const wet = s.col[0] > 0.25 && s.col[1] < 0.2 && s.col[2] < 0.25, r = (s.r ||= 0.005 + Math.random() * 0.011) * clamp(near / 2.5, 0.4, 1.3), l = wet ? 0.022 : 0.03;
     R.tube(s.x - s.vx * l, s.y - s.vy * l, s.z - s.vz * l, s.x, s.y, s.z, r * 0.3, r, wet ? [0.2, 0.008, 0.01] : s.col, wet ? 0 : 1, 1, 1 - age / s.life);
   }
-  // rain
-  if (S.weather === 'rain' && S.rain) {
-    const cx = cam.x, cz = cam.z, cyy = cam.y, dtr = 1 / 60, arr = S.rain, n = arr.length / 6;
-    for (let i = 0; i < n; i++) {
-      const o = i * 6;
-      arr[o + 1] -= 32 * dtr;
-      if (arr[o + 1] < cyy - 12) { arr[o] = (Math.random() - 0.5) * 40; arr[o + 2] = (Math.random() - 0.5) * 40; arr[o + 1] = cyy + 14 + Math.random() * 4; }
-      const x = cx + arr[o], z = cz + arr[o + 2], y = arr[o + 1];
-      arr[o + 3] = x; arr[o + 4] = y; arr[o + 5] = z;
-    }
-    // line list needs absolute vertices: build [start,end] pairs
-    const out = new Float32Array(n * 6), roofs = S.roofs.filter(b => b.x1 > cx - 21 && b.x0 < cx + 21 && b.z1 > cz - 21 && b.z0 < cz + 21);
-    for (let i = 0; i < n; i++) { const o = i * 6; if (roofs.some(b => arr[o + 4] < b.y1 && arr[o + 3] > b.x0 && arr[o + 3] < b.x1 && arr[o + 5] > b.z0 && arr[o + 5] < b.z1)) continue; out[o] = arr[o + 3]; out[o + 1] = arr[o + 4]; out[o + 2] = arr[o + 5]; out[o + 3] = arr[o + 3] - 0.12; out[o + 4] = arr[o + 4] + 0.9; out[o + 5] = arr[o + 5] - 0.05; }
-    R.lines(out, n, [0.7, 0.8, 0.95], 0.45);
-  }
+  // rain (client/rain.js). Beads gather on the lens when you look up into it or step out from under a roof
+  if (S.weather === 'rain') {
+    const dtr = Math.min(0.1, Math.max(0, t - (S.rainAt ?? t))); S.rainAt = t; const open = R.roofAt(cam.x, cam.z) < cam.y + 0.2, gust = WIND.k * (1 + 0.35 * Math.sin(t * 0.37) + 0.2 * Math.sin(t * 1.1 + 2)), g = settings.gfx;
+    R.rain(t, dtr, [WIND.x * gust * 2.6, WIND.z * gust * 2.6], !g.particles ? 0.35 : g.quality === 'high' ? 1 : g.quality === 'medium' ? 0.75 : 0.45);
+    if (open && !S.rainOpen) S.rainOut = t; S.rainOpen = open; const up = clamp((cam.pitch + 0.05) / 0.7, 0, 1), want = open ? Math.min(1, 0.05 + 0.80 * up + 0.5 * Math.exp(-(t - (S.rainOut ?? -99)) / 2.5)) : 0; S.lensW = lerp(S.lensW || 0, want, 1 - Math.exp(-dtr * (want > (S.lensW || 0) ? 2.2 : 0.35))); R.lens = g.film > 0 && g.quality !== 'low' && !cam.outside ? S.lensW : 0;
+    S.underK = lerp(S.underK ?? 1, open ? 0 : 1, 1 - Math.exp(-dtr * 4)); audio.mixRain(S.underK, t);
+  } else R.lens = 0;
   R.transparent(false);
 }
 
@@ -1307,7 +1295,7 @@ function drawReticle(cx, cy, ads, t) {
   const shape = s.shape === 'dot' ? 'cross' : s.shape;
   // dynamic gap (pixels): weapon spread + movement + jumping + recoil, tightened by crouching and aiming
   const speed = Math.min(1.3, Math.hypot(b.vx, b.vz) / 8);
-  let target = lerp(w.spread, w.adsSpread, ads) * 700 + 4 + speed * 16 + (b.grounded ? 0 : 14) + S.vmKick * 12 + (S.sprintT || 0) * 8;
+  let target = lerp(w.spread, w.adsSpread, ads) * (OB.armBroken() ? LIMB.aim : 1) * 700 + 4 + speed * 16 + (b.grounded ? 0 : 14) + S.vmKick * 12 + (S.sprintT || 0) * 8;
   target *= b.crouch ? 0.55 : 1;
   target *= lerp(1, 0.6, ads);
   S.retGap = lerp(S.retGap == null ? target : S.retGap, target, 0.22);

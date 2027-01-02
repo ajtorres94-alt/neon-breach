@@ -3,7 +3,7 @@
 import { wayCosts } from './fields.js';
 import { P, hitBox, stepBody, raycast, dirFromAngles, norm3 } from '../shared/physics.js';
 import { nearestNode, findPath } from '../shared/nav.js';
-import { SURV, INF, THROW } from '../shared/outbreak.js';
+import { LIMB, SURV, INF, THROW } from '../shared/outbreak.js';
 import { WEAPONS, isSide, slotOf } from '../shared/weapons.js';
 import { obWeapon } from '../shared/gunsmith.js';
 
@@ -123,7 +123,7 @@ export function survivorBotThink(ob, p, dt, t) {
   let wantYaw = p.yaw, wantPitch = 0, aiming = false;
   if (tgt && !p.pinBy && !(p.use && p.use.kind === 'heal')) {
     const a = tgt.a, ty = a.y + tgt.hy;
-    if (t >= b.errAt) { b.errAt = t + 0.3; const e = tgt.k === 'common' ? 0.035 : 0.025; b.ey = (Math.random() - 0.5) * e * 2; b.ep = (Math.random() - 0.5) * e * 2; }
+    if (t >= b.errAt) { b.errAt = t + 0.3; const e = (tgt.k === 'common' ? 0.035 : 0.025) * (p.limb & LIMB.arm ? 1.8 : 1); b.ey = (Math.random() - 0.5) * e * 2; b.ep = (Math.random() - 0.5) * e * 2; }
     const dx = a.x - p.x, dz = a.z - p.z, hd = Math.hypot(dx, dz) || 1;
     wantYaw = Math.atan2(-dx, -dz) + b.ey; wantPitch = Math.atan2(ty - eyeY, hd) + b.ep; aiming = true;
   }
@@ -145,7 +145,7 @@ export function survivorBotThink(ob, p, dt, t) {
   }
   const hazard = ob.areas.some(a => (a.kind === 'acid' || a.kind === 'fire') && Math.hypot(p.x - a.x, p.z - a.z) < a.r + 0.6);
   if (p.use && hazard) ob.endUse(p, false);
-  if (p.use) { if (p.use.kind === 'revive' && t - p.use.start > 0.2) return; if (p.use.kind === 'heal') return; }
+  if (p.use) { if (p.use.kind === 'revive' && t - p.use.start > 0.2) return; if (p.use.kind === 'heal' || p.use.kind === 'unbar') return; }
 
   // ---- shove commons hugging us, and specials pinning someone next to us
   const close = b.threats.find(x => x.d < 1.5 && (x.k === 'common' || (x.k !== 'brute' && x.k !== 'spider' && x.k !== 'weeper')));
@@ -161,7 +161,7 @@ export function survivorBotThink(ob, p, dt, t) {
   const calm = b.threats.filter(x => x.d < 12).length === 0;
   if (pinned && Math.hypot(pinned.x - p.x, pinned.z - p.z) < 32) { goal = { x: pinned.x, y: pinned.y, z: pinned.z, key: 'pin' + pinned.id }; stopAt = 1.2; }
   else if (downed && Math.hypot(downed.x - p.x, downed.z - p.z) < 30 && nearCommons < 3) { goal = { x: downed.x, y: downed.y, z: downed.z, key: 'rev' + downed.id }; stopAt = 1.4; act = 'revive'; }
-  else if (p.kit && p.hp + p.tmp < 40 && calm) { ob.onHeal(p, 1); return; }
+  else if (p.kit && (p.hp + p.tmp < 40 || p.limb) && calm) { ob.onHeal(p, 1); return; }
   else {
     if (p.pills && p.hp + p.tmp < 55 && calm) ob.onPills(p);
     // closets with a survivor inside
@@ -241,7 +241,7 @@ export function survivorBotThink(ob, p, dt, t) {
   if (!aiming && moving) { const wy = Math.atan2(-wx, -wz); p.yaw += clamp(angDiff(p.yaw, wy), -turn, turn); p.pitch *= 0.9; }
   let f = 0, r = 0;
   if (moving) { const sy = Math.sin(p.yaw), cy = Math.cos(p.yaw); f = wx * -sy + wz * -cy; r = wx * cy + wz * -sy; }
-  const speed = (p.hp + p.tmp < SURV.limpBelow) ? SURV.limp : SURV.run, hurry = moving && !tgt && p.stam > (p.sprinting ? 0.1 : 2.5) && goal && Math.hypot(goal.x - p.x, goal.z - p.z) > 9 && (goal.key === 'lead' || String(goal.key).startsWith('rev') || String(goal.key).startsWith('pin'));
+  const speed = ((p.hp + p.tmp < SURV.limpBelow) ? SURV.limp : SURV.run) * (p.limb & LIMB.leg ? LIMB.leg_speed : 1), hurry = moving && !(p.limb & LIMB.leg) && !tgt && p.stam > (p.sprinting ? 0.1 : 2.5) && goal && Math.hypot(goal.x - p.x, goal.z - p.z) > 9 && (goal.key === 'lead' || String(goal.key).startsWith('rev') || String(goal.key).startsWith('pin'));
   ob.sprint(p, !!hurry, hurry ? 9 : 0, dt);
   stepBody(ob.map.boxes, p, { f, r, yaw: p.yaw, jump: t < b.jumpUntil, crouch: false, ads: false, speed: speed * (hurry ? SURV.sprint : 1) }, dt);
 }

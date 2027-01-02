@@ -1,3 +1,4 @@
+import { barAt, BAR } from './survive.js';
 import { drawThrowable } from './throwables.js';
 import { drawInfectedBody } from './avatar.js';
 
@@ -126,7 +127,7 @@ export function drawInfectedOld(R, e, t, o = {}) {
 export function drawBody(R, b, t) { return drawInfectedBody(R, { k: b.k, rx: b.rx, ry: b.ry, rz: b.rz, ra: b.yaw, st: 0, walk: 0, speed: 0, seed: b.seed, pc: b.pc }, t, { batch: true, corpse: { t0: t - 5, hs: b.hs, still: true } }); }
 /** A body on the ground (kind code k, seed, yaw) that sinks away after a while. */
 export function drawCorpse(R, c, t) {
-  return drawInfectedBody(R, { k: c.k, rx: c.x, ry: c.y - Math.max(0, t - c.t0 - 10) * 0.22, rz: c.z, ra: c.yaw, st: 0, walk: 0, speed: 0, seed: c.seed, pc: c.pc ||= {} }, t, { batch: true, corpse: { t0: c.t0, hs: c.hs, fire: c.fire, rag: c.rag } });
+  return drawInfectedBody(R, { k: c.k, rx: c.x, ry: c.y - Math.max(0, t - c.t0 - 10) * 0.22, rz: c.z, ra: c.yaw, st: 0, walk: 0, speed: 0, seed: c.seed, pc: c.pc ||= {} }, t, { batch: true, corpse: { t0: c.t0, hs: c.hs, fire: c.fire, fz: c.fz, rag: c.rag } });
 }
 export function drawCorpseOld(R, c, t) {
   const age = t - c.t0, L = LOOK[c.k] || LOOK.common, sc = L.h / 1.74, sink = age > 9 ? (age - 9) * 0.25 : 0, fall = clamp(age / 0.45, 0, 1);
@@ -199,17 +200,19 @@ export function drawDyn(R, d, t) {
     }
     if (d.locked && k < 0.05) R.rbox(cx + (alongX ? 0 : into * 0.13), b.y0 + h * 0.5, cz + (alongX ? into * 0.13 : 0), alongX ? w * 0.72 : 0.06, 0.1, alongX ? 0.06 : dd * 0.72, 0, 0, [0.62, 0.5, 0.12], 0.02, 0, 1, 0.6);
   } else if (d.kind === 'closet') {
-    // a rescue closet: two worn green steel leaves in a frame, boarded across, with a white cross
-    const L = alongX ? w : dd, green = [0.13, 0.19, 0.15], steel = [0.20, 0.21, 0.22], at = (u, y, v) => alongX ? [cx + u, b.y0 + y, cz + v] : [cx + v, b.y0 + y, cz + u];
-    const bx = (u, y, v, l, h2, th, col, rad = 0.01, sp = 0.2, tilt = 0) => { const q = at(u, y, v), z = size(l, h2, th); R.rbox(q[0], q[1], q[2], z[0], z[1], z[2], 0, 0, col, rad, 0, 1, sp, tilt); };
-    R.texture('metal', 1);
-    for (const e of [-1, 1]) { bx(e * (L / 2 - 0.05), h / 2, 0, 0.1, h, 0.2, steel); bx(e * (L / 4 - 0.03), h / 2 - 0.04, 0, L / 2 - 0.08, h - 0.1, 0.07, green); for (const v of [-1, 1]) { bx(e * (L / 4 - 0.03), h * 0.71, v * 0.045, L / 2 - 0.42, h * 0.34, 0.03, green.map(q => q * 0.72)); bx(e * (L / 4 - 0.03), 0.17, v * 0.045, L / 2 - 0.14, 0.26, 0.03, steel); } }
-    bx(0, h - 0.05, 0, L, 0.1, 0.2, steel); bx(0, h * 0.5, 0, 0.03, h - 0.12, 0.09, steel); R.texture('plain');
-    for (const v of [-1, 1]) {
-      bx(0, h * 0.44, v * 0.1, L * 0.62, 0.11, 0.05, [0.19, 0.14, 0.09], 0.01, 0.1);                                       // barred from both sides
-      for (const e of [-1, 1]) bx(e * 0.13, h * 0.36, v * 0.08, 0.03, 0.24, 0.04, [0.5, 0.5, 0.48], 0.012, 0.9);
-      bx(-L / 4, h * 0.71, v * 0.066, 0.42, 0.12, 0.012, [0.62, 0.62, 0.57], 0.004); bx(-L / 4, h * 0.71, v * 0.066, 0.12, 0.42, 0.012, [0.62, 0.62, 0.57], 0.004);
+    // a rescue room: two worn green steel leaves in a frame, a white cross, and a length of timber pushed through both handles. d.out: which side people come from (+1 / -1 along the thin way), d.bar: how far the bar is off (0-1), d.open: how far the leaves have swung in
+    const L = alongX ? w : dd, green = [0.13, 0.19, 0.15], steel = [0.20, 0.21, 0.22], side = d.out || 1, open = d.open || 0, k = d.bar || 0, right = alongX ? side : -side;
+    const put = (x, y, z, l, h2, th, yaw, col, rad, sp, tilt) => R.rbox(x, y, z, l, h2, th, yaw, 0, col, rad, 0, 1, sp, tilt), base = alongX ? 0 : Math.PI / 2, fix = (u, y, v, l, h2, th, col) => { const z = size(l, h2, th); R.rbox(alongX ? cx + u : cx + v, b.y0 + y, alongX ? cz + v : cz + u, z[0], z[1], z[2], 0, 0, col, 0.01, 0, 1, 0.2); };
+    R.texture('metal', 1); for (const e of [-1, 1]) fix(e * (L / 2 - 0.05), h / 2, 0, 0.1, h, 0.2, steel); fix(0, h - 0.05, 0, L, 0.1, 0.2, steel);
+    for (const e of [-1, 1]) {                                                                         // each leaf in its own frame: q metres from the hinge, v towards the street
+      const half = L / 2 - 0.1, a = open * 1.62, c = Math.cos(a), sn = Math.sin(a), hu = e * (L / 2 - 0.1), at = (q, v) => { const u = hu - e * (q * c - v * sn * 0), o = side * (v * c - q * sn); return alongX ? [cx + u - e * v * sn, cz + o] : [cx + o, cz + u - e * v * sn]; }, yaw = base + (alongX ? -1 : 1) * e * side * a;
+      const bx = (q, y, v, l, h2, th, col, rad = 0.01, sp = 0.2, tilt = 0) => { const p = at(q, v); put(p[0], b.y0 + y, p[1], l, h2, th, yaw, col, rad, sp, tilt); };
+      R.texture('metal', 1); bx(half / 2, h / 2 - 0.04, 0, half - 0.02, h - 0.1, 0.07, green); for (const v of [-1, 1]) { bx(half / 2, h * 0.71, v * 0.045, half - 0.34, h * 0.34, 0.03, green.map(q => q * 0.72)); bx(half / 2, 0.17, v * 0.045, half - 0.08, 0.26, 0.03, steel); } bx(half - 0.012, h * 0.5, 0, 0.024, h - 0.12, 0.085, steel); R.texture('plain');
+      for (const v of [-1, 1]) { bx(half - 0.17, 1.14, v * 0.168, 0.032, 0.36, 0.030, [0.42, 0.42, 0.40], 0.013, 0.9); for (const y of [-0.16, 0.16]) bx(half - 0.17, 1.14 + y, v * 0.105, 0.030, 0.030, 0.135, [0.34, 0.34, 0.33], 0.008, 0.8); bx(half - 0.17, 1.14, v * 0.040, 0.075, 0.44, 0.012, [0.25, 0.25, 0.25], 0.004, 0.6); }      // a pull handle standing off the door on two stubs: the bar goes behind it
+      if (e < 0) for (const v of [-1, 1]) { bx(half / 2, h * 0.71, v * 0.066, 0.42, 0.12, 0.012, [0.62, 0.62, 0.57], 0.004); bx(half / 2, h * 0.71, v * 0.066, 0.12, 0.42, 0.012, [0.62, 0.62, 0.57], 0.004); }
     }
+    { const q = barAt(k), u = right * q.x, v = side * q.v, tl = (k > 0 ? q.tip : 0.022) * right, lie = k >= 1, z = [BAR.len, 0.092, 0.046], wood = [0.23, 0.155, 0.085]; R.texture('wood', 0.3);
+      const yaw = base + (lie ? 0.35 : 0.9 * Math.max(0, k - 0.84)), y = lie ? 0.03 : BAR.y + q.y; put(alongX ? cx + u : cx + v, b.y0 + Math.max(0.03, y), alongX ? cz + v : cz + u, z[0], lie ? z[2] : z[1], lie ? z[1] : z[2], yaw, wood, 0.008, 0.06, lie ? 0 : tl); R.texture('plain'); }
   }
 }
 
