@@ -4,6 +4,8 @@
 import * as G from './geom.js';
 import { GUNS } from './guns.js';
 import { cutsFor, placed } from './kits.js';
+import { FIT, buildGun, fitMatrix, prepare } from './gunpbr.js';
+import { mat } from './glb.js';
 
 const get = (u, bin) => fetch(u).then(q => { if (!q.ok) throw new Error('missing ' + u); return bin ? q.arrayBuffer() : q.json(); });
 let index = null, handIndex = null, hands = null, started = null;
@@ -56,6 +58,7 @@ export function loadKits() {
 export const scopeHeights = () => kitIndex && (kitIndex.heights ||= Object.fromEntries(Object.entries(kitIndex.parts).filter(([, p]) => p.h).map(([k, p]) => [k, p.h])));
 export function drawKitPart(R, name, at, rot, { scale = 1, low = false } = {}) {
   const p = kitIndex && kitIndex.parts[name]; if (!p) return false;
+  if (!low && usePBR(R)) { const g = pbrModel(R, 'kit:' + name, () => buildGun(name, kitBuf, kitIndex.nv, { body: p.p })); if (g) return drawPBR(R, g, at, Array.from(rot), scale, { body: {} }); }
   GROUPS.forEach(([tex, cls, spec, emit], gi) => { const mesh = R.loftMesh(`kit:${name}:${gi}${low ? 'l' : ''}`, () => unpack(kitBuf, kitIndex.nv, low ? p.l : p.p, c => cls.includes(c), c => c)); if (mesh && mesh.count) { R.texture(tex, 1); R.drawBaked(mesh, at[0], at[1], at[2], rot, spec, emit, scale); } });
   R.texture('plain'); return true;
 }
@@ -85,11 +88,28 @@ export function drawThrowModel(R, id, at, rot, { low = false } = {}) {
 }
 export const gunReady = (id) => { const f = files.get(id); if (!f && index && !files.has(id)) loadGun(id); return !!f; };
 
+// ---- the same guns with physically based materials (client/gunpbr.js, client/pbr.js): what is drawn up close. Until one is ready, or without WebGL 2, the plain drawing below does it
+const pbr = new Map(); let fits = null;
+/** Ready model, or null while it is being made. Keeps the newest forty: fitted parts cut a gun differently each time. */
+function pbrModel(R, key, make) { const had = pbr.get(key); if (had) { had.used = performance.now(); return had.g; } const e = { g: null, used: performance.now() }; pbr.set(key, e); Promise.resolve().then(make).then(g => R.glb.upload(g)).then(g => { e.g = g; }).catch(x => console.warn(`gun ${key}: ${x.message}`)); if (pbr.size > 40) { const old = [...pbr].filter(([, v]) => v.g).sort((a, b) => a[1].used - b[1].used)[0]; if (old) { R.glb.free(old[1].g); pbr.delete(old[0]); } } return null; }
+/** parts: { name: metres back } or null for those not drawn. */
+function drawPBR(R, g, at, rot, scale, parts, place = null) {
+  const M = new Float32Array([rot[0] * scale, rot[1] * scale, rot[2] * scale, 0, rot[3] * scale, rot[4] * scale, rot[5] * scale, 0, rot[6] * scale, rot[7] * scale, rot[8] * scale, 0, at[0], at[1], at[2], 1]);
+  const rest = place ? g.rest : null, world = g.nodes.map((n, i) => { const k = n.part || n.name, b = parts[k]; if (b === undefined || b === null) return null; const m = mat.trs([b.x || 0, b.y || 0, b.z || 0], [0, 0, 0, 1], [1, 1, 1]); return place ? mat.mul(m, mat.mul(place, rest[i])) : m; });
+  return R.glb.draw(g, { matrix: M, world, exposure: R.state.inVM ? 2.9 : undefined });
+}
+/** A gun out of a .glb file instead of ours (FIT in client/gunpbr.js). */
+function fitted(R, id) {
+  const fit = FIT[id]; if (!fit) return null; fits ||= {}; const f = fits[id] ||= { M: null }; const g = pbrModel(R, 'file:' + id, async () => { const g = await R.glb.read(fit.url); f.M = fitMatrix(g, fit, GUNS[id].muzzle); return prepare(g, fit, f.M); }); return g && { g, M: f.M };
+}
+const own = (R, id, gold, cut) => pbrModel(R, `${id}${gold ? ':gold' : ''}${cut ? ':' + cut.key : ''}`, () => { const ps = index[id].parts; return buildGun(id, files.get(id).buf, index[id].nv, Object.fromEntries(['body', 'mov', 'pump', 'mag'].filter(k => ps[k]).map(k => [k, ps[k]])), { gold, cut: cut && cut.out }); });
+const usePBR = (R) => R.glb && R.glb.ok && !(typeof window !== 'undefined' && window.__noPbrGuns);
 // ---- guns. Class: 0 blued steel, 1 polymer, 2 wood, 3 olive polymer, 4 bare steel, 5 brass, 6 lens, 7 lit dot, 8 accent
 const GROUPS = [['gunmetalS', [0, 4], 0.5, 0], ['polymerS', [1, 3, 8], 0.22, 0], ['gunwoodS', [2], 0.3, 0], ['brassS', [5], 0.7, 0], ['lensS', [6], 1.2, 0], ['plain', [7], 0, 1]];
 /** Draw one part of a gun (body | mov | mag | pump | lod1 | lod2) with its origin at `at` and orientation `rot`. `about` re-centres the part (loose magazines turn about their middle). */
 export function drawGunPart(R, id, part, at, rot, { gold = false, scale = 1, about = null, cut = null } = {}) {
   const f = files.get(id), p = f && index[id].parts[part]; if (!p) return false;
+  if (!part.startsWith('lod') && usePBR(R)) { const file = !cut && fitted(R, id), g = file ? file.g : own(R, id, gold, cut); if (g) return drawPBR(R, g, at, rot, scale, { [part]: about ? { x: -about[0], y: -about[1], z: -about[2] } : {} }, file ? file.M : null); }
   GROUPS.forEach(([tex, cls, spec, emit], gi) => {
     const make = (keep, col) => () => { const m = unpack(f.buf, index[id].nv, p, keep, col, cut && cut.out); if (about) for (let i = 0; i < m.length; i += G.STRIDE) for (let a = 0; a < 3; a++) m[i + a] -= about[a]; return m; };
     const key = `gunB:${id}:${part}:${gi}${about ? 'c' : ''}${cut ? 'x' + cut.key : ''}`, plate = gold && gi === 0;
@@ -112,6 +132,7 @@ export function drawGunModel(R, id, at, rot, { lod = 0, gold = false, scale = 1,
   }
   if (lod) return drawGunPart(R, id, 'lod' + lod, at, rot, { gold, scale, cut });
   const ps = index[id].parts, m = index[id].meta, back = (d) => [at[0] + rot[6] * d * scale, at[1] + rot[7] * d * scale, at[2] + rot[8] * d * scale];
+  if (usePBR(R)) { const file = !cut && fitted(R, id), g = file ? file.g : own(R, id, gold, cut); if (g) return drawPBR(R, g, at, rot, scale, { body: {}, mov: { z: kick * (m.travel || 0) }, pump: { z: Math.min(pump, m.pump || 0) }, mag: noMag ? null : {} }, file ? file.M : null); }
   drawGunPart(R, id, 'body', at, rot, { gold, scale, cut });
   if (ps.mov) drawGunPart(R, id, 'mov', back(kick * (m.travel || 0)), rot, { gold, scale, cut });
   if (ps.pump) drawGunPart(R, id, 'pump', back(Math.min(pump, m.pump || 0)), rot, { gold, scale });

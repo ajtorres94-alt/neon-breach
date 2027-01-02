@@ -23,6 +23,7 @@ import { MOUTHS, drawTongue, drawSlime } from './tongue.js';
 import { screamTick, pinAlerts } from './distress.js';
 import { track } from './survive.js';
 import { syncCars, drawCars, resetCars, syncAlarms, alarmCars, carLights } from './cars.js';
+import { drawGunModel } from './gunmodels.js';
 import { obWeapon, cleanKit, EMPTY, partOf, describe, slotOk, SLOT_COLORS, slotCss } from '/shared/gunsmith.js';
 import { loadKits, drawKitPart, loadMelee, drawMeleeModel, loadThrow } from './gunmodels.js';
 import { isSide, MELEE } from '/shared/weapons.js';
@@ -442,6 +443,7 @@ export function drawWorld(R, t, cam) {
   for (const a of OB.ar) if (a[1] === 'pipe') drawObItem(R, 'pipe', a[2], a[3] + 0.05, a[4], 0, t);
   // closed dynamic pieces, the alarm panel, the radio
   if (map && map.props) drawUsables(R, map, OB.st, cam, t);
+  if (window.__gunAt) { const q = window.__gunAt; drawGunModel(R, q.id, q.at, Array.from(R.rotate(q.yaw || 0, q.pitch || 0, q.roll || 0)), { kit: q.kit || null, kick: q.kick || 0, lod: q.lod || 0 }); }                                 // test hook: a gun in the air
   if (window.__glb) for (const q of window.__glb) if (q.g) R.glb.draw(q.g, { ...q, t });                                            // test hook: any .glb, anywhere
   drawCars(R, map, cam, Math.min(0.1, Math.max(0, t - (OB.carT || t))), t); for (const q of alarmCars(map, cam, t)) { if (!q.on || q.d > 90) continue; const n = Math.floor(t * 1.9 + q.L.i * 0.3); if (q.L.beat !== n) { q.L.beat = n; audio.play(n & 1 ? 'hornlo' : 'hornhi', C.spatial(q.p.x, q.p.y + 0.8, q.p.z, 2.2)); } } OB.carT = t;
   if (map && map.dyn) for (const d of map.dyn) { if (d.kind === 'oil' || d.kind === 'table' || d.kind === 'tableup') continue; if (d.kind === 'safedoor') { const q = map.safe.find(x => x.id === d.id), z = roomOf(map, q), b = d.box, ax = b.x1 - b.x0 > b.z1 - b.z0; drawDyn(R, { ...d, open: OB.doorK.get(d.id) ?? 0, locked: ((OB.st || {}).lk || '').split(',').includes(d.id), into: Math.sign(ax ? (z.z0 + z.z1) / 2 - q.z : (z.x0 + z.x1) / 2 - q.x) || 1 }, t); } else if (d.kind === 'closet') { if (Math.hypot(d.box.x0 - cam.x, d.box.z0 - cam.z) < 60) { const q = OB.bars.get(d.id) || { k: 0, open: 0 }, c = map.closets.find(c => c.door === d.id), b = d.box; drawDyn(R, { ...d, bar: q.k, open: q.open, out: c ? Math.sign(b.x1 - b.x0 > b.z1 - b.z0 ? c.out.z - (b.z0 + b.z1) / 2 : c.out.x - (b.x0 + b.x1) / 2) || 1 : 1 }, t); } } else if (map.boxes.includes(d.box)) drawDyn(R, d, t); }

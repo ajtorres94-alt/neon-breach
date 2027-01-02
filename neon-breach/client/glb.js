@@ -85,6 +85,11 @@ export function extractSkinsAndAnimations(gltf, getAccessorData) {
   return { skins, nodes, animations };
 }
 
+/** How many metres one unit of uv covers on this surface, on average: thread counts can then be given per metre, whatever the texture layout. */
+export function density(P, T, I) {
+  let a = 0, b = 0; for (let i = 0; i + 2 < I.length; i += 3) { const [x, y, z] = [I[i], I[i + 1], I[i + 2]], e = [0, 1, 2].map(k => P[y * 3 + k] - P[x * 3 + k]), f = [0, 1, 2].map(k => P[z * 3 + k] - P[x * 3 + k]); a += Math.hypot(e[1] * f[2] - e[2] * f[1], e[2] * f[0] - e[0] * f[2], e[0] * f[1] - e[1] * f[0]); b += Math.abs((T[y * 2] - T[x * 2]) * (T[z * 2 + 1] - T[x * 2 + 1]) - (T[y * 2 + 1] - T[x * 2 + 1]) * (T[z * 2] - T[x * 2])); }
+  return b > 1e-12 ? Math.sqrt(a / b) : 1;
+}
 /**
  * A whole .glb file as plain data.
  * { meshes: [{ name, prims: [{ attrs: { POSITION, NORMAL, TANGENT, TEXCOORD_0, JOINTS_0, WEIGHTS_0, COLOR_0 }, index, mat }] }], nodes, roots, skins, animations (see above), materials, images, samplers, textures, box: { min, max } }
@@ -94,7 +99,7 @@ export function parseGLB(buf) {
   const acc = (i) => accessor(json, bin, i), box = { min: [Infinity, Infinity, Infinity], max: [-Infinity, -Infinity, -Infinity] };
   const materials = (json.materials || []).map(m => {
     const p = m.pbrMetallicRoughness || {}, tex = (t) => t ? { i: t.index, uv: t.texCoord || 0, scale: t.scale, strength: t.strength, xf: t.extensions && t.extensions.KHR_texture_transform || null } : null, es = m.extensions && m.extensions.KHR_materials_emissive_strength;
-    return { name: m.name || '', base: p.baseColorFactor || [1, 1, 1, 1], metal: p.metallicFactor ?? 1, rough: p.roughnessFactor ?? 1, emit: (m.emissiveFactor || [0, 0, 0]).map(c => c * (es ? es.emissiveStrength ?? 1 : 1)), baseTex: tex(p.baseColorTexture), mrTex: tex(p.metallicRoughnessTexture), nrmTex: tex(m.normalTexture), aoTex: tex(m.occlusionTexture), emitTex: tex(m.emissiveTexture), alpha: m.alphaMode || 'OPAQUE', cut: m.alphaCutoff ?? 0.5, both: !!m.doubleSided, kind: m.extras && m.extras.kind || (m.extras && m.extras.skin ? 'skin' : kindOf(m.name || '')), detail: m.extras && m.extras.detail || 30 };
+    return { name: m.name || '', base: p.baseColorFactor || [1, 1, 1, 1], metal: p.metallicFactor ?? 1, rough: p.roughnessFactor ?? 1, emit: (m.emissiveFactor || [0, 0, 0]).map(c => c * (es ? es.emissiveStrength ?? 1 : 1)), baseTex: tex(p.baseColorTexture), mrTex: tex(p.metallicRoughnessTexture), nrmTex: tex(m.normalTexture), aoTex: tex(m.occlusionTexture), emitTex: tex(m.emissiveTexture), alpha: m.alphaMode || 'OPAQUE', cut: m.alphaCutoff ?? 0.5, both: !!m.doubleSided, kind: m.extras && m.extras.kind || (m.extras && m.extras.skin ? 'skin' : kindOf(m.name || '')), detail: m.extras && m.extras.detail || 30, own: !!(m.extras && m.extras.kind) };
   });
   const meshes = (json.meshes || []).map(m => ({ name: m.name || '', prims: m.primitives.filter(p => (p.mode ?? 4) === 4 && p.attributes.POSITION !== undefined).map(p => {
     const attrs = {}; for (const k of ['POSITION', 'NORMAL', 'TANGENT', 'TEXCOORD_0', 'JOINTS_0', 'WEIGHTS_0', 'COLOR_0']) if (p.attributes[k] !== undefined) attrs[k] = acc(p.attributes[k]);
@@ -104,7 +109,7 @@ export function parseGLB(buf) {
     if (!attrs.TANGENT && attrs.TEXCOORD_0 && mat >= 0 && (materials[mat].nrmTex || materials[mat].kind)) attrs.TANGENT = made(tangentsFor(floats(P), floats(attrs.NORMAL), floats(attrs.TEXCOORD_0), all()), 4);
     if (attrs.WEIGHTS_0) { const w = floats(attrs.WEIGHTS_0); let off = attrs.WEIGHTS_0.data !== w; for (let i = 0; i < w.length; i += 4) { const s = w[i] + w[i + 1] + w[i + 2] + w[i + 3]; if (Math.abs(s - 1) > 0.002) { off = true; for (let k = 0; k < 4; k++) w[i + k] = s > 0 ? w[i + k] / s : k ? 0 : 1; } } if (off) attrs.WEIGHTS_0 = made(w, 4); }
     const F = floats(P); for (let i = 0; i < F.length; i++) { const k = i % 3; if (F[i] < box.min[k]) box.min[k] = F[i]; if (F[i] > box.max[k]) box.max[k] = F[i]; }
-    return { attrs, index, count: index ? index.length : P.count, mat };
+    return { attrs, index, count: index ? index.length : P.count, mat, metres: attrs.TEXCOORD_0 ? density(F, floats(attrs.TEXCOORD_0), all()) : 1 };
   }) }));
   const { skins, nodes, animations } = extractSkinsAndAnimations(json, (i) => floats(acc(i)));
   const roots = json.scenes && json.scenes[json.scene || 0] ? json.scenes[json.scene || 0].nodes || [] : nodes.map((_, i) => i).filter(i => !nodes.some(n => n.children.includes(i)));
@@ -151,4 +156,5 @@ export async function uploadGLB(gl, g) {
   gl.bindBuffer(gl.ARRAY_BUFFER, null); g.rest = poseGLB(g); g.ready = true; return g;
 }
 export function freeGLB(gl, g) { for (const t of g.maps || []) if (t) gl.deleteTexture(t); for (const m of g.meshes) for (const p of m.prims) { gl.deleteVertexArray(p.vao); for (const b of p.bufs || []) gl.deleteBuffer(b); } g.ready = false; }
-export async function loadGLB(gl, url) { const r = await fetch(url); if (!r.ok) throw new Error('missing ' + url); return uploadGLB(gl, parseGLB(await r.arrayBuffer())); }
+export async function readGLB(url) { const r = await fetch(url); if (!r.ok) throw new Error('missing ' + url); return parseGLB(await r.arrayBuffer()); }
+export async function loadGLB(gl, url) { return uploadGLB(gl, await readGLB(url)); }

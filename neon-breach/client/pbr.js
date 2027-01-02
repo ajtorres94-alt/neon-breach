@@ -5,7 +5,7 @@
 //   - a light's strength arrives in the game's units and is turned into linear light (toLinear), so a lamp reaches just as far on a .glb model as on the wall beside it;
 //   - ACES and sRGB are applied here, once, and the result is stored as the value that the final curve will turn back into exactly that colour (untone).
 import { SLOT, poseGLB, jointsOf, mat } from './glb.js';
-import { CLOTH, detailTile } from './detail.js';
+import { CLOTH, GUNMAT, TYPE, detailTile } from './detail.js';
 
 export const PBR_GLSL = `
 const float PI = 3.14159265359;
@@ -43,10 +43,30 @@ vec3 hairLight(vec3 t, vec3 n, vec3 v, vec3 l, vec3 alb, float off){
   float one = pow(max(1.0 - a * a, 0.0), 60.0) * smoothstep(-1.0, 0.0, a), two = pow(max(1.0 - b * b, 0.0), 11.0) * smoothstep(-1.0, 0.0, b), rim = pow(clamp(dot(v, -l), 0.0, 1.0), 6.0) * pow(1.0 - abs(dot(n, v)), 2.0);
   return (alb * clamp(mix(0.22, 1.0, nl), 0.0, 1.0) * 0.85 + vec3(0.075) * one + alb * 0.95 * two) * lit + alb * rim * 1.5;
 }
-/** The fuzz on cloth: fibres that stand up catch the light at the edge of a fold (Estevez and Kulla's "Charlie" lobe, Neubelt's visibility). r: softness. */
-float sheenLight(vec3 n, vec3 v, vec3 l, float r){ float nl = dot(n, l); if (nl <= 0.0) return 0.0; vec3 h = normalize(l + v); float nv = max(dot(n, v), 1e-3), nh = clamp(dot(n, h), 0.0, 1.0), i = 1.0 / max(r, 0.07), s = pow(max(1.0 - nh * nh, 0.0078), i * 0.5); return (2.0 + i) * s / (2.0 * PI) / (4.0 * (nl + nv - nl * nv)) * nl * PI; }
+/** The fuzz of wool and cotton: fibres that stand up catch the light along the edge of a sleeve or a shoulder, softly wrapped so that folds stay deep instead of black. */
+vec3 computeFabricSheen(vec3 N, vec3 V, vec3 L, vec3 baseColor, float roughness){
+  float rim = pow(1.0 - max(dot(N, V), 0.0), 3.2), wrap = clamp((dot(N, L) + 0.45) / 1.45, 0.0, 1.0); vec3 sheenTint = mix(baseColor, vec3(1.0), 0.35 * smoothstep(0.0, 0.10, dot(baseColor, vec3(0.333))) + 0.02); return sheenTint * rim * wrap * (0.45 * roughness);      // black cloth keeps a dark edge
+}
 /** Where two things touch, a lamp does not get in either: the occlusion map read as an opening angle, and the light let through if it falls inside (Chan). */
 float contact(float nl, float ao){ return clamp(abs(nl) + 2.0 * ao * ao - 1.0, 0.0, 1.0); }
+#ifdef IS_FABRIC
+float ridge(vec3 q){ float x = 1.0 - abs(2.0 * vnoise3(q).x - 1.0); return x * x; }
+/**
+ * Stitches and folds as relief. uv: in metres along the cloth; rest: the same spot on the body as it was modelled, so that folds stay where they are in the cloth instead of sliding through it when the wearer walks.
+ * weaveScale: stitches per metre. wrinkleScale: depth of the folds in metres. bent: 0 in the middle of a limb .. 1 right at a joint, where cloth bunches up.
+ */
+vec3 perturbClothNormal(vec3 N, vec3 worldPos, vec2 uv, vec3 rest, float weaveScale, float wrinkleScale, float bent){
+  // 1. threads that pass over and under. Where a stitch gets smaller than a few pixels it is faded out: it could only flicker
+  vec2 wUV = uv * weaveScale, fw = fwidth(wUV); float fine = 1.0 - smoothstep(0.22, 0.55, max(fw.x, fw.y)), threadX = sin(wUV.x * 6.28318) * cos(wUV.y * 3.14159), threadY = sin(wUV.y * 6.28318) * cos(wUV.x * 3.14159);
+  float weaveHeight = max(threadX, threadY) * 0.085 / weaveScale * fine;
+  // 2. long diagonal folds, and sharper creases that gather at elbows, shoulders, waist and knees
+  vec2 f = vec2(rest.x * 0.9 + rest.z * 0.7, rest.y); float foldWave1 = sin((f.x * 14.0 + f.y * 22.0) + sin(f.x * 8.0) * 1.5), foldWave2 = cos((f.x * 26.0 - f.y * 18.0) + rest.z * 12.0), crease = ridge(rest * vec3(9.0, 17.0, 9.0) + vec3(0.0, f.x * 5.0, 0.0)) * 0.7 + ridge(rest * vec3(19.0, 37.0, 19.0) + 4.0) * 0.3;
+  float wrinkleHeight = ((foldWave1 * 0.65 + foldWave2 * 0.35) * 0.45 + crease * (0.55 + 1.3 * bent)) * wrinkleScale;
+  // 3. height to normal, from how it changes between neighbouring pixels
+  float h = weaveHeight + wrinkleHeight; vec3 dPosX = dFdx(worldPos), dPosY = dFdy(worldPos), r1 = cross(dPosY, N), r2 = cross(N, dPosX); float det = dot(dPosX, r1); if (abs(det) < 1e-12) return N;
+  return normalize(abs(det) * N - sign(det) * (dFdx(h) * r1 + dFdy(h) * r2));
+}
+#endif
 /** ACES film curve (Stephen Hill's fit of the reference and sRGB output transforms). Linear sRGB in, linear sRGB 0..1 out. */
 vec3 acesFilmic(vec3 c){
   c = mat3(0.59719, 0.07600, 0.02840, 0.35458, 0.90834, 0.13383, 0.04823, 0.01566, 0.83777) * c; c = (c * (c + 0.0245786) - 0.000090537) / (c * (0.983729 * c + 0.4329510) + 0.238081);
@@ -81,6 +101,7 @@ out vec2 vUV;
 out mat3 vTBN;
 out vec4 vTint;
 out vec4 vLP;
+out vec4 vLocal; // where this spot is on the model as it was made; w: how close to a joint
 
 /** Matrix of one joint. From a texture and not from uniform mat4[128]: 128 matrices are 512 uniform vectors and WebGL 2 promises only 256, so phones may refuse them. This way a rig can have 682 bones. */
 mat4 joint(uint j){ int i = int(j) * 3; vec4 a = texelFetch(uJoints, ivec2(i & 255, i >> 8), 0); i++; vec4 b = texelFetch(uJoints, ivec2(i & 255, i >> 8), 0); i++; vec4 c = texelFetch(uJoints, ivec2(i & 255, i >> 8), 0); return transpose(mat4(a, b, c, vec4(0.0, 0.0, 0.0, 1.0))); }
@@ -90,7 +111,7 @@ void main() {
   if (uSkinned > 0.5) skinMatrix = aWeights.x * joint(aJoints.x) + aWeights.y * joint(aJoints.y) + aWeights.z * joint(aJoints.z) + aWeights.w * joint(aJoints.w);
   vec4 p = skinMatrix * vec4(aPosition, 1.0); vec3 n = mat3(skinMatrix) * aNormal, t = mat3(skinMatrix) * aTangent.xyz;
   vec4 worldPos = uModel * p;
-  vWorld = worldPos.xyz; vUV = aTexCoord; vLP = uLightVP * worldPos; vTint = uTinted > 0.5 ? aTint : vec4(1.0);
+  vWorld = worldPos.xyz; vUV = aTexCoord; vLP = uLightVP * worldPos; vLocal = vec4(aPosition, uSkinned > 0.5 ? clamp((1.0 - max(max(aWeights.x, aWeights.y), max(aWeights.z, aWeights.w))) * 2.0, 0.0, 1.0) : 0.0); vTint = uTinted > 0.5 ? aTint : vec4(1.0);
 
   // tangent, bitangent, normal: the axes of the normal map at this vertex
   vec3 N = normalize(uNormalMatrix * n);
@@ -110,13 +131,14 @@ const AS_300 = `#version 300 es
 precision highp float; precision highp int; out vec4 fragColor;
 `;
 
-/** The fragment shader: the world shader's own declarations (its lights, shadows, rain, fog) with a main of its own. fs: FS of client/gl.js, already through tn(). kind: '' | 'SKIN' | 'HAIR' | 'FABRIC'. */
+/** The fragment shader: the world shader's own declarations (its lights, shadows, rain, fog) with a main of its own. fs: FS of client/gl.js, already through tn(). kind: '' | 'SKIN' | 'HAIR' | 'FABRIC' | 'LEATHER' | 'GUN': one program each, with uMaterialType a constant in it, so that the choice costs nothing per pixel. */
+const TYPES = { '': 0, FABRIC: 1, LEATHER: 2, SKIN: 3, HAIR: 4, GUN: 5 };
 export function pbrFS(fs, kind) {
   const i = fs.indexOf('void main(){\n  if (uOutlineOn'); if (i < 0) throw new Error('pbr.js: the world shader has moved'); if (!fs.includes('vec3 untone(')) throw new Error('pbr.js needs the HDR path');
-  const head = fs.slice(0, i).replace('varying vec3 vNor; varying vec3 vCol;', 'varying mat3 vTBN; varying vec4 vTint;');
-  return AS_300 + (kind ? `#define IS_${kind}\n` : '') + head + PBR_GLSL + `
+  const head = fs.slice(0, i).replace('varying vec3 vNor; varying vec3 vCol;', 'varying mat3 vTBN; varying vec4 vTint; varying vec4 vLocal;');
+  return AS_300 + `#define uMaterialType ${TYPES[kind]}\n` + (kind ? `#define IS_${kind}\n` : '') + (/FABRIC|LEATHER/.test(kind) ? '#define IS_WORN\n' : '') + (/FABRIC|LEATHER|GUN/.test(kind) ? '#define HAS_DETAIL\n' : '') + head + PBR_GLSL + `
 uniform samplerCube uEnv; uniform sampler2D uMR; uniform sampler2D uAO; uniform sampler2D uEmi; uniform vec4 uBase; uniform vec3 uMat; uniform vec3 uEmi3; uniform vec4 uHas; uniform vec2 uHas2; uniform float uCutoff; uniform float uExposure; uniform float uThin; uniform float uEnvTop;
-uniform sampler2D uDetailNormalMap; uniform float uDetailScale; uniform float uDetailBend; uniform vec2 uSheen; uniform vec2 uRoughIn; uniform vec2 uTexSize;
+uniform sampler2D uDetailNormalMap; uniform float uDetailScale; uniform float uDetailBend; uniform vec2 uSheen; uniform vec2 uRoughIn; uniform vec2 uTexSize; uniform float uMetres; uniform vec2 uCloth; uniform vec2 uTone; uniform vec2 uWear;
 void main(){
   vec4 bt = uHas.x > 0.5 ? texture2D(uTex, vUV) : vec4(1.0); vec4 b4 = bt * uBase * vTint;
 #ifdef IS_HAIR
@@ -131,12 +153,20 @@ void main(){
   vec3 N = normalize(vTBN[2]) * (gl_FrontFacing ? 1.0 : -1.0), n = N;
 #endif
   vec3 tn = uHas.y > 0.5 ? texture2D(uDet, vUV).xyz * 2.0 - 1.0 : vec3(0.0, 0.0, 1.0); tn.xy *= uMat.z; float high = 0.5;
-#ifdef IS_FABRIC
-  vec3 dt = texture2D(uDetailNormalMap, vUV * uDetailScale).xyz; tn.xy += (dt.xy * 2.0 - 1.0) * uDetailBend; high = dt.z;                                       // grain or weave on top of the folds
+#ifdef HAS_DETAIL
+  vec4 dt = texture2D(uDetailNormalMap, vUV * uDetailScale); tn.xy += (dt.xy * 2.0 - 1.0) * uDetailBend; high = dt.z;                                       // grain or weave on top of the folds
 #endif
   if (uHas.y > 0.5 || uDetailScale > 0.0) { n = normalize(vTBN[0] * tn.x + vTBN[1] * tn.y + N * max(tn.z, 0.05)); }
   vec3 mr = uHas.z > 0.5 ? texture2D(uMR, vUV).rgb : vec3(1.0); float metal = clamp(mr.b * uMat.x, 0.0, 1.0), rough = clamp(mr.g * uMat.y, 0.045, 1.0), ao = uHas.w > 0.5 ? mix(1.0, texture2D(uAO, vUV).r, uHas2.y) : 1.0, dist = length(uCam - vWorld);
-#ifdef IS_FABRIC
+#ifdef IS_GUN
+  // the grain lightens and darkens the wood, the steel is not equally smooth everywhere, and at the edges the blueing has gone: bare metal (the vertex colour's alpha)
+  float gone = (1.0 - vTint.a) * uWear.x * mix(0.70, 1.0, dt.a); alb *= mix(uTone.x, uTone.y, dt.a); alb = mix(alb, vec3(0.44, 0.43, 0.41), gone); metal = mix(metal, 1.0, gone); rough = clamp(rough + (0.5 - dt.a) * uWear.y, 0.12, 1.0); rough = mix(rough, 0.30, gone * 0.7); b4.a = 1.0;
+#endif
+#if uMaterialType == 1
+  metal = 0.0; rough = clamp(mix(uRoughIn.x, uRoughIn.y, rough) + (0.5 - high) * 0.04, 0.88, 0.96); n = perturbClothNormal(n, vWorld, vUV * uMetres, vLocal.xyz, uCloth.x, uCloth.y, vLocal.w);
+  float cavity = clamp(dot(n, N), 0.65, 1.0); alb *= mix(0.75, 1.0, (cavity - 0.65) / 0.35) * (0.80 + 0.36 * high);                                            // folds and the gaps between threads are darker
+#endif
+#ifdef IS_LEATHER
   rough = mix(uRoughIn.x, uRoughIn.y, rough); rough = clamp(rough + (0.5 - high) * 0.22, 0.08, 1.0); alb *= 0.72 + 0.50 * high;                                // the bottoms of the grain are darker and duller
 #endif
   float wet = uRain > 0.0 ? uRain * (1.0 - smoothstep(0.08, 0.26, roofAt(vWorld.xz + N.xz * 0.38) - vWorld.y)) : 0.0; rough = mix(rough, min(rough, 0.24), wet * 0.85); alb *= 1.0 - 0.22 * wet * (1.0 - metal);                  // out in the rain
@@ -144,6 +174,9 @@ void main(){
   { vec3 dx = dFdx(n), dy = dFdy(n); float a = rough * rough; a = sqrt(min(a * a + min(dot(dx, dx) + dot(dy, dy), 0.30), 1.0)); rough = max(rough, sqrt(a)); }                                     // relief finer than a pixel counts as roughness: no glitter (Tokuyoshi and Kaplanyan)
 #endif
   vec3 V = normalize(uCam - vWorld), f0 = mix(vec3(0.04), alb, metal), Ls = normalize(uSun); float nv = max(dot(n, V), 1e-3);
+#ifdef IS_GUN
+  f0 = mix(f0, max(f0, vec3(0.105, 0.112, 0.125)), metal);                         // blueing is a skin of iron oxide (refractive index about 2.4): near black to look into, but it mirrors a tenth of the light and a little more
+#endif
   float sh = uShadowOn > 0.5 ? shadowAt(max(dot(n, Ls), 0.0)) : 1.0, ds = uDynOn > 0.5 ? dynAt(vWorld, n) : 1.0; sh *= mix(0.25, 1.0, ds);
   // light from everywhere: the softest level of the cube map for the matt part, a level to match the roughness for the mirrored part
   vec3 R = reflect(-V, n), amb = toLinear(mix(uGnd, uSky, 0.5 + 0.5 * n.y) * 0.62 * uLight), soft = toLinear(textureCube(uEnv, n, uEnvTop).rgb) * 0.5; float seen = mix(0.45, 1.0, ds) * ao;
@@ -158,9 +191,9 @@ void main(){
   #else
   col += mir * envSpecular(f0, rough, nv) * occ * mix(0.45, 1.0, ds); col += cookTorrance(n, V, Ls, alb, f0, metal, rough) * toLinear(uSunCol * uLight * 1.12) * sh * contact(dot(N, Ls), ao);
   #endif
-  #ifdef IS_FABRIC
-  // at a grazing angle the fibres stand between you and the cloth: they take up the light of the surroundings (Fresnel), and what is under them gets less
-  vec3 fuzz = mix(vec3(dot(alb, vec3(0.2126, 0.7152, 0.0722))), alb, 0.45) * 0.75 + 0.035; float graze = pow(1.0 - nv, 4.0) * uSheen.x; col *= 1.0 - 0.35 * graze; col += fuzz * (amb + soft * 2.0) * graze * 1.6 * seen; col += fuzz * sheenLight(n, V, Ls, uSheen.y) * uSheen.x * toLinear(uSunCol * uLight * 1.12) * sh * ao;
+  #ifdef IS_WORN
+  // at a grazing angle the fibres stand between you and the cloth: they take up the light of the surroundings, and what is under them gets less
+  float graze = pow(1.0 - nv, 3.0) * uSheen.x; col *= 1.0 - 0.25 * min(graze, 1.0); col += (alb * 0.65 + 0.020) * (amb + soft * 2.0) * graze * 1.5 * seen; col += computeFabricSheen(n, V, Ls, alb, rough) * uSheen.x * toLinear(uSunCol * uLight * 1.12) * sh * ao;
   #endif
 #endif
   for (int i = 0; i < NL; i++) {
@@ -174,8 +207,8 @@ void main(){
     col += hairLight(strand, N, V, l, alb, off) * E * mix(0.5, 1.0, ao);
 #else
     col += cookTorrance(n, V, l, alb, f0, metal, rough) * E * contact(dot(N, l), ao);
-  #ifdef IS_FABRIC
-    col += fuzz * sheenLight(n, V, l, uSheen.y) * uSheen.x * E * ao;
+  #ifdef IS_WORN
+    col += computeFabricSheen(n, V, l, alb, rough) * uSheen.x * E * ao;
   #endif
 #endif
   }
@@ -226,8 +259,8 @@ export function createPBR(r) {
   const { gl } = r;
   let progs = null, tiles = {}, env = null, jt = null, used = 0; const data = new Float32Array(256 * 8 * 4);
   function ready() {
-    if (progs) return; const make = (k) => r.program(PBR_VS, pbrFS(r.FS, k), []); progs = { '': make(''), skin: make('SKIN'), hair: make('HAIR') }; progs.leather = progs.weave = make('FABRIC');
-    for (const [k, c] of Object.entries(CLOTH)) { const t = tiles[k] = gl.createTexture(); gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, t); gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, 512, 512, 0, gl.RGBA, gl.UNSIGNED_BYTE, detailTile(c.of, 512, c.depth)); gl.generateMipmap(gl.TEXTURE_2D); for (const [a, b] of [[gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR], [gl.TEXTURE_MAG_FILTER, gl.LINEAR], [gl.TEXTURE_WRAP_S, gl.REPEAT], [gl.TEXTURE_WRAP_T, gl.REPEAT]]) gl.texParameteri(gl.TEXTURE_2D, a, b); const af = gl.getExtension('EXT_texture_filter_anisotropic'); if (af) gl.texParameterf(gl.TEXTURE_2D, af.TEXTURE_MAX_ANISOTROPY_EXT, Math.min(8, gl.getParameter(af.MAX_TEXTURE_MAX_ANISOTROPY_EXT))); } env = createEnv(r);
+    if (progs) return; const make = (k) => r.program(PBR_VS, pbrFS(r.FS, k), []); progs = { '': make(''), skin: make('SKIN'), hair: make('HAIR') }; progs.wool = progs.weave = make('FABRIC'); progs.leather = make('LEATHER'); progs.steel = progs.wood = progs.polymer = make('GUN');
+    for (const [k, c] of Object.entries({ ...CLOTH, ...GUNMAT })) { const t = tiles[k] = gl.createTexture(); gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, t); gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, 512, 512, 0, gl.RGBA, gl.UNSIGNED_BYTE, detailTile(c.of, 512, c.depth)); gl.generateMipmap(gl.TEXTURE_2D); for (const [a, b] of [[gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR], [gl.TEXTURE_MAG_FILTER, gl.LINEAR], [gl.TEXTURE_WRAP_S, gl.REPEAT], [gl.TEXTURE_WRAP_T, gl.REPEAT]]) gl.texParameteri(gl.TEXTURE_2D, a, b); const af = gl.getExtension('EXT_texture_filter_anisotropic'); if (af) gl.texParameterf(gl.TEXTURE_2D, af.TEXTURE_MAX_ANISOTROPY_EXT, Math.min(8, gl.getParameter(af.MAX_TEXTURE_MAX_ANISOTROPY_EXT))); } env = createEnv(r);
     jt = gl.createTexture(); gl.activeTexture(gl.TEXTURE5); gl.bindTexture(gl.TEXTURE_2D, jt); gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA32F, 256, 8, 0, gl.RGBA, gl.FLOAT, null); for (const [a, b] of [[gl.TEXTURE_MIN_FILTER, gl.NEAREST], [gl.TEXTURE_MAG_FILTER, gl.NEAREST], [gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE], [gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE]]) gl.texParameteri(gl.TEXTURE_2D, a, b); gl.activeTexture(gl.TEXTURE0);
   }
   const bind = (unit, t) => { gl.activeTexture(gl.TEXTURE0 + unit); gl.bindTexture(gl.TEXTURE_2D, t); };
@@ -238,14 +271,14 @@ export function createPBR(r) {
     if (!g || !g.ready) return false; ready(); used = 2; let M = o.matrix; if (!M) { const s = o.size || 1, y = (o.yaw || 0) / 2; M = mat.trs(o.at || [0, 0, 0], [0, Math.sin(y), 0, Math.cos(y)], [s, s, s]); }
     const clip = o.clip == null ? null : typeof o.clip === 'number' ? g.animations[o.clip] : g.animations.find(c => c.name === o.clip), world = o.world || (clip || o.bones ? poseGLB(g, clip || null, o.t || 0, o.bones || null) : g.rest); let now = null, done = null; const flames = [8, 9].map(k => { gl.activeTexture(gl.TEXTURE0 + k); return gl.getParameter(gl.TEXTURE_BINDING_2D); });      // these two units belong to the fire pictures (client/gl.js), which are bound once and for all: give them back at the end
     g.nodes.forEach((n, i) => {
-      if (n.mesh < 0) return; const S = n.skin >= 0 ? g.skins[n.skin] : null;
+      if (n.mesh < 0 || !world[i]) return; const S = n.skin >= 0 ? g.skins[n.skin] : null;
       if (S && done !== n.skin) { if (S.joints.length * 3 > 2048) throw new Error(S.joints.length + ' joints, 682 is the most'); jointsOf(g, S, world, data); gl.activeTexture(gl.TEXTURE5); gl.bindTexture(gl.TEXTURE_2D, jt); gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, 256, Math.ceil(S.joints.length * 3 / 256), gl.RGBA, gl.FLOAT, data); done = n.skin; }
       for (const p of g.meshes[n.mesh].prims) {
-        const m = g.materials[p.mat] || PLAIN, kind = o.skin === true ? 'skin' : o.skin === false && m.kind === 'skin' ? '' : progs[m.kind] ? m.kind : '', pr = progs[kind], U = pr.u, C = CLOTH[kind];
+        const m = g.materials[p.mat] || PLAIN, kind = o.skin === true ? 'skin' : o.skin === false && m.kind === 'skin' ? '' : progs[m.kind] ? m.kind : '', pr = progs[kind], U = pr.u, C = CLOTH[kind], K = GUNMAT[kind];
         if (now !== pr) { gl.useProgram(pr.p); r.common(U); now = pr; gl.uniform1i(U.uDet, 2); gl.uniform1i(U.uMR, 3); gl.uniform1i(U.uEnv, 4); gl.uniform1i(U.uJoints, 5); gl.uniform1i(U.uAO, 6); gl.uniform1i(U.uEmi, 9); gl.uniform1i(U.uDetailNormalMap, 8); gl.activeTexture(gl.TEXTURE4); gl.bindTexture(gl.TEXTURE_CUBE_MAP, env.tex); gl.uniform1f(U.uEnvTop, env.top); gl.uniform1f(U.uExposure, o.exposure ?? 2.7); gl.uniform1f(U.uThin, o.thin ?? 0.12); gl.uniform1f(U.uAlpha, o.alpha ?? 1); }
         const T = g.maps, h = (t) => !!(t && T[t.i]), filler = T.find(Boolean) || null, put = (u, t) => bind(u, h(t) ? T[t.i] : filler);
         put(0, m.baseTex); put(2, m.nrmTex); put(3, m.mrTex); put(6, m.aoTex); if (h(m.emitTex)) put(9, m.emitTex); gl.uniform4f(U.uHas, +h(m.baseTex), +(h(m.nrmTex) && p.tangents), +h(m.mrTex), +h(m.aoTex)); gl.uniform2f(U.uHas2, +h(m.emitTex), m.aoTex ? m.aoTex.strength ?? 1 : 1);
-        if (C) { bind(8, tiles[kind]); gl.uniform1f(U.uDetailScale, o.detail ?? m.detail); gl.uniform1f(U.uDetailBend, C.bend); gl.uniform2fv(U.uSheen, C.sheen); gl.uniform2fv(U.uRoughIn, C.rough); } if (kind === 'hair') { const z = h(m.baseTex) && T[m.baseTex.i].size || [1, 1]; gl.uniform2f(U.uTexSize, z[0], z[1]); }
+        if (C) { bind(8, tiles[kind]); gl.uniform1f(U.uDetailScale, o.detail ?? m.detail); gl.uniform1f(U.uDetailBend, C.bend); gl.uniform2fv(U.uSheen, C.sheen); gl.uniform2fv(U.uRoughIn, C.rough); gl.uniform1f(U.uMetres, p.metres || 1); gl.uniform2f(U.uCloth, o.weave ?? C.knit ?? 0, o.wrinkle ?? C.folds ?? 0); } if (K) { bind(8, tiles[kind]); gl.uniform1f(U.uDetailScale, K.scale * (p.metres || 1)); gl.uniform1f(U.uDetailBend, K.bend); gl.uniform2fv(U.uTone, K.tone); gl.uniform2f(U.uWear, K.wear, K.vary); } if (kind === 'hair') { const z = h(m.baseTex) && T[m.baseTex.i].size || [1, 1]; gl.uniform2f(U.uTexSize, z[0], z[1]); }
         gl.uniform4fv(U.uBase, m.base); gl.uniform3f(U.uMat, m.metal, m.rough, m.nrmTex ? m.nrmTex.scale ?? 1 : 1); gl.uniform3fv(U.uEmi3, m.emit); gl.uniform1f(U.uCutoff, m.alpha === 'MASK' ? m.cut : -1);
         gl.uniform1f(U.uSkinned, S && p.skinned ? 1 : 0); gl.uniform1f(U.uTinted, p.coloured ? 1 : 0); const W = S && p.skinned ? M : mat.mul(M, world[i]), I = mat.inv(W); gl.uniformMatrix4fv(U.uModel, false, W); gl.uniformMatrix3fv(U.uNormalMatrix, false, [I[0], I[4], I[8], I[1], I[5], I[9], I[2], I[6], I[10]]);                        // inverse transpose: right for stretched models too
         if (m.both) gl.disable(gl.CULL_FACE); const soft = m.alpha === 'BLEND' || (o.alpha ?? 1) < 1; if (soft) { gl.enable(gl.BLEND); gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA); gl.depthMask(false); }

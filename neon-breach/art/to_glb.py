@@ -1,4 +1,4 @@
-"""Turns our own models into standard .glb files with physically based maps: python3 art/to_glb.py op_teacher rifle -> client/glb/<name>.glb
+"""Turns our own models into standard .glb files with physically based maps: python3 art/to_glb.py op_teacher -> client/glb/<name>.glb
 Everything goes out through Blender's own glTF exporter, so client/glb.js is tested against what other tools write: albedo (sRGB), tangent-space normals, occlusion / roughness / metal, tangents, and for characters a 17-bone skin."""
 import json, math, os, sys, tempfile
 import numpy as np, bpy
@@ -96,10 +96,10 @@ def character(name):
     from scipy.sparse import coo_matrix
     from scipy.sparse.csgraph import connected_components
     fv = np.array([q.vertices[:] for q in o.data.polygons]); rg = R['r'][fv[:, 0]]; _, wd = np.unique(R['p'], axis=0, return_inverse=True); e = wd.ravel()[fv]; nw = wd.max() + 1; lab = connected_components(coo_matrix((np.ones(len(e) * 2), (np.r_[e[:, 0], e[:, 1]], np.r_[e[:, 1], e[:, 2]])), (nw, nw)), False)[1][e[:, 0]]
-    cu = R['uv'][fv].mean(1) / 65535; px = np.clip((cu * SIZE).astype(int), 0, SIZE - 1); fc = c[px[:, 1], px[:, 0], :3]; fs = k[px[:, 1], px[:, 0], 1]; cool = fc[:, 2] > fc[:, 0] * .92; KIND = ['gear', 'skin', 'hair', 'leather', 'fabric']; mi = np.zeros(len(fv), np.int32); mi[rg == 0] = 1; mi[rg == 3] = 2; mi[rg == 1] = np.where(cool[rg == 1], 4, 3); mi[rg == 2] = 4
+    cu = R['uv'][fv].mean(1) / 65535; px = np.clip((cu * SIZE).astype(int), 0, SIZE - 1); fc = c[px[:, 1], px[:, 0], :3]; fs = k[px[:, 1], px[:, 0], 1]; cool = fc[:, 2] > fc[:, 0] * .92; KIND = ['gear', 'skin', 'hair', 'leather straps', 'cotton shirt', 'wool jacket']; mi = np.zeros(len(fv), np.int32); mi[rg == 0] = 1; mi[rg == 3] = 2; mi[rg == 1] = np.where(cool[rg == 1], 4, 5); mi[rg == 2] = 4
     for q in np.unique(lab[rg == 4]):
         f = (lab == q) & (rg == 4); blue = fc[f].mean(0); blue = blue[2] > blue[0] * 1.05; mi[f] = 4 if blue and fs[f].mean() < .2 else 3 if f.sum() > 90 and fs[f].mean() < .40 else 0
-    for q in KIND: o.data.materials.append(principled('scalp' if q == 'hair' else q, col, nrm, om, {} if q in ('gear', 'hair') else {'kind': 'weave' if q == 'fabric' else q}))
+    for q in KIND: o.data.materials.append(principled('scalp' if q == 'hair' else q, col, nrm, om, {} if q in ('gear', 'hair') else {'kind': {'l': 'leather', 'c': 'weave', 'w': 'wool'}.get(q[0], q)}))
     b = o.data.materials[2].node_tree; f = b.nodes['Principled BSDF'].inputs; [(b.links.remove(f[z].links[0]), setattr(f[z], 'default_value', v)) for z, v in (('Roughness', 1.0), ('Metallic', 0.0))]                     # the cap is only what shows between the strips
     o.data.polygons.foreach_set('material_index', mi); print({q: int((mi == i).sum()) for i, q in enumerate(KIND)})
     objs = [o]
@@ -122,39 +122,5 @@ def character(name):
         for nm, r in (('head', (.06 * math.sin(t * 2), .45 * math.sin(t), 0)), ('chest', (.03 * math.sin(t * 2), .08 * math.sin(t), 0)), ('uaR', (0, 0, -.55)), ('uaL', (0, 0, .55)), ('laR', (1.25 + .25 * math.sin(t), 0, 0)), ('laL', (.35, 0, 0))): pb = ao.pose.bones[nm]; pb.rotation_mode = 'XYZ'; pb.rotation_euler = r; pb.keyframe_insert('rotation_euler', frame=f)
     bpy.context.scene.frame_start, bpy.context.scene.frame_end = 1, 49; export(name, objs + [ao])
 
-# how each thing on a gun is made: (metal, roughness, how much the roughness varies, grain). Classes as in art/guns.py
-MAKE = {0: (1, .34, .16, 0), 1: (0, .68, .08, 1), 2: (0, .52, .14, 2), 3: (0, .70, .08, 1), 4: (1, .24, .12, 0), 5: (1, .30, .14, 0), 6: (0, .06, 0, 3), 7: (0, .4, 0, 3), 8: (0, .55, .1, 1)}
-ALB = {0: (.115, .118, .126), 1: (.060, .060, .064), 2: (.44, .20, .085), 3: (.13, .16, .085), 4: (.52, .52, .53), 5: (.66, .46, .20), 6: (.01, .02, .035), 7: (.8, .1, .05), 8: (.3, .3, .3)}
-def gun(name):
-    clear(); I = json.load(open(f'{M}/guns.json'))[name]; b = open(f'{M}/guns/{name}.bin', 'rb').read(); nv = I['nv']; R = np.frombuffer(b, np.dtype([('p', '<f4', 3), ('n', 'i1', 3), ('c', 'u1'), ('s', 'u1', 4)]), nv); ix = np.frombuffer(b, '<u2', -1, nv * 20).astype(int); P, N, T, C, S, nvs = [], [], [], [], [], 0
-    for k in ('body', 'mov', 'pump', 'spin', 'mag'):
-        if k in I['parts']: v0, n, i0, ni = I['parts'][k]; r = R[v0:v0 + n]; P.append(r['p']); N.append(r['n'] / 127); C.append(r['c']); S.append(r['s']); T.append(ix[i0:i0 + ni].reshape(-1, 3) + nvs); nvs += n
-    P, N, T, C, S = (np.concatenate(q) for q in (P, N, T, C, S)); N = N / np.maximum(np.linalg.norm(N, axis=1, keepdims=True), 1e-6); o = mesh(name, P.astype(float), T, None, N); active(o)
-    bpy.ops.object.mode_set(mode='EDIT'); bpy.ops.mesh.select_all(action='SELECT'); bpy.ops.mesh.remove_doubles(threshold=1e-6, use_sharp_edge_from_normals=True); bpy.ops.uv.smart_project(angle_limit=math.radians(66), island_margin=.002); bpy.ops.uv.average_islands_scale(); bpy.ops.uv.pack_islands(margin=.002); bpy.ops.object.mode_set(mode='OBJECT')
-    from scipy.spatial import cKDTree
-    # every corner takes its class from the face's own side of a border, so that wood stays wood right up to the steel
-    p = np.array([v.co[:] for v in o.data.vertices]); fc = np.array([q.vertices[:3] for q in o.data.polygons]); cen = p[fc].mean(1); _, near = cKDTree(P[T].mean(1)).query(cen); cls = C[T[near][:, 0]]; _, vi = cKDTree(P).query(p); wear = S[vi, 3] / 255.; ao = np.clip(S[vi, :3].mean(1) / 255. / np.maximum(np.percentile(S[:, :3].mean(1), 90) / 255., .05), .25, 1)
-    def attr(nm, a, dom): q = o.data.attributes.new(nm, 'FLOAT_COLOR', dom); q.data.foreach_set('color', np.c_[a, np.ones(len(a))].astype(np.float32).ravel())
-    nl = len(o.data.loops); lc = np.empty(nl, np.int32); [lc.__setitem__(slice(q.loop_start, q.loop_start + q.loop_total), cls[i]) for i, q in enumerate(o.data.polygons)]; attr('alb', np.array([ALB[c] for c in lc]), 'CORNER'); attr('kind', np.array([(MAKE[c][0], MAKE[c][1], MAKE[c][3] / 4) for c in lc]), 'CORNER'); attr('ao', np.c_[ao, wear, ao], 'POINT')
-    def parts(nt):
-        N_, L = nt.nodes.new, nt.links.new
-        def at(k): a = N_('ShaderNodeAttribute'); a.attribute_name = k; return a
-        def noise(scale, stretch=(1, 1, 1), det=3): g = N_('ShaderNodeTexCoord'); m = N_('ShaderNodeMapping'); m.inputs['Scale'].default_value = stretch; t = N_('ShaderNodeTexNoise'); t.inputs['Scale'].default_value = scale; t.inputs['Detail'].default_value = det; L(g.outputs['Object'], m.inputs[0]); L(m.outputs[0], t.inputs['Vector']); return t.outputs[0]
-        def math_(op, a, b=0., c=0.):
-            m = N_('ShaderNodeMath'); m.operation = op
-            for i, v in enumerate((a, b, c)):
-                if hasattr(v, 'links') or hasattr(v, 'node'): L(v, m.inputs[i])
-                else: m.inputs[i].default_value = v
-            return m.outputs[0]
-        k = N_('ShaderNodeSeparateColor'); L(at('kind').outputs[0], k.inputs[0]); w = math_('MULTIPLY', math_('GREATER_THAN', k.outputs[2], .4), math_('LESS_THAN', k.outputs[2], .6)); return N_, L, at, noise, math_, k.outputs, w
-    def albedo(nt):
-        N_, L, at, noise, math_, k, w = parts(nt); g = math_('MULTIPLY_ADD', noise(330, (1, 1, .03), 4), .9, math_('MULTIPLY', noise(60, (1, 1, .12), 2), .7)); grain = math_('SMOOTHSTEP' if False else 'MULTIPLY_ADD', g, 1.15, -.12); other = math_('MULTIPLY_ADD', noise(45), .28, .86); f = math_('ADD', math_('MULTIPLY', w, grain), math_('MULTIPLY', math_('SUBTRACT', 1., w), other)); m = N_('ShaderNodeVectorMath'); m.operation = 'SCALE'; L(at('alb').outputs[0], m.inputs[0]); L(f, m.inputs['Scale']); return m.outputs[0]
-    def orm(nt):
-        N_, L, at, noise, math_, k, w = parts(nt); r = math_('ADD', k[1], math_('MULTIPLY', math_('SUBTRACT', noise(38, (1, 1, 1), 5), .5), .42)); s = N_('ShaderNodeSeparateColor'); L(at('ao').outputs[0], s.inputs[0]); c = N_('ShaderNodeCombineColor'); L(s.outputs[0], c.inputs[0]); L(math_('MINIMUM', math_('MAXIMUM', r, .12), .95), c.inputs[1]); L(k[0], c.inputs[2]); return c.outputs[0]
-    def bump(nt):
-        N_, L, at, noise, math_, k, w = parts(nt); h = math_('ADD', math_('MULTIPLY', noise(900, (1, 1, 1), 2), .35), math_('MULTIPLY', w, math_('MULTIPLY', noise(420, (1, 1, .03), 3), 2.2))); b = N_('ShaderNodeBump'); b.inputs['Strength'].default_value = .35; b.inputs['Distance'].default_value = .0006; L(h, b.inputs['Height']); return b.outputs[0]
-    lin = np.clip(bake(o, 'EMIT', albedo, 'a'), 0, 1); sr = np.where(lin < .0031308, lin * 12.92, 1.055 * np.maximum(lin, 1e-6) ** (1 / 2.4) - .055); col, nrm, om = (onfile(image(*q), 'jpg') for q in (('albedo', sr, True), ('normal', bake(o, 'NORMAL', bump, 'n')), ('orm', np.clip(bake(o, 'EMIT', orm, 'r'), 0, 1)))); o.data.materials.append(principled('gun', col, nrm, om))
-    for k in ('alb', 'kind', 'ao'): o.data.attributes.remove(o.data.attributes[k])
-    export(name, [o])
-
-for n in sys.argv[1:] or ['op_teacher', 'rifle']: (character if os.path.exists(f'{M}/{n}.bin') else gun)(n)
+if __name__ == '__main__':
+    for n in sys.argv[1:] or ['op_teacher']: character(n)                                                                                # the guns: node tools/gun-glb.mjs

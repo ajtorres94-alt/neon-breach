@@ -9,7 +9,7 @@ import { stainsOf } from './gorescape.js';
 import { buildTextures } from './textures.js';
 import { createPost, TONE } from './post.js';
 import { createPBR } from './pbr.js';
-import { loadGLB, freeGLB, mat } from './glb.js';
+import { loadGLB, readGLB, uploadGLB, freeGLB, mat } from './glb.js';
 import { createModels } from './models.js';
 import * as G from './geom.js';
 import { buildMapMesh, setCar, setProps, AWNING } from './mapmesh.js';
@@ -778,6 +778,14 @@ export function createRenderer(canvas, opts = {}) {
   }
 
   const NLIGHT = 8, LP = new Float32Array(NLIGHT * 4), LC = new Float32Array(NLIGHT * 3), LD = new Float32Array(NLIGHT * 4);
+  /** Light for a physically based gun in your hands: the lamps of the street as they are, but not your own torch, which sits beside your eye and would burn it white; and a soft light over your shoulder that goes where you look, so that it can be read in the dark. */
+  function holdLight(PU) {
+    const C = Float32Array.from(LC), c = state.cam, v = state.view, k = [0.30, 0.85, 0.45], w = [0, 1, 2].map(i => v[i * 4] * k[0] + v[i * 4 + 1] * k[1] + v[i * 4 + 2] * k[2]); 
+    for (let i = 0; i < NLIGHT; i++) {                       // polished steel an arm's length from your eye: no single lamp may light it more than a street lamp two or three metres away would
+      const d = Math.hypot(LP[i * 4] - c[0], LP[i * 4 + 1] - c[1], LP[i * 4 + 2] - c[2]), rad = LP[i * 4 + 3] || 1, top = Math.max(C[i * 3], C[i * 3 + 1], C[i * 3 + 2]), w2 = Math.max(0, 1 - (d / rad) ** 4) ** 2, here = top * 1.5 * w2 / (1 + (LD[i * 4 + 3] > -1 ? 0.016 : 0.13) * d * d), k = d < 0.9 ? 0 : 0.7 * Math.min(1, 0.45 / Math.max(here, 1e-4)); for (let a = 0; a < 3; a++) C[i * 3 + a] *= k;
+    }
+    gl.uniform3fv(PU['uLC[0]'], C); gl.uniform1f(PU.uDynOn, 0); gl.uniform1f(PU.uShadowOn, 0); gl.uniform1f(PU.uFogOn, 0); gl.uniform3fv(PU.uSun, w); gl.uniform1f(PU.uLight, Math.max(0.74, state.theme.light) * (state.dim < 1 ? 0.85 : 1)); gl.uniform1f(PU.uDark, 0.95);
+  }
   function uploadLights(off) {
     gl.uniform4fv(U['uLP[0]'], LP); gl.uniform3fv(U['uLC[0]'], off ? new Float32Array(NLIGHT * 3) : LC); gl.uniform4fv(U['uLD[0]'], LD);
   }
@@ -825,9 +833,9 @@ export function createRenderer(canvas, opts = {}) {
     } });
   // ---- .glb models with physically based materials (client/glb.js, client/pbr.js). They need WebGL 2 and the HDR path; without those load() says so and callers keep what they have
   const pbr = hdr ? createPBR({ gl, program: (...a) => program(gl, ...a), FS: tn(FS), state, dirty() { boundMesh = null; state.curTex = ''; }, sky: (rot) => drawSky({ yaw: 0, pitch: 0, fov: Math.PI / 2 }, 1, state.dim || 1, rot), lights: () => ({ LP, LC }),
-    common(PU) { common(PU, state.dim); gl.uniform4fv(PU['uLP[0]'], LP); gl.uniform3fv(PU['uLC[0]'], LC); gl.uniform4fv(PU['uLD[0]'], LD); gl.uniformMatrix4fv(PU.uView, false, state.view); gl.uniformMatrix4fv(PU.uProjection, false, state.inVM ? state.vmP : state.proj); if (state.inVM) gl.uniform1f(PU.uDynOn, 0); } }) : null;
+    common(PU) { common(PU, state.dim); gl.uniform4fv(PU['uLP[0]'], LP); gl.uniform3fv(PU['uLC[0]'], LC); gl.uniform4fv(PU['uLD[0]'], LD); gl.uniformMatrix4fv(PU.uView, false, state.view); gl.uniformMatrix4fv(PU.uProjection, false, state.inVM ? state.vmP : state.proj); if (state.inVM) holdLight(PU); } }) : null;
   const glb = {
-    ok: !!pbr, async load(url) { if (!pbr) throw new Error('.glb models need WebGL 2 with HDR'); const g = await loadGLB(gl, url); boundMesh = null; state.curTex = ''; return g; }, free: (g) => freeGLB(gl, g),
+    ok: !!pbr, async load(url) { if (!pbr) throw new Error('.glb models need WebGL 2 with HDR'); const g = await loadGLB(gl, url); boundMesh = null; state.curTex = ''; return g; }, free: (g) => freeGLB(gl, g), /** A file without putting it on the graphics card yet; and doing that. */ read: readGLB, async upload(g) { const q = await uploadGLB(gl, g); boundMesh = null; state.curTex = ''; return q; },
     /** See draw in client/pbr.js. Between beginViewmodel and endViewmodel the place is given in front of the eye, and the model is still lit and mirrored by the world it is in. */
     draw(g, o = {}) { if (!pbr) return false; if (state.inVM) { const s = o.size || 1, y = (o.yaw || 0) / 2, M = o.matrix || mat.trs(o.at || [0, 0, 0], [0, Math.sin(y), 0, Math.cos(y)], [s, s, s]); o = { ...o, matrix: mat.mul(mat.inv(state.view), M) }; } const k = pbr.draw(g, o); gl.useProgram(main.p); return k; },
     /** Six pictures (+x -x +y -y +z -z) to mirror instead of the street round you; null goes back. */
