@@ -8,6 +8,8 @@ import { CITY_FS } from './citysky.js';
 import { stainsOf } from './gorescape.js';
 import { buildTextures } from './textures.js';
 import { createPost, TONE } from './post.js';
+import { createPBR } from './pbr.js';
+import { loadGLB, freeGLB, mat } from './glb.js';
 import { createModels } from './models.js';
 import * as G from './geom.js';
 import { buildMapMesh, setCar, setProps, AWNING } from './mapmesh.js';
@@ -821,6 +823,16 @@ export function createRenderer(canvas, opts = {}) {
       if (modelRev.get(MU) === commonRev) return; modelRev.set(MU, commonRev); common(MU, state.dim); gl.uniform1f(MU.uMicro, 0); gl.uniform1f(MU.uOutlineOn, 0); gl.uniform1f(MU.uEmit, 0); gl.uniform1f(MU.uRim, 0.22);
       gl.uniform4fv(MU['uLP[0]'], LP); gl.uniform3fv(MU['uLC[0]'], LC); gl.uniform4fv(MU['uLD[0]'], LD);
     } });
+  // ---- .glb models with physically based materials (client/glb.js, client/pbr.js). They need WebGL 2 and the HDR path; without those load() says so and callers keep what they have
+  const pbr = hdr ? createPBR({ gl, program: (...a) => program(gl, ...a), FS: tn(FS), state, dirty() { boundMesh = null; state.curTex = ''; }, sky: (rot) => drawSky({ yaw: 0, pitch: 0, fov: Math.PI / 2 }, 1, state.dim || 1, rot), lights: () => ({ LP, LC }),
+    common(PU) { common(PU, state.dim); gl.uniform4fv(PU['uLP[0]'], LP); gl.uniform3fv(PU['uLC[0]'], LC); gl.uniform4fv(PU['uLD[0]'], LD); gl.uniformMatrix4fv(PU.uView, false, state.view); gl.uniformMatrix4fv(PU.uProjection, false, state.inVM ? state.vmP : state.proj); if (state.inVM) gl.uniform1f(PU.uDynOn, 0); } }) : null;
+  const glb = {
+    ok: !!pbr, async load(url) { if (!pbr) throw new Error('.glb models need WebGL 2 with HDR'); const g = await loadGLB(gl, url); boundMesh = null; state.curTex = ''; return g; }, free: (g) => freeGLB(gl, g),
+    /** See draw in client/pbr.js. Between beginViewmodel and endViewmodel the place is given in front of the eye, and the model is still lit and mirrored by the world it is in. */
+    draw(g, o = {}) { if (!pbr) return false; if (state.inVM) { const s = o.size || 1, y = (o.yaw || 0) / 2, M = o.matrix || mat.trs(o.at || [0, 0, 0], [0, Math.sin(y), 0, Math.cos(y)], [s, s, s]); o = { ...o, matrix: mat.mul(mat.inv(state.view), M) }; } const k = pbr.draw(g, o); gl.useProgram(main.p); return k; },
+    /** Six pictures (+x -x +y -y +z -z) to mirror instead of the street round you; null goes back. */
+    environment: (urls) => pbr ? pbr.environment(urls) : null,
+  };
   /** Draw an infected with its Blender model; null while the model is still loading (use the simple body then). */
   /** Same for the survivors: rest joints of an operator's model (null while loading), and drawing it in a given pose. */
   const survivorModel = (name) => models.survivor(name);
@@ -870,11 +882,11 @@ void main(){ vec4 c = texture2D(uM, v), m = vec4(0.0); for (int i = 0; i < 12; i
 
   /** The sky, drawn after the map so it only costs the pixels that show it. A chapter with `theme.city` has the burning city (client/citysky.js). */
   let cityP = null;
-  function drawSky(cam, aspect, dim) {
+  function drawSky(cam, aspect, dim, rot = null) {
     const t = state.theme; if (t.city && cityP == null) { try { cityP = program(gl, SKY_VS, tn(CITY_FS), ['aP']); } catch (e) { console.warn(e.message + '; plain sky'); cityP = false; } }
     const P = t.city && !state.plain && cityP || sky, u = P.u; gl.useProgram(P.p); gl.enable(gl.DEPTH_TEST); gl.depthFunc(gl.LEQUAL); gl.depthMask(false); gl.disable(gl.CULL_FACE);
     const cy = Math.cos(cam.yaw), sy = Math.sin(cam.yaw), cp = Math.cos(cam.pitch), sp = Math.sin(cam.pitch);
-    gl.uniformMatrix3fv(u.uCamRot, false, new Float32Array([cy, 0, -sy, sy * sp, cp, cy * sp, sy * cp, -sp, cy * cp]));
+    gl.uniformMatrix3fv(u.uCamRot, false, rot || new Float32Array([cy, 0, -sy, sy * sp, cp, cy * sp, sy * cp, -sp, cy * cp]));                 // rot: one side of the reflection cube (client/pbr.js)
     gl.uniform1f(u.uTan, Math.tan(cam.fov / 2)); gl.uniform1f(u.uAspect, aspect); gl.uniform1f(u.uTime, state.time % 7200); gl.uniform1f(u.uBright, state.bright);
     if (P === sky) { gl.uniform3fv(u.uTop, t.sky.map(c => c * 0.8 * dim)); gl.uniform3fv(u.uHor, t.fog.map(c => c * dim)); gl.uniform3fv(u.uSunDir, t.sun); gl.uniform1f(u.uCloud, t.light > 0.9 ? (dim < 1 ? 1.2 : 0.8) : 0.0); } else gl.uniform1f(u.uDetail, texQ === 'low' ? 0 : 1);
     for (let i = 0; i < 4; i++) gl.disableVertexAttribArray(i);
@@ -890,7 +902,7 @@ void main(){ vec4 c = texture2D(uM, v), m = vec4(0.0); for (int i = 0; i < 12; i
     if (state.mapRef && state.theme && shadowOk) moveShadow(cam.x, cam.z);
     { let best = null, bs = 0; for (const l of o.keyLights || []) { const d = Math.hypot(l.x - cam.x, l.z - cam.z), s = (1 - d / 16) * (l.c[0] + l.c[1]); if (d < 16 && s > bs) { bs = s; best = l; } }       // the light that throws the shadows: the nearest lamp, else the moon
       const w = best ? norm3([(best.x - cam.x + Math.sin(cam.yaw) * 5) * 0.55, Math.max(2.4, best.y), (best.z - cam.z + Math.cos(cam.yaw) * 5) * 0.55]) : state.theme.sun, k = 0.06; dyn.dir = norm3(dyn.dir.map((v, i) => v + (w[i] - v) * k)); }
-    bindDyn();
+    bindDyn(); if (pbr && state.theme) { state.dim = o.weather === 'rain' ? 0.72 : 1; pbr.tick(); gl.useProgram(main.p); }
     // (if the HDR targets can't be made after all, the shaders built for them are no use: start over without them)
     if (post) { try { post.begin(rw, rh, state.fx.samples || 1); } catch (e) { console.warn(e.message + '; post-processing off'); post = null; if (hdr) { let again = false; try { again = !sessionStorage.getItem('nb.nohdr'); sessionStorage.setItem('nb.nohdr', '1'); } catch { /* private window */ } if (again) location.reload(); } } }
     if (!post) { gl.bindFramebuffer(gl.FRAMEBUFFER, null); gl.viewport(0, 0, w, h); }
@@ -898,7 +910,7 @@ void main(){ vec4 c = texture2D(uM, v), m = vec4(0.0); for (int i = 0; i < 12; i
     const proj = M4.perspective(M4.ident(), cam.fov, aspect, NEAR, FAR);
     state.hideCeil = !!cam.orbit || cam.y > 17;
     const view = M4.view(M4.ident(), cam.x, cam.y, cam.z, cam.yaw, cam.pitch, cam.roll || 0);
-    M4.mul(state.vp, proj, view);
+    M4.mul(state.vp, proj, view); state.view = Float32Array.from(view); state.proj = Float32Array.from(proj);
     state.dim = dim; state.curTex = ''; commonRev++;
     gl.disable(gl.BLEND); gl.depthMask(true);
     gl.clearColor(0, 0, 0, 1); gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
@@ -1115,7 +1127,7 @@ void main(){ vec4 c = texture2D(uM, v), m = vec4(0.0); for (int i = 0; i < 12; i
     return { x: (cx / cw * 0.5 + 0.5) * canvas.width, y: (1 - (cy / cw * 0.5 + 0.5)) * canvas.height, w: cw };
   }
 
-  return { gl, rain: drawRain, ground: () => state.solid || null, wetAt: (x, y, z) => state.raining && rain.roof && rain.roof.at(x, z) < y + 0.3 ? 1 : 0, roofAt: (x, z) => rain.roof ? rain.roof.at(x, z) : 0, set lens(v) { state.lens = v; }, setMap, resize, begin, occlude, end, flushCrowd, hdr, viewBasis, set wetK(v) { state.wetK = v; }, lit: { LP, LC, LD }, get post() { return post && post.info; }, character, survivorModel, survivor, models, onModels(f) { state.onModels = f; }, box, rbox, boxRot, limb, tube, sphere, blob, flame, heat, vmFlame, card, haze, viewBasis, texture, rotate, drawMesh, meshes, rboxMesh, capsuleMesh,
+  return { gl, glb, rain: drawRain, ground: () => state.solid || null, wetAt: (x, y, z) => state.raining && rain.roof && rain.roof.at(x, z) < y + 0.3 ? 1 : 0, roofAt: (x, z) => rain.roof ? rain.roof.at(x, z) : 0, set lens(v) { state.lens = v; }, setMap, resize, begin, occlude, end, flushCrowd, hdr, viewBasis, set wetK(v) { state.wetK = v; }, lit: { LP, LC, LD }, get post() { return post && post.info; }, character, survivorModel, survivor, models, onModels(f) { state.onModels = f; }, box, rbox, boxRot, limb, tube, sphere, blob, flame, heat, vmFlame, card, haze, viewBasis, texture, rotate, drawMesh, meshes, rboxMesh, capsuleMesh,
     transparent, lines, style, mark, loftMesh, live, drawBaked, drawStreet, setLights, span, beginViewmodel, endViewmodel, project, state, shadowOk, uploadTextures };
 }
 

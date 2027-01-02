@@ -74,6 +74,7 @@ const S = {
 };
 Object.assign(S, { units: [], uSm: new Map(), uFlash: new Map(), fx: { uav: 0, radar: 0, wall: false, helmet: false }, offer: null, streak: 0, barBoxes: new Map(), uLast: 0 });
 game.S = S;
+Object.defineProperty(game, 'R', { get: () => R });                 // test hook: the renderer
 game.testFire = () => tryFire(now(), true, true);                  // test hook: fire the current weapon once
 game.getPortraits = () => getPortraits();
 
