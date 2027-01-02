@@ -6,7 +6,7 @@ import { flashStar } from './flash.js';
 import { bodyPose, swingU, cock } from './melee.js';
 import * as G from './geom.js';
 import { drawGun } from './guns.js';
-import { drawGunHands, drawLooseHand, bendWrist, HOLD } from './hands.js';
+import { drawGunHands, drawLooseHand, bendWrist, stanceOf, HOLD } from './hands.js';
 import { pinPose, HELD } from './pinned.js';
 import { foot, reloadHand, carePose } from './survive.js';
 import { MOUTHS } from './tongue.js';
@@ -288,14 +288,13 @@ function alive(R, pl, t, o, mood) {
 }
 /** How far the back follows the aim. All of it would fold somebody who looks at their feet in half. */
 const AIMBEND = 0.55;
+/** Crouched, the body leans over the carried gun: it goes out of the way by this much (right, up, back). */
+const CROUCH = [0.05, 0, -0.14];
 /**
  * Where a survivor has the gun: 0 up at the shoulder, 1 carried low, tucked in between the right hip and the arm. It comes up when they aim, and for a second after every shot; it goes down again more slowly.
  * window.__carry holds it still for pictures.
  */
 function carried(pl, t, o) { if (typeof window !== 'undefined' && window.__carry != null) return window.__carry; if (o.flash) fired.set(pl.id, t); const up = pl.ads || t - (fired.get(pl.id) ?? -99) < 1.0 ? 0 : 1, dt = Math.min(0.1, Math.max(0, t - (pl.carryAt ?? t))); pl.carryAt = t; pl.carry = pl.carry == null ? up : pl.carry + (up - pl.carry) * (1 - Math.exp(-dt * (up ? 5 : 16))); return ease(pl.carry); }
-/** The trigger hand when the gun is carried: right of the belt, a hand's breadth above it, in front of the hip. Metres from the middle of the body: right, up from the hips, back. Then how far the muzzle hangs and how far it points across the body, so that the other hand reaches.
- * upright: guns with a grip standing up under the barrel, held further forward; short: a pistol, in both hands in front of the belt. test/wrists.js tries them all. */
-export const CARRY = { long: { at: [0.215, 0.155, -0.055], drop: 0.13, across: 0.30 }, upright: { at: [0.17, 0.20, -0.26], drop: 0.35, across: 0.25 }, short: { at: [0.10, 0.18, -0.36], drop: 0.55, across: 0.30 } }, carryOf = (gun) => CARRY[HOLD.isShort(gun) ? 'short' : gun.meta && gun.meta.foreV ? 'upright' : 'long'];
 /** A living survivor with its Blender model: the walk cycle and aim of drawSoldierRaw, posed on the model's own skeleton. */
 function drawModelled(R, pl, t, o, wp, skin, J) {
   const lf = alive(R, pl, t, o), cr = lf.B === STILL.B ? (pl.crouch ? 1 : 0) : lf.cr;                    // client/life.js: glances, breath, lean, hair and coat; cr: how far down into the crouch
@@ -312,21 +311,21 @@ function drawModelled(R, pl, t, o, wp, skin, J) {
   // weapon and the hands gripping it come first; the arms then reach for those wrists
   const rl = pl.rlAt != null && !gun.melee ? (t - pl.rlAt) / (pl.rlDur || 2) : -1, rlOn = rl >= 0 && rl < 1, rlTilt = rlOn ? Math.sin(clamp01(rl * 1.08) * Math.PI) : 0;
   const cpp = Math.cos(pl.rp), spp = Math.sin(pl.rp), A = (lx, ly, lz) => { const dy = ly - (hipY + 0.5); return wp(lean + lx, hipY + 0.5 + dy * cpp - lz * spp, dy * spp + lz * cpp); }, mk = pl.o && pl.meleeAt ? Math.sin(clamp01((t - pl.meleeAt) / 0.42) * Math.PI) : 0, mb = gun.melee ? bodyPose(gun.id, swingU(gun.id, pl.swingAt, t), pl.swingN || 0) : null, g0 = R.state.tris, short = HOLD.isShort(gun), bob = -Math.cos(ph * 2 - 0.9) * mix1(0.014, 0.034, stp.run) * amp, breath = Math.sin(t * (1.6 + 1.4 * hurt) + (pl.id || 0)) * (0.004 + 0.006 * hurt), low = Math.max(stp.spr, rise * 0.8) * (mb ? 0 : 1), hc = mb ? 0 : carried(pl, t, o) * (1 - low) * (1 - mk);                            // low: sprinting, the gun is carried across the body
-  const low0 = mb ? CARRY.long : carryOf(gun), turn = mb ? [pl.ra + mb[3], mb[4] + pl.rp * 0.6, mb[5]] : [pl.ra + mk * 0.95 + low * 0.95 + hc * low0.across, (pl.rp * (1 - 0.7 * hc) + mk * 0.15) * (1 - low) - low * 0.55 - hc * low0.drop, rlTilt * 0.5], M = Array.from(R.rotate(...turn)), at = (v) => [v[0] * M[0] + v[1] * M[3] + v[2] * M[6], v[0] * M[1] + v[1] * M[4] + v[2] * M[7], v[0] * M[2] + v[1] * M[5] + v[2] * M[8]];
+  const low0 = stanceOf(gun), up = mb ? 0 : (1 - hc) * (1 - low) * (1 - mk), turn = mb ? [pl.ra + mb[3], mb[4] + pl.rp * 0.6, mb[5]] : [pl.ra + mk * 0.95 + low * 0.95 + hc * low0.across + up * low0.yaw, (pl.rp * (1 - 0.7 * hc) + mk * 0.15) * (1 - low) - low * 0.55 - hc * low0.drop, rlTilt * 0.5 + hc * low0.cant + up * low0.roll], M = Array.from(R.rotate(...turn)), at = (v) => [v[0] * M[0] + v[1] * M[3] + v[2] * M[6], v[0] * M[1] + v[1] * M[4] + v[2] * M[7], v[0] * M[2] + v[1] * M[5] + v[2] * M[8]];
   const cheek = mb || short ? 0 : (1 - hc) * (1 - low) * (1 - rlTilt) * (1 - mk);                         // the cheek goes down on the stock
   const q = {
-    hip: wp(lean * 0.7, (J.pelvis[1] - 0.02) * ch - 0.05 * cr + bob + breath + lf.lift * 0.5 + sink - drop, 0), yaw: pl.ra, pit, aim: pl.rp * AIMBEND * (1 - low) * (1 - 0.7 * hc), roll: lf.bank - (pl.lean || 0) * 0.22 + Math.sin(ph) * 0.03 * amp - stp.s * 0.05 * amp - badStep * 0.16, twist: (lf.chestYaw || 0) * 0.3 + (gun.melee ? -0.5 : HOLD.twist[short ? 1 : 0]) * (1 - 0.6 * low) + Math.sin(ph) * (0.05 * stp.run + 0.09 * stp.spr),
-    lf, headPitch: pl.rp * 0.85 - 0.12 * cheek - 0.25 * rise - 0.06 * hurt + lf.head[1] - 0.20 * lf.hunch, headYaw: lf.head[0], headRoll: (pl.lean || 0) * -0.1 - 0.20 * cheek, ankles, toes, kneeHint: fwd, elbowHint: (s) => [cy * (s > 0 ? 0.55 : -0.5), -1, -sy * (s > 0 ? 0.55 : -0.5)],
+    hip: wp(lean * 0.7, (J.pelvis[1] - 0.02) * ch - 0.05 * cr + bob + breath + lf.lift * 0.5 + sink - drop, 0), yaw: pl.ra, pit, aim: pl.rp * AIMBEND * (1 - low) * (1 - 0.7 * hc), roll: lf.bank - (pl.lean || 0) * 0.22 + Math.sin(ph) * 0.03 * amp - stp.s * 0.05 * amp - badStep * 0.16, twist: (lf.chestYaw || 0) * 0.3 + (gun.melee ? -0.5 : mix1(low0.twist, low0.blade, hc)) * (1 - 0.6 * low) + Math.sin(ph) * (0.05 * stp.run + 0.09 * stp.spr),
+    lf, headPitch: pl.rp * 0.85 - 0.12 * cheek - 0.25 * rise - 0.06 * hurt + lf.head[1] - 0.20 * lf.hunch, headYaw: lf.head[0], headRoll: (pl.lean || 0) * -0.1 + low0.head * cheek, ankles, toes, kneeHint: fwd, elbowHint: (s) => [cy * (s > 0 ? 0.55 : -0.5), -1, -sy * (s > 0 ? 0.55 : -0.5)],
   };
   const tu = throwU(pl.throwAt, t), rh = rlOn ? reloadHand(rl) : null, th = tu >= 0 ? bodyThrow(tu) : null; if (th) { q.twist += th.turn * 0.45; q.pit -= (1 - th.turn) * 0.10; }                                        // throwing something with the left arm
   // the gun is held where the arms can reach it with straight wrists: measured from the right shoulder, wherever that is in this pose
-  let og, brow = null; if (mb) og = A(mb[0], hipY + 0.62 + mb[1], mb[2]); else { const p0 = poseSoldier(J, { ...q, wrists: [q.hip, q.hip] }), sh = p0.T[8], h = (gun.meta && gun.meta.hand) || [-0.062, gun.grip + 0.012], v = short ? HOLD.short : HOLD.long, k = at([v[0] - mk * 0.06, v[1] - h[0] + mk * 0.08 - low * 0.16, v[2] - h[1] - mk * 0.2]); og = sh.map((c, i) => c + k[i] + lf.B[12 + i] * 0.16); if (hc > 0.001) { const c = low0.at, hp = wp(c[0], q.hip[1] - pl.ry + c[1], c[2]), g = at([0, -h[0], -h[1]]); og = og.map((v, i) => mix1(v, hp[i] + g[i], hc)); } if (lf.shield > 0.01) { const H = p0.R[4], v = [-0.075, 0.130, -0.150]; brow = p0.T[4].map((c, i) => c + H[i] * v[0] + H[3 + i] * v[1] + H[6 + i] * v[2]); } }
+  let og, brow = null; if (mb) og = A(mb[0], hipY + 0.62 + mb[1], mb[2]); else { const p0 = poseSoldier(J, { ...q, wrists: [q.hip, q.hip] }), sh = p0.T[8], h = (gun.meta && gun.meta.hand) || [-0.062, gun.grip + 0.012], v = low0.hold, k = at([v[0] - mk * 0.06, v[1] - h[0] + mk * 0.08 - low * 0.16, v[2] - h[1] - mk * 0.2]); og = sh.map((c, i) => c + k[i] + lf.B[12 + i] * 0.16); if (hc > 0.001) { const c = low0.at.map((v, i) => v + CROUCH[i] * cr), hp = wp(c[0], q.hip[1] - pl.ry + c[1], c[2]), g = at([0, -h[0], -h[1]]); og = og.map((v, i) => mix1(v, hp[i] + g[i], hc) + fwd[i] * low0.arc * 4 * hc * (1 - hc)); } if (lf.shield > 0.01) { const H = p0.R[4], v = [-0.075, 0.130, -0.150]; brow = p0.T[4].map((c, i) => c + H[i] * v[0] + H[3 + i] * v[1] + H[6 + i] * v[2]); } }
   drawGun(R, gun, { origin: og, yaw: turn[0], pitch: turn[1], roll: turn[2], accent: o.accent, gold: o.gold, far: !!o.far, mid: !o.hi, kit: pl.o && pl.o.kt });
   R.state.gunTris = R.state.tris - g0;
   const P = (lx, ly, lz) => [og[0] + lx * M[0] + ly * M[3] + lz * M[6], og[1] + lx * M[1] + ly * M[4] + lz * M[7], og[2] + lx * M[2] + ly * M[5] + lz * M[8]];
   pl.mz = P(0, 0.02, gun.muzzle - 0.01);
   const glove = op.glove || [0.15, 0.145, 0.13], { w1, w2: w2_, a1, a2 } = drawGunHands(R, gun, { M, P, skin, glove, body: true, one: !!(th || rh || brow), lod: o.far ? 1 : 0, cock: mb ? cock(mb[4]) : 0 }), w2 = rh && !th ? reach(rh, [w2_ || P(0, -0.05, -0.2), wp(-0.20, hipY - 0.02 - drop, -0.13), P(-0.01, -0.13, (gun.meta && gun.meta.mag ? gun.meta.mag[2] : -0.05)), P(0.045, 0.055, -0.07)]) : th ? wp(th.hand[0], th.hand[1] - 0.32 * cr, th.hand[2]) : brow ? (w2_ || brow).map((c, i) => mix1(c, brow[i], lf.shield) + (i === 1 ? 0 : 0)) : w2_ || wp(-0.30, hipY - 0.02, -0.16);
-  q.wrists = [w2, w1]; q.arms = [w2_ && !th && !rh && !brow ? a2 : null, a1]; const p = R.survivor(op.name, q, tc);
+  q.wrists = [w2, w1]; q.arms = [w2_ && !th && !rh && !brow ? a2 : null, a1]; if (!mb && low0.arms) q.gun = low0.arms.map(l => ({ r: 0.06, lines: l.map(([y, z0, z1]) => [P(0, y, z0), P(0, y, z1)]) })); const p = R.survivor(op.name, q, tc);
   if (th) { const e = p.T[6], d = [w2[0] - e[0], w2[1] - e[1], w2[2] - e[2]], l = Math.hypot(...d) || 1; drawThrowHand(R, pl.throwK, skin, glove, w2, d.map(v => v / l), th.item, t, { lod: o.far ? 1 : 0, world: true }); }
   else if (rh || brow) { const e = p.T[6], d = [w2[0] - e[0], w2[1] - e[1], w2[2] - e[2]], l = Math.hypot(...d) || 1; drawLooseHand(R, -1, skin, glove, w2, d.map(v => v / l), o.far ? 1 : 0); }
   R.texture('plain');

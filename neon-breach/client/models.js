@@ -266,17 +266,26 @@ export function pose(J, e, t, o = {}) {
   return { B, T, R, head: eye, look, eyes: [gaze(-1), gaze(1)], hands: [T[7], T[10]], S };
 }
 
+/** Shortest distance between the lines a-b and c-d. */
+function gap(a, b, c, d) {
+  const u = sub(b, a), v = sub(d, c), w = sub(a, c), A = dot(u, u), B = dot(u, v), C = dot(v, v), D = dot(u, w), E = dot(v, w), n = A * C - B * B; let s = n > 1e-9 ? Math.max(0, Math.min(1, (B * E - C * D) / n)) : 0, t = C > 1e-9 ? (B * s + E) / C : 0;
+  if (t < 0) { t = 0; s = Math.max(0, Math.min(1, -D / (A || 1))); } else if (t > 1) { t = 1; s = Math.max(0, Math.min(1, (B - D) / (A || 1))); } return len(sub(add(w, u, s), v.map(q => q * t)));
+}
+/** What it costs to have an arm (shoulder, elbow, wrist) inside the gun. gun: { lines: [[a, b], ...] in the world, r: how far off the middle of the sleeve has to stay }. */
+const inTheWay = (gun, sh, e, w) => { const near = add(e, sub(w, e), 0.72); let m = 0; for (const [a, b] of gun.lines) m = Math.max(m, gun.r - gap(e, near, a, b), gun.r - gap(sh, e, a, b)); return m * 1500; };
+
 /**
  * Where the elbow goes, so that the wrist stays straight: of all the places it can be (a circle round the line from shoulder to wrist) the one where the forearm runs
  * most nearly the way the hand points (a), without lifting the elbow over the shoulder or pushing it into the ribs. s: 1 right, -1 left. test/wrists.js measures the result.
  */
-export function elbowFor(sh, w, a, l1, l2, right, s) {
-  let u = sub(w, sh); const d0 = len(u) || 1e-4, k = Math.max(1, Math.min(1.3, d0 / ((l1 + l2) * 0.995))); u = u.map(v => v / d0); l1 *= k; l2 *= k;
+export function elbowFor(sh, w, a, l1, l2, right, s, gun) {
+  let u = sub(w, sh); const d0 = len(u) || 1e-4, k = Math.max(1, Math.min(1.42, d0 / ((l1 + l2) * 0.995))); u = u.map(v => v / d0); l1 *= k; l2 *= k;
   const d = Math.min(d0, (l1 + l2) * 0.999), al = (d * d + l1 * l1 - l2 * l2) / (2 * d), h = Math.sqrt(Math.max(0, l1 * l1 - al * al)), n = Math.hypot(u[0], u[1], u[2]) || 1, e1 = unit(Math.abs(u[1]) > 0.98 ? [1, 0, 0] : [-u[2] / n, 0, u[0] / n]), e2 = [u[1] * e1[2] - u[2] * e1[1], u[2] * e1[0] - u[0] * e1[2], u[0] * e1[1] - u[1] * e1[0]], an = len(a) || 1;
-  let best = null, bc = 1e9; for (let i = 0; i < 24; i++) {
-    const t = i / 24 * Math.PI * 2, r = e1.map((v, j) => v * Math.cos(t) + e2[j] * Math.sin(t)), p = add(add(sh, u, al), r, h), f = sub(p, w), out = dot(sub(p, sh), right) * s + 0.17, c = Math.acos(Math.max(-1, Math.min(1, dot(f, a) / (len(f) || 1) / an))) * 57.3 + 260 * Math.max(0, p[1] - sh[1] + 0.08) + 220 * Math.max(0, 0.17 - out);
-    if (c < bc) { bc = c; best = r; }
-  }
+  let best = null, bc = 1e9, bt = 0; const cost = (t) => {
+    const r = e1.map((v, j) => v * Math.cos(t) + e2[j] * Math.sin(t)), p = add(add(sh, u, al), r, h), f = sub(p, w), out = dot(sub(p, sh), right) * s + 0.17, c = Math.acos(Math.max(-1, Math.min(1, dot(f, a) / (len(f) || 1) / an))) * 57.3 + 260 * Math.max(0, p[1] - sh[1] + 0.08) + 220 * Math.max(0, 0.17 - out) + (gun ? inTheWay(gun, sh, p, w) : 0);
+    if (c < bc) { bc = c; best = r; bt = t; }
+  };
+  for (let i = 0; i < 24; i++) cost(i / 24 * Math.PI * 2); for (const d2 of [0.13, 0.065, 0.033]) { const t = bt; cost(t - d2); cost(t + d2); }
   return best;
 }
 
@@ -304,7 +313,7 @@ export function poseSoldier(J, q) {
   for (let i = 0; i < 2; i++) {
     const s = i ? 1 : -1, sd = i ? 'R' : 'L', hip = add(T[PEL], app(R[PEL], sub(J['th' + sd], J.pelvis)), S);
     limb(LEG[i], hip, ['th' + sd, 'ca' + sd, 'ft' + sd], q.ankles[i], add(q.kneeHint, right, s * 0.12), [0, 0, -1], q.footR ? q.footR[i] : ypr(q.yaw - s * 0.14, q.toes ? q.toes[i] : 0), 1);
-    const sh = add(T[CHE], app(R[CHE], sub(J['ua' + sd], J.chest)), S); sh[1] += LF.lift + LF.hunch * 0.022; const a = q.arms && q.arms[i]; limb(ARM[i], sh, ['ua' + sd, 'la' + sd, 'ha' + sd], q.wrists[i], a ? elbowFor(sh, q.wrists[i], a, L('ua' + sd, 'la' + sd), L('la' + sd, 'ha' + sd), right, s) : q.elbowHint(s), [0, 0, 1], null, 1.3);
+    const sh = add(T[CHE], app(R[CHE], sub(J['ua' + sd], J.chest)), S); sh[1] += LF.lift + LF.hunch * 0.022; const a = q.arms && q.arms[i]; limb(ARM[i], sh, ['ua' + sd, 'la' + sd, 'ha' + sd], q.wrists[i], a ? elbowFor(sh, q.wrists[i], a, L('ua' + sd, 'la' + sd), L('la' + sd, 'ha' + sd), right, s, q.gun && q.gun[i]) : q.elbowHint(s), [0, 0, 1], null, 1.42);
   }
   const NAMES = ['pelvis', 'spine', 'chest', 'neck', 'head', 'uaL', 'laL', 'haL', 'uaR', 'laR', 'haR', 'thL', 'caL', 'ftL', 'thR', 'caR', 'ftR'], B = new Float32Array(BONES * 12);
   for (let b = 0; b < BONES; b++) {

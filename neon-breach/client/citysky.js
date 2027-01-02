@@ -6,7 +6,7 @@ export const CITY_FS = `
 precision highp float;
 //TONE
 varying vec2 vP;
-uniform mat3 uCamRot; uniform float uTan; uniform float uAspect; uniform float uTime; uniform float uBright; uniform float uDetail;
+uniform mat3 uCamRot; uniform float uTan; uniform float uAspect; uniform float uTime; uniform float uBright; uniform float uDetail; uniform vec4 uMark;
 const float TAU = 6.2831853;
 float h1(float p){ p = fract(p * 0.1031); p *= p + 33.33; p *= p + p; return fract(p); }
 float h2(vec2 p){ p = fract(p * vec2(123.34, 456.21)); p += dot(p, p + 45.32); return fract(p.x * p.y); }
@@ -77,6 +77,13 @@ void main(){
     float fl = 0.62 + 0.38 * vn(vec2(t * 5.0 + r * 40.0, r * 9.0)); b += w * blaze * mix(vec3(0.95, 0.27, 0.030), vec3(1.25, 0.76, 0.26), blaze * fl) * fl * 0.80; b += vec3(0.28, 0.075, 0.012) * band * (0.3 + 0.7 * blaze) * fl * 0.55;
     b += pol * (0.12 + 0.15 * w) * exp(-e * 2.2);                                                                                                   // the strobes climb the walls
     col = mix(col, b, m);
+  }
+  if (uMark.w > 0.5) {                                                                                                                              // where this chapter is going: one tower that still has power, with a cross of cold light on it
+    float dx = turn(az, uMark.x) * cos(el), hw = uMark.y, tp = uMark.z, in_ = smoothstep(px, -px, abs(dx) - hw) * smoothstep(px, -px, el - tp), wing = smoothstep(px, -px, abs(dx + hw * 0.9) - hw * 1.5) * smoothstep(px, -px, el - tp * 0.58);
+    if (in_ + wing > 0.0) { vec2 g = vec2((dx / hw + 1.0) * 5.0, el / tp * 24.0), c = floor(g), q = fract(g); float w = smoothstep(0.12, 0.2, q.x) * smoothstep(0.88, 0.8, q.x) * smoothstep(0.25, 0.35, q.y) * smoothstep(0.8, 0.7, q.y), r = h2(c + 3.7);
+      vec3 b = vec3(0.016, 0.017, 0.021) + vec3(0.06, 0.02, 0.008) * exp(-e * 6.0) * heat + w * (step(0.62, r) * vec3(0.30, 0.38, 0.40) * (0.5 + 0.5 * h1(r * 91.0)) + vec3(0.01)); b += pol * 0.10 * exp(-e * 2.2); col = mix(col, b, max(in_, wing)); }
+    vec2 k = vec2(dx, el - tp * 0.84) / (hw * 0.42); float bar = max(smoothstep(0.34, 0.28, abs(k.x)) * smoothstep(1.04, 0.98, abs(k.y)), smoothstep(0.34, 0.28, abs(k.y)) * smoothstep(1.04, 0.98, abs(k.x))), hum = 0.90 + 0.10 * step(0.06, fract(sin(floor(t * 7.0)) * 43.7));
+    col = mix(col, vec3(0.20, 0.30, 0.30) * hum, bar); col += vec3(0.022, 0.038, 0.040) * exp(-dot(k, k) * 0.45) * hum; col += vec3(1.0, 0.06, 0.03) * smoothstep(0.012, 0.0, length(vec2(dx, el - tp - 0.008))) * step(fract(t * 0.5), 0.5) * 1.4;
   }
   if (roof > 0.5 && N.w < 0.004 && abs(N.z - 0.5) < 0.484) {                                                                                                                       // flames standing on the roof, torn sideways by the wind
     float y = -N.w / (0.026 + 0.042 * h1(N.x + 77.0)); if (y < 2.2) {

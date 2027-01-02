@@ -898,7 +898,10 @@ void main(){ vec4 c = texture2D(uM, v), m = vec4(0.0); for (int i = 0; i < 12; i
     const cy = Math.cos(cam.yaw), sy = Math.sin(cam.yaw), cp = Math.cos(cam.pitch), sp = Math.sin(cam.pitch);
     gl.uniformMatrix3fv(u.uCamRot, false, rot || new Float32Array([cy, 0, -sy, sy * sp, cp, cy * sp, sy * cp, -sp, cy * cp]));                 // rot: one side of the reflection cube (client/pbr.js)
     gl.uniform1f(u.uTan, Math.tan(cam.fov / 2)); gl.uniform1f(u.uAspect, aspect); gl.uniform1f(u.uTime, state.time % 7200); gl.uniform1f(u.uBright, state.bright);
-    if (P === sky) { gl.uniform3fv(u.uTop, t.sky.map(c => c * 0.8 * dim)); gl.uniform3fv(u.uHor, t.fog.map(c => c * dim)); gl.uniform3fv(u.uSunDir, t.sun); gl.uniform1f(u.uCloud, t.light > 0.9 ? (dim < 1 ? 1.2 : 0.8) : 0.0); } else gl.uniform1f(u.uDetail, texQ === 'low' ? 0 : 1);
+    if (P === sky) { gl.uniform3fv(u.uTop, t.sky.map(c => c * 0.8 * dim)); gl.uniform3fv(u.uHor, t.fog.map(c => c * dim)); gl.uniform3fv(u.uSunDir, t.sun); gl.uniform1f(u.uCloud, t.light > 0.9 ? (dim < 1 ? 1.2 : 0.8) : 0.0); } else {
+      gl.uniform1f(u.uDetail, texQ === 'low' ? 0 : 1); const m = state.mapRef && state.mapRef.landmark, dx = m ? m.x - cam.x : 0, dz = m ? m.z - cam.z : 0, d = Math.hypot(dx, dz);              // the building the chapter leads to stands in the sky until you are close: bearing, half width, height (radians)
+      gl.uniform4f(u.uMark, Math.atan2(dx, -dz) / (Math.PI * 2) + 0.5, m ? Math.max(0.085, Math.atan(m.r / d)) : 0, m ? Math.min(0.72, Math.max(0.36, Math.atan((m.top - cam.y) / d))) : 0, m && d > 34 ? 1 : 0);
+    }
     for (let i = 0; i < 4; i++) gl.disableVertexAttribArray(i);
     gl.bindBuffer(gl.ARRAY_BUFFER, skyBuf); gl.enableVertexAttribArray(aP); gl.vertexAttribPointer(aP, 2, gl.FLOAT, false, 0, 0); gl.drawArrays(gl.TRIANGLES, 0, 3); gl.disableVertexAttribArray(aP);
     gl.depthFunc(gl.LESS); gl.depthMask(true); gl.enable(gl.CULL_FACE); gl.useProgram(main.p); boundMesh = null;
