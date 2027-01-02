@@ -373,8 +373,20 @@ const HAIR_EYE_FS = `vec4 mk4 = texture2D(uMsk, vUV); vec3 tn = texture2D(uNrm, 
     vec3 white = vec3(0.66, 0.62, 0.58) * (1.0 - 0.35 * smoothstep(0.006, 0.013, f)); white = mix(white, vec3(0.50, 0.14, 0.11), 0.45 * smoothstep(0.0068, 0.0125, f) * smoothstep(0.52, 0.66, vnoise3(vec3(a * 6.0, f * 420.0, 9.0)).x));
     vec3 col1 = uIris.rgb * (0.55 + 0.95 * fib) * (1.0 - 0.70 * ring); col1 = mix(col1, uIris.rgb * vec3(1.5, 1.2, 0.8), (1.0 - smoothstep(pr, pr + 0.0016, f)) * 0.4); col1 = mix(col1, vec3(0.004), 1.0 - smoothstep(pr - 0.0003, pr + 0.0003, f));
     partC = mix(white, col1, ir) * mix(0.45, 1.0, lid); mk.g = 1.0; ao = mix(0.5, 1.0, lid); skinT = 0.0; if (q.z < 0.0) tn = normalize(tn + vec3(q.xy / hs, 0.0) * 30.0 * ir);
-  } else if (skinT > 0.01 && length(uCam - vWorld) < 3.5) { vec4 po = vnoise3(vRest * 820.0), pq = vnoise3(vRest * 310.0); tn = normalize(tn + (po.yzw + pq.yzw) * 0.075); mk.g *= 0.75 + 0.5 * po.x; }                                   // pores
+  } else if (skinT > 0.01 && length(uCam - vWorld) < 3.5) { vec4 po = vnoise3(vRest * 820.0), pq = vnoise3(vRest * 310.0); tn = normalize(tn + (po.yzw + pq.yzw) * 0.075); mk.g *= 0.75 + 0.5 * po.x; }
+  float cloth = part > 0.5 && part < 4.5 && abs(part - 3.0) > 0.5 ? 1.0 - smoothstep(0.25, 0.45, mk.g) : 0.0, hide = 0.0, offK = 0.0, grainK = 1.0; vec3 strand = vec3(0.0, -1.0, 0.0);
+  if (isHair) { vec3 rn = normalize(vRest - uHead), dr = vec3(rn.x, -0.55, rn.z - 0.15); dr = normalize(dr - rn * dot(dr, rn)); strand = normalize(vec3(dot(vR0, dr), dot(vR1, dr), dot(vR2, dr))); offK = (vnoise3(vec3(vUV.x * 620.0, 1.0, 3.0)).x - 0.5) * 0.24; }
+  else if (cloth > 0.0) {                                                                // up close: pebbled grain on brown leather, crossing threads on everything else. Fixed to the body at rest
+    float cd = length(uCam - vWorld), near = 1.0 - smoothstep(1.8, 4.2, cd); vec3 tc = texture2D(uTex, vUV).rgb; hide = smoothstep(1.7, 2.6, tc.r / max(tc.b, 0.01));
+    if (near > 0.0) { vec4 g1 = vnoise3(vRest * 430.0), g2 = vnoise3(vRest * 190.0), wa = vnoise3(vRest * vec3(620.0, 70.0, 620.0)), we = vnoise3(vRest * vec3(70.0, 620.0, 70.0)); tn = normalize(tn + mix((wa.yzw + we.yzw) * 0.16, g1.yzw * 0.15 + g2.yzw * 0.09, hide) * near * cloth); grainK = 1.0 + (mix((wa.x + we.x) * 0.5, g1.x * 0.5 + g2.x * 0.5, hide) - 0.5) * mix(0.60, 0.22, hide) * near * cloth; mk.g += 0.22 * hide * near * cloth * (0.6 + 0.8 * g2.x); }
+  }                                   // pores
   `;
+/** What hair and cloth add to each lamp (the same ideas as client/pbr.js, in the game's own units): the two bands of light round a head of hair (Kajiya and Kay), the fuzz at the edge of a fold, and no lamp light in the crease under a collar or a strap. */
+const STRAND_GLSL = `
+vec3 hairShine(vec3 t, vec3 n, vec3 v, vec3 l, vec3 c, float off){ vec3 h = normalize(l + v); float a = dot(normalize(t + n * (off - 0.10)), h), b = dot(normalize(t + n * (off + 0.12)), h); return (vec3(0.085) * pow(max(1.0 - a * a, 0.0), 60.0) + c * 0.75 * pow(max(1.0 - b * b, 0.0), 11.0)) * smoothstep(-0.25, 0.55, dot(n, l)); }
+float fuzzShine(vec3 n, vec3 v, vec3 l){ float nl = max(dot(n, l), 0.0), nv = max(dot(n, v), 0.02), nh = max(dot(n, normalize(l + v)), 0.0); return pow(max(1.0 - nh * nh, 0.0), 1.3) * 0.58 * nl / (nl + nv - nl * nv + 0.05); }
+float contactK(float nl, float a){ return clamp(abs(nl) + 2.0 * a * a - 1.0, 0.0, 1.0); }
+`;
 /** Turn the world fragment shader into the character one (same lights, fog and tone-mapping). */
 export function skinFS(fs) {
   const swap = (s, a, b) => { if (!s.includes(a)) throw new Error('models.js: shader changed, missing ' + a); return s.replace(a, b); };
@@ -382,10 +394,13 @@ export function skinFS(fs) {
   fs = swap(fs, 'vec3 n = normalize(vNor);', HAIR_EYE_FS + 'vec3 n = normalize(vec3(dot(vR0, tn), dot(vR1, tn), dot(vR2, tn))); float uSpecM = mk.g * 0.85; float uEmitM = max(max(uEmit, uBurn.z), mk.b * min(1.0, uBurn.y - 2.0 * step(1.9, uBurn.y)));');
   fs = fs.split('col += vec3(uFlash);').join('col += fireGlow * EYEK * 0.42 + vec3(uFlash) + vec3(1.0, 0.62, 0.04) * (isEye ? 1.0 : 0.0) * smoothstep(0.42, 0.7, mk.b) * step(1.9, uBurn.y) * (uBurn.y - 2.0) * EYEK;'); fs = fs.replace(/uniform vec3 uBurn;/, 'uniform vec3 uBurn;\n#ifdef HDR\n#define EYEK 2.4\n#else\n#define EYEK 0.6\n#endif\n');                    // the eyes of the infected glow yellow (their glow is passed as 2 + g)
   // the skin of the infected is marked by 4 added to its red (deadSkin): grey most of the colour out of it, darken it, take the wet shine off. Wounds (mask) stay as they are
-  fs = swap(fs, 'texture2D(uTex, vUV).rgb * mix(vCol, uTint, uUseTint);', 'texture2D(uTex, vUV).rgb; { float dead = step(3.0, vCol.r) * mk.r; vec3 tc = vCol - vec3(4.0 * step(3.0, vCol.r), 0.0, 0.0); base *= mix(vec3(1.0), tc, mk.r) * uBurn.x; base = mix(base, mix(vec3(dot(base, vec3(0.30, 0.59, 0.11))), base, DEADC) * DEADL, dead); uSpecM *= 1.0 - 0.45 * dead; } if (isHair || (isEye && uIris.w > 0.5)) base = partC;' + ALIGHT_FS);
+  fs = swap(fs, 'texture2D(uTex, vUV).rgb * mix(vCol, uTint, uUseTint);', 'texture2D(uTex, vUV).rgb; { float dead = step(3.0, vCol.r) * mk.r; vec3 tc = vCol - vec3(4.0 * step(3.0, vCol.r), 0.0, 0.0); base *= mix(vec3(1.0), tc, mk.r) * uBurn.x; base = mix(base, mix(vec3(dot(base, vec3(0.30, 0.59, 0.11))), base, DEADC) * DEADL, dead); uSpecM *= 1.0 - 0.45 * dead; } if (isHair || (isEye && uIris.w > 0.5)) base = partC; base *= grainK;' + ALIGHT_FS);
+  // each lamp: bands on hair, fuzz on cloth, nothing in the creases
+  fs = swap(fs, 'vec3 E = lc * att * cone * 1.32; col += brdf(n, V, l, alb, f0, rough, bleed) * E + alb * E * 0.085;', 'vec3 E = lc * att * cone * 1.32; if (part > 0.5 && !isEye && !isHair) E *= mix(1.0, contactK(dot(n, l), ao), 0.75); col += brdf(n, V, l, alb, f0, rough, bleed) * E * (isHair ? 0.80 : 1.0) + alb * E * 0.085; if (isHair) col += hairShine(strand, n, V, l, alb, offK) * E; else if (cloth > 0.0) col += (alb * 0.55 + 0.030) * fuzzShine(n, V, l) * mix(0.75, 0.25, hide) * cloth * ao * E;');
+  fs = swap(fs, 'if (uRim > 0.0) col +=', 'if (cloth > 0.0) col += (alb * 0.6 + 0.030) * (amb * 1.4 + env * 0.5) * pow(1.0 - nv, 4.0) * mix(0.9, 0.3, hide) * cloth * ao; if (isHair) col += hairShine(strand, n, V, Ls, alb, offK) * uSunCol * uLight * sh; if (uRim > 0.0) col +=');
   fs = fs.replace('uniform vec3 uBurn;', 'uniform vec3 uBurn; uniform vec2 uDead;\n#define DEADL uDead.x\n#define DEADC uDead.y\n');
   const i = fs.indexOf('void main(){\n  if (uOutlineOn'); if (i < 0) throw new Error('models.js: shader main moved');
-  return '#define SKIN\n' + fs.slice(0, i) + fs.slice(i).replace(/uSpec\b/g, 'uSpecM').replace(/uEmit\)/g, 'uEmitM)').replace('max(uEmitM,', 'max(uEmit,');
+  return '#define SKIN\n' + fs.slice(0, i) + STRAND_GLSL + fs.slice(i).replace(/uSpec\b/g, 'uSpecM').replace(/uEmit\)/g, 'uEmitM)').replace('max(uEmitM,', 'max(uEmit,');
 }
 
 const Z = {

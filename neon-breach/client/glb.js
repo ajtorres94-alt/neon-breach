@@ -1,3 +1,4 @@
+import { kindOf } from './detail.js';
 // Reads glTF 2.0 binary files (.glb) with no library: meshes, materials, pictures, skins and animation clips, into plain arrays (parseGLB, loadGLB) and then into WebGL buffers (uploadGLB).
 // The first half touches neither the page nor WebGL, so test/glb.js runs it in Node.
 // Not read: Draco / meshopt compression and KTX2 pictures (export without them), morph targets, cameras, lights.
@@ -93,14 +94,14 @@ export function parseGLB(buf) {
   const acc = (i) => accessor(json, bin, i), box = { min: [Infinity, Infinity, Infinity], max: [-Infinity, -Infinity, -Infinity] };
   const materials = (json.materials || []).map(m => {
     const p = m.pbrMetallicRoughness || {}, tex = (t) => t ? { i: t.index, uv: t.texCoord || 0, scale: t.scale, strength: t.strength, xf: t.extensions && t.extensions.KHR_texture_transform || null } : null, es = m.extensions && m.extensions.KHR_materials_emissive_strength;
-    return { name: m.name || '', base: p.baseColorFactor || [1, 1, 1, 1], metal: p.metallicFactor ?? 1, rough: p.roughnessFactor ?? 1, emit: (m.emissiveFactor || [0, 0, 0]).map(c => c * (es ? es.emissiveStrength ?? 1 : 1)), baseTex: tex(p.baseColorTexture), mrTex: tex(p.metallicRoughnessTexture), nrmTex: tex(m.normalTexture), aoTex: tex(m.occlusionTexture), emitTex: tex(m.emissiveTexture), alpha: m.alphaMode || 'OPAQUE', cut: m.alphaCutoff ?? 0.5, both: !!m.doubleSided, skin: !!(m.extras && m.extras.skin) || /skin|face|flesh/i.test(m.name || '') };
+    return { name: m.name || '', base: p.baseColorFactor || [1, 1, 1, 1], metal: p.metallicFactor ?? 1, rough: p.roughnessFactor ?? 1, emit: (m.emissiveFactor || [0, 0, 0]).map(c => c * (es ? es.emissiveStrength ?? 1 : 1)), baseTex: tex(p.baseColorTexture), mrTex: tex(p.metallicRoughnessTexture), nrmTex: tex(m.normalTexture), aoTex: tex(m.occlusionTexture), emitTex: tex(m.emissiveTexture), alpha: m.alphaMode || 'OPAQUE', cut: m.alphaCutoff ?? 0.5, both: !!m.doubleSided, kind: m.extras && m.extras.kind || (m.extras && m.extras.skin ? 'skin' : kindOf(m.name || '')), detail: m.extras && m.extras.detail || 30 };
   });
   const meshes = (json.meshes || []).map(m => ({ name: m.name || '', prims: m.primitives.filter(p => (p.mode ?? 4) === 4 && p.attributes.POSITION !== undefined).map(p => {
     const attrs = {}; for (const k of ['POSITION', 'NORMAL', 'TANGENT', 'TEXCOORD_0', 'JOINTS_0', 'WEIGHTS_0', 'COLOR_0']) if (p.attributes[k] !== undefined) attrs[k] = acc(p.attributes[k]);
     const P = attrs.POSITION, mat = p.material ?? -1; let index = p.indices !== undefined ? acc(p.indices).data : null; if (index instanceof Uint8Array) index = Uint16Array.from(index);
     const all = () => index || Uint32Array.from({ length: P.count }, (_, i) => i); for (const i of index || []) if (i >= P.count) throw new Error(`${m.name || 'mesh'}: index ${i} of ${P.count} vertices`);
     const made = (data, size) => ({ data, size, type: 5126, count: P.count, normalized: false }); if (!attrs.NORMAL) attrs.NORMAL = made(normalsFor(floats(P), all()), 3);
-    if (!attrs.TANGENT && attrs.TEXCOORD_0 && mat >= 0 && materials[mat].nrmTex) attrs.TANGENT = made(tangentsFor(floats(P), floats(attrs.NORMAL), floats(attrs.TEXCOORD_0), all()), 4);
+    if (!attrs.TANGENT && attrs.TEXCOORD_0 && mat >= 0 && (materials[mat].nrmTex || materials[mat].kind)) attrs.TANGENT = made(tangentsFor(floats(P), floats(attrs.NORMAL), floats(attrs.TEXCOORD_0), all()), 4);
     if (attrs.WEIGHTS_0) { const w = floats(attrs.WEIGHTS_0); let off = attrs.WEIGHTS_0.data !== w; for (let i = 0; i < w.length; i += 4) { const s = w[i] + w[i + 1] + w[i + 2] + w[i + 3]; if (Math.abs(s - 1) > 0.002) { off = true; for (let k = 0; k < 4; k++) w[i + k] = s > 0 ? w[i + k] / s : k ? 0 : 1; } } if (off) attrs.WEIGHTS_0 = made(w, 4); }
     const F = floats(P); for (let i = 0; i < F.length; i++) { const k = i % 3; if (F[i] < box.min[k]) box.min[k] = F[i]; if (F[i] > box.max[k]) box.max[k] = F[i]; }
     return { attrs, index, count: index ? index.length : P.count, mat };
@@ -135,7 +136,7 @@ async function picture(gl, img, smp, srgb) {
   const bmp = await createImageBitmap(img.uri ? await (await fetch(img.uri)).blob() : new Blob([img.bytes], { type: img.type }), { premultiplyAlpha: 'none', colorSpaceConversion: 'none' }), t = gl.createTexture(), s = smp || {}; gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, t);
   gl.texImage2D(gl.TEXTURE_2D, 0, srgb ? gl.SRGB8_ALPHA8 : gl.RGBA8, gl.RGBA, gl.UNSIGNED_BYTE, bmp); gl.generateMipmap(gl.TEXTURE_2D);      // colour pictures are stored as sRGB: the graphics card turns them into linear light as it reads them
   gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, s.magFilter || gl.LINEAR); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, s.wrapS || gl.REPEAT); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, s.wrapT || gl.REPEAT);
-  const af = gl.getExtension('EXT_texture_filter_anisotropic'); if (af) gl.texParameterf(gl.TEXTURE_2D, af.TEXTURE_MAX_ANISOTROPY_EXT, Math.min(8, gl.getParameter(af.MAX_TEXTURE_MAX_ANISOTROPY_EXT))); if (bmp.close) bmp.close(); return t;
+  const af = gl.getExtension('EXT_texture_filter_anisotropic'); if (af) gl.texParameterf(gl.TEXTURE_2D, af.TEXTURE_MAX_ANISOTROPY_EXT, Math.min(8, gl.getParameter(af.MAX_TEXTURE_MAX_ANISOTROPY_EXT))); t.size = [bmp.width, bmp.height]; if (bmp.close) bmp.close(); return t;
 }
 /** Buffers, vertex arrays and textures for a parsed file. Returns the same object with prims[].vao and textures filled in. */
 export async function uploadGLB(gl, g) {

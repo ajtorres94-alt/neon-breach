@@ -5,6 +5,7 @@
 //   - a light's strength arrives in the game's units and is turned into linear light (toLinear), so a lamp reaches just as far on a .glb model as on the wall beside it;
 //   - ACES and sRGB are applied here, once, and the result is stored as the value that the final curve will turn back into exactly that colour (untone).
 import { SLOT, poseGLB, jointsOf, mat } from './glb.js';
+import { CLOTH, detailTile } from './detail.js';
 
 export const PBR_GLSL = `
 const float PI = 3.14159265359;
@@ -33,6 +34,19 @@ vec3 skinLight(vec3 n, vec3 v, vec3 l, vec3 alb, float rough, float thin){
   float a1 = max(rough * rough, 0.01), a2 = max(rough * rough * 2.1, 0.03), s = (D_GGX(nh, a1) * V_Smith(max(nl, 1e-4), nv, a1) * 0.7 + D_GGX(nh, min(a2, 1.0)) * V_Smith(max(nl, 1e-4), nv, min(a2, 1.0)) * 0.3) * nl * PI;
   return alb * (dif * (1.0 - F) + warm + through) + F * s;
 }
+/**
+ * Hair (Kajiya and Kay, with Scheuermann's two highlights). A hair is a thread, so it shines not where its surface faces half way but all along the ring at right angles to it: that is the bright band round a head.
+ * t: along the strand, root to tip. n: the shape of the whole head of hair, not of the strip. First highlight: off the outside of the hair, the colour of the light, nearer the tip. Second: has been through the hair, takes its colour, nearer the root and wider. off: differs from strand to strand, breaks the band up.
+ */
+vec3 hairLight(vec3 t, vec3 n, vec3 v, vec3 l, vec3 alb, float off){
+  vec3 h = normalize(l + v); float nl = dot(n, l), a = dot(normalize(t + n * (off - 0.10)), h), b = dot(normalize(t + n * (off + 0.12)), h), lit = smoothstep(-0.25, 0.55, nl);
+  float one = pow(max(1.0 - a * a, 0.0), 60.0) * smoothstep(-1.0, 0.0, a), two = pow(max(1.0 - b * b, 0.0), 11.0) * smoothstep(-1.0, 0.0, b), rim = pow(clamp(dot(v, -l), 0.0, 1.0), 6.0) * pow(1.0 - abs(dot(n, v)), 2.0);
+  return (alb * clamp(mix(0.22, 1.0, nl), 0.0, 1.0) * 0.85 + vec3(0.075) * one + alb * 0.95 * two) * lit + alb * rim * 1.5;
+}
+/** The fuzz on cloth: fibres that stand up catch the light at the edge of a fold (Estevez and Kulla's "Charlie" lobe, Neubelt's visibility). r: softness. */
+float sheenLight(vec3 n, vec3 v, vec3 l, float r){ float nl = dot(n, l); if (nl <= 0.0) return 0.0; vec3 h = normalize(l + v); float nv = max(dot(n, v), 1e-3), nh = clamp(dot(n, h), 0.0, 1.0), i = 1.0 / max(r, 0.07), s = pow(max(1.0 - nh * nh, 0.0078), i * 0.5); return (2.0 + i) * s / (2.0 * PI) / (4.0 * (nl + nv - nl * nv)) * nl * PI; }
+/** Where two things touch, a lamp does not get in either: the occlusion map read as an opening angle, and the light let through if it falls inside (Chan). */
+float contact(float nl, float ao){ return clamp(abs(nl) + 2.0 * ao * ao - 1.0, 0.0, 1.0); }
 /** ACES film curve (Stephen Hill's fit of the reference and sRGB output transforms). Linear sRGB in, linear sRGB 0..1 out. */
 vec3 acesFilmic(vec3 c){
   c = mat3(0.59719, 0.07600, 0.02840, 0.35458, 0.90834, 0.13383, 0.04823, 0.01566, 0.83777) * c; c = (c * (c + 0.0245786) - 0.000090537) / (c * (0.983729 * c + 0.4329510) + 0.238081);
@@ -96,37 +110,73 @@ const AS_300 = `#version 300 es
 precision highp float; precision highp int; out vec4 fragColor;
 `;
 
-/** The fragment shader: the world shader's own declarations (its lights, shadows, rain, fog) with a main of its own. fs: FS of client/gl.js, already through tn(). human: the skin variant. */
-export function pbrFS(fs, human) {
+/** The fragment shader: the world shader's own declarations (its lights, shadows, rain, fog) with a main of its own. fs: FS of client/gl.js, already through tn(). kind: '' | 'SKIN' | 'HAIR' | 'FABRIC'. */
+export function pbrFS(fs, kind) {
   const i = fs.indexOf('void main(){\n  if (uOutlineOn'); if (i < 0) throw new Error('pbr.js: the world shader has moved'); if (!fs.includes('vec3 untone(')) throw new Error('pbr.js needs the HDR path');
   const head = fs.slice(0, i).replace('varying vec3 vNor; varying vec3 vCol;', 'varying mat3 vTBN; varying vec4 vTint;');
-  return AS_300 + (human ? '#define HUMAN\n' : '') + head + PBR_GLSL + `
+  return AS_300 + (kind ? `#define IS_${kind}\n` : '') + head + PBR_GLSL + `
 uniform samplerCube uEnv; uniform sampler2D uMR; uniform sampler2D uAO; uniform sampler2D uEmi; uniform vec4 uBase; uniform vec3 uMat; uniform vec3 uEmi3; uniform vec4 uHas; uniform vec2 uHas2; uniform float uCutoff; uniform float uExposure; uniform float uThin; uniform float uEnvTop;
+uniform sampler2D uDetailNormalMap; uniform float uDetailScale; uniform float uDetailBend; uniform vec2 uSheen; uniform vec2 uRoughIn; uniform vec2 uTexSize;
 void main(){
-  vec4 bt = uHas.x > 0.5 ? texture2D(uTex, vUV) : vec4(1.0); vec4 b4 = bt * uBase * vTint; if (b4.a < uCutoff) discard; vec3 alb = b4.rgb;                                    // the map is stored as sRGB and arrives here in linear light
+  vec4 bt = uHas.x > 0.5 ? texture2D(uTex, vUV) : vec4(1.0); vec4 b4 = bt * uBase * vTint;
+#ifdef IS_HAIR
+  // the smaller copies of a picture of strands average strand and gap to grey: without this, hair would thin out as you step back
+  vec2 px = vUV * uTexSize, dx = dFdx(px), dy = dFdy(px); b4.a *= 1.0 + 0.28 * max(0.0, 0.5 * log2(max(dot(dx, dx), dot(dy, dy))));
+#endif
+  if (b4.a < uCutoff) discard; b4.a = uCutoff > 0.0 ? 1.0 : b4.a; vec3 alb = b4.rgb;                                    // the map is stored as sRGB and arrives here in linear light
+  
+#ifdef IS_HAIR
+  vec3 N = normalize(vTBN[2]), n = N;                                                  // strips of hair carry the normal of the head they lie on: both sides are lit alike
+#else
   vec3 N = normalize(vTBN[2]) * (gl_FrontFacing ? 1.0 : -1.0), n = N;
-  if (uHas.y > 0.5) { vec3 tn = texture2D(uDet, vUV).xyz * 2.0 - 1.0; tn.xy *= uMat.z; n = normalize(vTBN[0] * tn.x + vTBN[1] * tn.y + N * max(tn.z, 0.05)); }
+#endif
+  vec3 tn = uHas.y > 0.5 ? texture2D(uDet, vUV).xyz * 2.0 - 1.0 : vec3(0.0, 0.0, 1.0); tn.xy *= uMat.z; float high = 0.5;
+#ifdef IS_FABRIC
+  vec3 dt = texture2D(uDetailNormalMap, vUV * uDetailScale).xyz; tn.xy += (dt.xy * 2.0 - 1.0) * uDetailBend; high = dt.z;                                       // grain or weave on top of the folds
+#endif
+  if (uHas.y > 0.5 || uDetailScale > 0.0) { n = normalize(vTBN[0] * tn.x + vTBN[1] * tn.y + N * max(tn.z, 0.05)); }
   vec3 mr = uHas.z > 0.5 ? texture2D(uMR, vUV).rgb : vec3(1.0); float metal = clamp(mr.b * uMat.x, 0.0, 1.0), rough = clamp(mr.g * uMat.y, 0.045, 1.0), ao = uHas.w > 0.5 ? mix(1.0, texture2D(uAO, vUV).r, uHas2.y) : 1.0, dist = length(uCam - vWorld);
+#ifdef IS_FABRIC
+  rough = mix(uRoughIn.x, uRoughIn.y, rough); rough = clamp(rough + (0.5 - high) * 0.22, 0.08, 1.0); alb *= 0.72 + 0.50 * high;                                // the bottoms of the grain are darker and duller
+#endif
   float wet = uRain > 0.0 ? uRain * (1.0 - smoothstep(0.08, 0.26, roofAt(vWorld.xz + N.xz * 0.38) - vWorld.y)) : 0.0; rough = mix(rough, min(rough, 0.24), wet * 0.85); alb *= 1.0 - 0.22 * wet * (1.0 - metal);                  // out in the rain
+#ifndef IS_HAIR
+  { vec3 dx = dFdx(n), dy = dFdy(n); float a = rough * rough; a = sqrt(min(a * a + min(dot(dx, dx) + dot(dy, dy), 0.30), 1.0)); rough = max(rough, sqrt(a)); }                                     // relief finer than a pixel counts as roughness: no glitter (Tokuyoshi and Kaplanyan)
+#endif
   vec3 V = normalize(uCam - vWorld), f0 = mix(vec3(0.04), alb, metal), Ls = normalize(uSun); float nv = max(dot(n, V), 1e-3);
   float sh = uShadowOn > 0.5 ? shadowAt(max(dot(n, Ls), 0.0)) : 1.0, ds = uDynOn > 0.5 ? dynAt(vWorld, n) : 1.0; sh *= mix(0.25, 1.0, ds);
   // light from everywhere: the softest level of the cube map for the matt part, a level to match the roughness for the mirrored part
   vec3 R = reflect(-V, n), amb = toLinear(mix(uGnd, uSky, 0.5 + 0.5 * n.y) * 0.62 * uLight), soft = toLinear(textureCube(uEnv, n, uEnvTop).rgb) * 0.5; float seen = mix(0.45, 1.0, ds) * ao;
   vec3 col = alb * (1.0 - metal) * (amb + soft) * seen, mir = toLinear(textureCube(uEnv, R, rough * uEnvTop).rgb) + amb * 0.35; float occ = clamp(pow(nv + ao, exp2(-16.0 * rough - 1.0)) - 1.0 + ao, 0.0, 1.0);
-#ifdef HUMAN
-  col *= vec3(1.10, 0.97, 0.92); col += mir * envSpecular(vec3(0.028), rough, nv) * occ * seen; col += skinLight(n, V, Ls, alb, rough, uThin) * toLinear(uSunCol * uLight * 1.12) * sh;
+#ifdef IS_SKIN
+  col *= vec3(1.10, 0.97, 0.92); col += mir * envSpecular(vec3(0.028), rough, nv) * occ * seen; col += skinLight(n, V, Ls, alb, rough, uThin) * toLinear(uSunCol * uLight * 1.12) * sh * mix(0.35, 1.0, ao);
 #else
-  col += mir * envSpecular(f0, rough, nv) * occ * mix(0.45, 1.0, ds); col += cookTorrance(n, V, Ls, alb, f0, metal, rough) * toLinear(uSunCol * uLight * 1.12) * sh;
+  #ifdef IS_HAIR
+  // the strand runs along the picture's height; each one tilts a little differently
+  vec3 strand = length(vTBN[1]) > 0.5 ? normalize(vTBN[1]) : normalize(cross(N, vec3(0.0, 0.0, 1.0)) + vec3(1e-4)); if (strand.y > 0.0) strand = -strand; float off = (fract(sin(floor(vUV.x * uTexSize.x / 5.0) * 12.9898) * 43758.5453) - 0.5) * 0.22;
+  col *= 0.8; col += alb * mir * pow(1.0 - pow(abs(dot(strand, R)), 2.0), 4.0) * 0.55 * ao; col += hairLight(strand, N, V, Ls, alb, off) * toLinear(uSunCol * uLight * 1.12) * sh * mix(0.5, 1.0, ao);
+  #else
+  col += mir * envSpecular(f0, rough, nv) * occ * mix(0.45, 1.0, ds); col += cookTorrance(n, V, Ls, alb, f0, metal, rough) * toLinear(uSunCol * uLight * 1.12) * sh * contact(dot(N, Ls), ao);
+  #endif
+  #ifdef IS_FABRIC
+  // at a grazing angle the fibres stand between you and the cloth: they take up the light of the surroundings (Fresnel), and what is under them gets less
+  vec3 fuzz = mix(vec3(dot(alb, vec3(0.2126, 0.7152, 0.0722))), alb, 0.45) * 0.75 + 0.035; float graze = pow(1.0 - nv, 4.0) * uSheen.x; col *= 1.0 - 0.35 * graze; col += fuzz * (amb + soft * 2.0) * graze * 1.6 * seen; col += fuzz * sheenLight(n, V, Ls, uSheen.y) * uSheen.x * toLinear(uSunCol * uLight * 1.12) * sh * ao;
+  #endif
 #endif
   for (int i = 0; i < NL; i++) {
     vec3 lc = uLC[i]; if (lc.x + lc.y + lc.z <= 0.0) continue; vec3 d = uLP[i].xyz - vWorld; float r = length(d), rad = uLP[i].w; if (r >= rad) continue; vec3 l = d / max(r, 0.001); float w = 1.0 - pow(r / rad, 4.0), att; w *= w;
     if (uLD[i].w > -1.0) { float a = dot(-l, uLD[i].xyz), t = clamp((a - uLD[i].w) / (1.0 - uLD[i].w), 0.0, 1.0); att = 1.18 * w / (1.0 + 0.016 * r * r) * (smoothstep(0.0, 0.22, t) * 0.26 + pow(t, 1.6)); }                   // the same lamps and torches, with the same reach, as on the walls (client/gl.js)
     else att = 1.5 * w / (1.0 + 0.13 * r * r) * (abs(float(i) - uFshL.x) < 0.5 ? mix(0.16, 1.0, fireSh(vWorld, n)) : mix(0.3, 1.0, ds));
     vec3 E = toLinear(lc * att * 1.32);
-#ifdef HUMAN
-    col += skinLight(n, V, l, alb, rough, uThin) * E;
+#ifdef IS_SKIN
+    col += skinLight(n, V, l, alb, rough, uThin) * E * mix(0.35, 1.0, ao);
+#elif defined(IS_HAIR)
+    col += hairLight(strand, N, V, l, alb, off) * E * mix(0.5, 1.0, ao);
 #else
-    col += cookTorrance(n, V, l, alb, f0, metal, rough) * E;
+    col += cookTorrance(n, V, l, alb, f0, metal, rough) * E * contact(dot(N, l), ao);
+  #ifdef IS_FABRIC
+    col += fuzz * sheenLight(n, V, l, uSheen.y) * uSheen.x * E * ao;
+  #endif
 #endif
   }
   col += (uHas2.x > 0.5 ? texture2D(uEmi, vUV).rgb : vec3(1.0)) * uEmi3; col *= uExposure;
@@ -174,9 +224,10 @@ function createEnv(r) {
 /** Draws loaded .glb models. r: { gl, program, FS, state, common(U), lights(), sky(rot), dirty() } from client/gl.js. */
 export function createPBR(r) {
   const { gl } = r;
-  let solid = null, skin = null, env = null, jt = null, used = 0; const data = new Float32Array(256 * 8 * 4);
+  let progs = null, tiles = {}, env = null, jt = null, used = 0; const data = new Float32Array(256 * 8 * 4);
   function ready() {
-    if (solid) return; solid = r.program(PBR_VS, pbrFS(r.FS, false), []); skin = r.program(PBR_VS, pbrFS(r.FS, true), []); env = createEnv(r);
+    if (progs) return; const make = (k) => r.program(PBR_VS, pbrFS(r.FS, k), []); progs = { '': make(''), skin: make('SKIN'), hair: make('HAIR') }; progs.leather = progs.weave = make('FABRIC');
+    for (const [k, c] of Object.entries(CLOTH)) { const t = tiles[k] = gl.createTexture(); gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, t); gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, 512, 512, 0, gl.RGBA, gl.UNSIGNED_BYTE, detailTile(c.of, 512, c.depth)); gl.generateMipmap(gl.TEXTURE_2D); for (const [a, b] of [[gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR], [gl.TEXTURE_MAG_FILTER, gl.LINEAR], [gl.TEXTURE_WRAP_S, gl.REPEAT], [gl.TEXTURE_WRAP_T, gl.REPEAT]]) gl.texParameteri(gl.TEXTURE_2D, a, b); const af = gl.getExtension('EXT_texture_filter_anisotropic'); if (af) gl.texParameterf(gl.TEXTURE_2D, af.TEXTURE_MAX_ANISOTROPY_EXT, Math.min(8, gl.getParameter(af.MAX_TEXTURE_MAX_ANISOTROPY_EXT))); } env = createEnv(r);
     jt = gl.createTexture(); gl.activeTexture(gl.TEXTURE5); gl.bindTexture(gl.TEXTURE_2D, jt); gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA32F, 256, 8, 0, gl.RGBA, gl.FLOAT, null); for (const [a, b] of [[gl.TEXTURE_MIN_FILTER, gl.NEAREST], [gl.TEXTURE_MAG_FILTER, gl.NEAREST], [gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE], [gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE]]) gl.texParameteri(gl.TEXTURE_2D, a, b); gl.activeTexture(gl.TEXTURE0);
   }
   const bind = (unit, t) => { gl.activeTexture(gl.TEXTURE0 + unit); gl.bindTexture(gl.TEXTURE_2D, t); };
@@ -185,23 +236,24 @@ export function createPBR(r) {
    */
   function draw(g, o = {}) {
     if (!g || !g.ready) return false; ready(); used = 2; let M = o.matrix; if (!M) { const s = o.size || 1, y = (o.yaw || 0) / 2; M = mat.trs(o.at || [0, 0, 0], [0, Math.sin(y), 0, Math.cos(y)], [s, s, s]); }
-    const clip = o.clip == null ? null : typeof o.clip === 'number' ? g.animations[o.clip] : g.animations.find(c => c.name === o.clip), world = o.world || (clip || o.bones ? poseGLB(g, clip || null, o.t || 0, o.bones || null) : g.rest); let now = null, done = null;
+    const clip = o.clip == null ? null : typeof o.clip === 'number' ? g.animations[o.clip] : g.animations.find(c => c.name === o.clip), world = o.world || (clip || o.bones ? poseGLB(g, clip || null, o.t || 0, o.bones || null) : g.rest); let now = null, done = null; const flames = [8, 9].map(k => { gl.activeTexture(gl.TEXTURE0 + k); return gl.getParameter(gl.TEXTURE_BINDING_2D); });      // these two units belong to the fire pictures (client/gl.js), which are bound once and for all: give them back at the end
     g.nodes.forEach((n, i) => {
       if (n.mesh < 0) return; const S = n.skin >= 0 ? g.skins[n.skin] : null;
       if (S && done !== n.skin) { if (S.joints.length * 3 > 2048) throw new Error(S.joints.length + ' joints, 682 is the most'); jointsOf(g, S, world, data); gl.activeTexture(gl.TEXTURE5); gl.bindTexture(gl.TEXTURE_2D, jt); gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, 256, Math.ceil(S.joints.length * 3 / 256), gl.RGBA, gl.FLOAT, data); done = n.skin; }
       for (const p of g.meshes[n.mesh].prims) {
-        const m = g.materials[p.mat] || PLAIN, human = o.skin ?? m.skin, pr = human ? skin : solid, U = pr.u;
-        if (now !== pr) { gl.useProgram(pr.p); r.common(U); now = pr; gl.uniform1i(U.uDet, 2); gl.uniform1i(U.uMR, 3); gl.uniform1i(U.uEnv, 4); gl.uniform1i(U.uJoints, 5); gl.uniform1i(U.uAO, 6); gl.uniform1i(U.uEmi, 9); gl.activeTexture(gl.TEXTURE4); gl.bindTexture(gl.TEXTURE_CUBE_MAP, env.tex); gl.uniform1f(U.uEnvTop, env.top); gl.uniform1f(U.uExposure, o.exposure ?? 2.7); gl.uniform1f(U.uThin, o.thin ?? 0.12); gl.uniform1f(U.uAlpha, o.alpha ?? 1); }
+        const m = g.materials[p.mat] || PLAIN, kind = o.skin === true ? 'skin' : o.skin === false && m.kind === 'skin' ? '' : progs[m.kind] ? m.kind : '', pr = progs[kind], U = pr.u, C = CLOTH[kind];
+        if (now !== pr) { gl.useProgram(pr.p); r.common(U); now = pr; gl.uniform1i(U.uDet, 2); gl.uniform1i(U.uMR, 3); gl.uniform1i(U.uEnv, 4); gl.uniform1i(U.uJoints, 5); gl.uniform1i(U.uAO, 6); gl.uniform1i(U.uEmi, 9); gl.uniform1i(U.uDetailNormalMap, 8); gl.activeTexture(gl.TEXTURE4); gl.bindTexture(gl.TEXTURE_CUBE_MAP, env.tex); gl.uniform1f(U.uEnvTop, env.top); gl.uniform1f(U.uExposure, o.exposure ?? 2.7); gl.uniform1f(U.uThin, o.thin ?? 0.12); gl.uniform1f(U.uAlpha, o.alpha ?? 1); }
         const T = g.maps, h = (t) => !!(t && T[t.i]), filler = T.find(Boolean) || null, put = (u, t) => bind(u, h(t) ? T[t.i] : filler);
         put(0, m.baseTex); put(2, m.nrmTex); put(3, m.mrTex); put(6, m.aoTex); if (h(m.emitTex)) put(9, m.emitTex); gl.uniform4f(U.uHas, +h(m.baseTex), +(h(m.nrmTex) && p.tangents), +h(m.mrTex), +h(m.aoTex)); gl.uniform2f(U.uHas2, +h(m.emitTex), m.aoTex ? m.aoTex.strength ?? 1 : 1);
+        if (C) { bind(8, tiles[kind]); gl.uniform1f(U.uDetailScale, o.detail ?? m.detail); gl.uniform1f(U.uDetailBend, C.bend); gl.uniform2fv(U.uSheen, C.sheen); gl.uniform2fv(U.uRoughIn, C.rough); } if (kind === 'hair') { const z = h(m.baseTex) && T[m.baseTex.i].size || [1, 1]; gl.uniform2f(U.uTexSize, z[0], z[1]); }
         gl.uniform4fv(U.uBase, m.base); gl.uniform3f(U.uMat, m.metal, m.rough, m.nrmTex ? m.nrmTex.scale ?? 1 : 1); gl.uniform3fv(U.uEmi3, m.emit); gl.uniform1f(U.uCutoff, m.alpha === 'MASK' ? m.cut : -1);
         gl.uniform1f(U.uSkinned, S && p.skinned ? 1 : 0); gl.uniform1f(U.uTinted, p.coloured ? 1 : 0); const W = S && p.skinned ? M : mat.mul(M, world[i]), I = mat.inv(W); gl.uniformMatrix4fv(U.uModel, false, W); gl.uniformMatrix3fv(U.uNormalMatrix, false, [I[0], I[4], I[8], I[1], I[5], I[9], I[2], I[6], I[10]]);                        // inverse transpose: right for stretched models too
         if (m.both) gl.disable(gl.CULL_FACE); const soft = m.alpha === 'BLEND' || (o.alpha ?? 1) < 1; if (soft) { gl.enable(gl.BLEND); gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA); gl.depthMask(false); }
         gl.bindVertexArray(p.vao); if (p.index) gl.drawElements(gl.TRIANGLES, p.count, p.itype, 0); else gl.drawArrays(gl.TRIANGLES, 0, p.count); gl.bindVertexArray(null); r.state.tris += p.count / 3; if (m.both) gl.enable(gl.CULL_FACE); if (soft) { gl.disable(gl.BLEND); gl.depthMask(true); }
       }
     });
-    gl.activeTexture(gl.TEXTURE0); r.dirty(); return true;
+    flames.forEach((t, k) => bind(8 + k, t)); gl.activeTexture(gl.TEXTURE0); r.dirty(); return true;
   }
-  const PLAIN = { base: [0.8, 0.8, 0.8, 1], metal: 0, rough: 0.8, emit: [0, 0, 0], alpha: 'OPAQUE', skin: false };
+  const PLAIN = { base: [0.8, 0.8, 0.8, 1], metal: 0, rough: 0.8, emit: [0, 0, 0], alpha: 'OPAQUE', kind: '' };
   return { draw, /** Once a frame, before it starts: keeps the reflections up to date, and costs nothing while no .glb model is on screen. */ tick() { if (env && used > 0) { used--; env.tick(); } }, environment: (urls) => { ready(); return env.use(urls); } };
 }
